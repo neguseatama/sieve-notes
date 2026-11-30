@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=77.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sieve-notes"
+version = "0.1.0"
+description = "Deterministic observation and conversion for Markdown note vaults: note relations, block trees, and document-outline round trips"
+readme = "README.md"
+authors = [{ name = "Kai IWASAKI" }]
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = []
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Text Processing :: Markup :: Markdown"
+]
+
+[project.urls]
+Homepage = "https://github.com/neguseatama/sieve-notes"
+Repository = "https://github.com/neguseatama/sieve-notes.git"
+
+[project.scripts]
+sieve-notes = "sieve_notes:main"
+
+[tool.setuptools]
+py-modules = ["sieve_notes"]

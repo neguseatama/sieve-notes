@@ -1,0 +1,104 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: extra public text patterns (repository secret)
+        shell: bash
+        env:
+          EXTRA_PATTERNS: ${{ secrets.PUBLIC_TEXT_EXTRA_PATTERNS }}
+        run: |
+          if [ -n "$EXTRA_PATTERNS" ]; then
+            printf '%s\n' "$EXTRA_PATTERNS" > "$RUNNER_TEMP/extra-patterns.txt"
+            echo "PUBLIC_TEXT_EXTRA_PATTERNS=$RUNNER_TEMP/extra-patterns.txt" >> "$GITHUB_ENV"
+          fi
+      - name: public text check
+        run: python tools/check_public_text.py
+      - name: determine version (tag runs use the tag, trial uses pyproject)
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=$(python -c "import re; print(re.search(r'^version = \"([^\"]+)\"', open('pyproject.toml').read(), re.M).group(1))")" >> "$GITHUB_OUTPUT"
+          fi
+      - name: install build tool
+        run: python -m pip install --upgrade pip build
+      - name: build sdist and wheel
+        run: python -m build
+      - name: verify version matches artifact filenames (also on trial runs)
+        run: |
+          python tools/check_release_version.py \
+            --tag "v${{ steps.ver.outputs.version }}" --dist dist
+      - name: extract changelog body
+        run: |
+          python tools/extract_changelog.py \
+            "${{ steps.ver.outputs.version }}" > release_body.md
+      - name: public text check of the release body (fails before publishing)
+        run: python tools/check_public_text.py --text release_body.md
+      - name: write SHA256SUMS.txt
+        run: |
+          cd dist
+          sha256sum sieve_notes-*.whl sieve_notes-*.tar.gz > SHA256SUMS.txt
+          cd ..
+      - name: stage release assets (wheel, sdist, SHA256SUMS)
+        run: |
+          mkdir release-assets
+          cp dist/sieve_notes-*.whl dist/sieve_notes-*.tar.gz \
+            dist/SHA256SUMS.txt release-assets/
+      - name: verify release assets (fails when wheel or sdist is missing)
+        run: |
+          python tools/check_release_assets.py --assets-dir release-assets
+      - name: keep artifacts (trial run)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-trial
+          path: |
+            dist/
+            release-assets/
+            release_body.md
+      - name: create GitHub Release with the staged assets (2 files, SHA256SUMS)
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: release_body.md
+          files: |
+            release-assets/sieve_notes-*.whl
+            release-assets/sieve_notes-*.tar.gz
+            release-assets/SHA256SUMS.txt
+      - name: verify the release has the wheel and sdist attached
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          assets_json=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')
+          echo "$assets_json"
+          echo "$assets_json" | grep -q "sieve_notes-.*\.whl$" \
+            || { echo "wheel is not attached to the release"; exit 1; }
+          echo "$assets_json" | grep -q "sieve_notes-.*\.tar\.gz$" \
+            || { echo "sdist is not attached to the release"; exit 1; }
+          echo "release assets attached ok"
+      - name: generate provenance attestation
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/attest-build-provenance@v1
+        with:
+          subject-path: |
+            dist/sieve_notes-*.whl
+            dist/sieve_notes-*.tar.gz
