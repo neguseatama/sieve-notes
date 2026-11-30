@@ -1,0 +1,97 @@
+# Sieve Notes v0.1.0
+
+Markdown のノートを集めたフォルダ（ノート用アプリの保管庫。以下 vault）を
+読み、次の 3 つを、決定論的に出すコマンドラインの道具です。
+
+1. **ノートの関係の観測** — 一覧・リンク・被リンク・切れたリンク・孤立したノート。
+2. **ブロックの木** — 見出し・段落・リスト・コード・表などを、閉じた語彙の木に落とします（本文は出しません）。
+3. **ドキュメント ⇄ アウトラインの変換** — 構造木を介した純粋な変換。元のファイルは変えず、新しいファイルに書き出します。
+
+標準ライブラリだけで動きます（実行時の依存は 1 つもありません）。
+Python 3.10 以上。オフラインで動き、利用の記録を送りません。
+
+## 何ができるか
+
+```console
+$ sieve-notes index ./vault
+notes 3
+links wikilink=4 embed=1 markdown_link=1 block_ref=1
+link_states resolved=5 broken=1 ambiguous=0 fragment_missing=1
+orphan_notes 1
+excluded_dirs 2
+skipped symlink_skipped=0 too_large=0 unreadable=0 unsupported_encoding=0 file_limit=0
+note a.md resolved=2 broken=1 ambiguous=0 fragment_missing=0 backlinks=1 collapsed=1 comments=2
+broken a.md:7 wikilink broken ghost
+```
+
+`index` は vault 全体の関係を観測します。機械で読む形は
+`--format json`（`notes_version: 1` の契約）です。
+
+```console
+$ sieve-notes blocks ./vault/notes/plan.md
+dialect document
+block frontmatter depth=0 lines=1-3
+block heading depth=0 lines=4-4
+block paragraph depth=1 lines=6-7
+block list_item depth=2 lines=9-9
+...
+```
+
+`blocks` は 1 つのノートの構造を、種類・深さ・行の範囲で出します。
+本文は出しません。
+
+```console
+$ sieve-notes convert ./vault/notes/plan.md --to outline -o plan-outline.md
+kept_as_text_fold_state 0
+kept_as_text_block_id 0
+kept_as_text_properties 0
+kept_as_text_frontmatter 0
+kept_as_text_unsupported 0
+list_became_paragraphs 0
+ordered_list_became_bullets 0
+lists_merged 0
+output plan-outline.md
+```
+
+`convert` はドキュメント形式とアウトライナー形式を相互に変換します。
+出力先が既に存在するなら上書きしません（終了符号 2）。
+
+## 使い方の例
+
+- `sieve-notes index PATH` — vault の関係の観測。
+  `--strict` は切れたリンク・あいまいな解決・見つからない断片があったとき
+  終了符号 1 で終わります。`--no-names` はリンク先の名前を出さない形にします。
+- `sieve-notes blocks FILE` — 1 つのノートのブロックの木。
+  `--dialect auto|document|outline` で方言を指定できます。
+- `sieve-notes convert FILE --to outline|document -o OUT` — 変換。
+  `--indent tab|2|4` で項目の字下げの文字を選びます（既定は空白 2 個）。
+- `sieve-notes --self-check` — 同梱の小さな試料で、観測と変換が
+  期待どおりか確かめます（終了符号 0 / 1 / 2）。
+
+Python からは `index_vault` / `block_tree` / `convert_text` の
+3 つの関数が同じ形（`notes_version: 1`）を返します。
+
+## 対応する書式
+
+- 内部リンク（別名・見出し・ブロック ID・埋め込み）
+- Markdown 形式の相対パスのリンク
+- ブロックの参照（`((id))` の形）
+- コメント（`%%…%%` と HTML コメント）
+- プロパティ（frontmatter と `key:: value` の行）
+- コールアウト（折りたたみ `> [!x]-` を含む）
+- タグ
+- ファイルの置き場所とフォルダの構成（既定の除外:
+  `.obsidian/`・`.trash/`・`logseq/`・`.git/`）
+- 字下げの文字（タブまたは空白 2 個を 1 段として扱います）
+
+書式ごとの出所と、この版の扱いは docs の下にあります:
+`docs/formats.md`（対応する書式と公式の文書の出所）・
+`docs/vocabulary.md`（閉じた語彙と出力の契約）・
+`docs/resolution.md`（リンクの解決の規則）・
+`docs/convert.md`（変換の規則と性質）。
+
+## ライセンス
+
+MIT License。[LICENSE](https://github.com/neguseatama/sieve-notes/blob/main/LICENSE) を参照してください。
+
+Copyright (c) 2026 Kai IWASAKI

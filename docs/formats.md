@@ -1,0 +1,41 @@
+# Supported formats and sources
+
+The formats that Sieve Notes 0.1.0 covers, with their sources (official
+documentation). Formats are described by the name of the format itself. A
+format that could not be confirmed in official documentation is listed under
+"Not covered" and is not implemented in this version.
+
+## Supported formats
+
+| Format | Source (official documentation) |
+|---|---|
+| Internal links `[[note]]`, aliases `[[note\|alias]]`, headings `[[note#section]]`, block IDs `[[note#^id]]`, embeds `![[file]]`, Markdown-form relative-path links `[text](path)` | Internal links — https://obsidian.md/help/links |
+| Callouts (including folded `> [!faq]-` and default-open `+`) | Callouts — https://obsidian.md/help/callouts |
+| Comments `%%…%%` (inline and block) and HTML comments `<!--…-->` | Comments in Obsidian Flavored Markdown — https://help.obsidian.md/syntax |
+| Properties (frontmatter: YAML between `---` lines) | Properties — https://obsidian.md/help/properties |
+| Tags (`#tag`, nested `#a/b`, `tags:` in frontmatter) | Tags — https://obsidian.md/help/tags |
+| Vault and the settings folder `.obsidian/` | How Obsidian stores data — https://obsidian.md/help/data-storage |
+| Attachment locations (default, a given folder, the note's own folder, a subfolder of it) | Attachments — https://obsidian.md/help/attachments |
+| Page references `[[page name]]`, block references `((block-uuid))`, properties `property:: value` | Markdown / Properties — https://docs.logseq.com (sources: `pages/Markdown.md` and `pages/Properties.md` in https://github.com/logseq/docs) |
+| Graph folders `journals`, `pages`, `assets` and the settings file `logseq/config.edn` | https://docs.logseq.com (sources: `pages/How to create a Logseq graph using existing Markdown files.md` and `pages/config edn file.md` in the same repository) |
+| Outliner-form hierarchy (nesting with the Tab key) | What is indentation and why does it matter? — https://docs.logseq.com |
+
+## Not covered
+
+1. **The indentation characters of outliner-form files.** The official
+   description covers the Tab key operation and does not state the
+   indentation characters inside the file. This version defaults to two
+   spaces per level; `--indent tab|2|4` changes it (see `docs/convert.md`).
+2. **The org-mode form (`.org`).** Only `.md` files are covered.
+3. **`{{embed …}}`.** It is documented officially, but it is outside the
+   closed link vocabulary of this version (wikilink, embed, markdown_link,
+   block_ref), so it is not counted.
+4. **Inline `key:: value` properties in the wikilink form.** Its official
+   documentation covers frontmatter only. `key:: value` is adopted as
+   documented in the official documentation of the outliner form (the
+   resolution of `((id))` in `docs/resolution.md` follows the same).
+5. **Setext headings (`===` / `---` underlines).** Only ATX (`#`) headings are
+   covered. Lines made of underline characters are treated as a rule or as text.
+6. **Bullets starting with `+` or `*` inside blocks.** They appear in the
+   official bullet page, but the list marker of this version is limited to
+   `- `. Lines starting with `+` or `*` are treated as text (paragraphs).
