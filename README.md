@@ -1,5 +1,7 @@
 # Sieve Notes v0.1.0
 
+English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
+
 A command-line tool that reads a folder of Markdown notes (the vault of a
 note-taking app, called a vault below) and deterministically produces:
 
