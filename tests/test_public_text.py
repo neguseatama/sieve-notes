@@ -189,6 +189,40 @@ class EachKindTurnsRed(unittest.TestCase):
             run_checker(["--text", "no-such-file.txt"]).returncode, 2)
 
 
+class OutputEncoding(unittest.TestCase):
+    """The output is UTF-8 whatever the locale of the process is.
+
+    A runner whose pipes default to a legacy code page (for example, cp1252
+    on Windows) must neither garble the output nor crash on Japanese text.
+    """
+
+    def _run_with_legacy_locale(self, text):
+        import os
+        env = dict(os.environ)
+        env["PYTHONIOENCODING"] = "cp1252"
+        with tempfile.TemporaryDirectory() as td:
+            probe = write(td, "probe.txt", text)
+            return subprocess.run(
+                [sys.executable, str(CHECKER), "--text", str(probe)],
+                capture_output=True, env=env)
+
+    def test_output_is_utf8_even_with_a_legacy_locale(self):
+        proc = self._run_with_legacy_locale("See \u00a73.1 for details.\n")
+        self.assertEqual(proc.returncode, 1)
+        text = proc.stdout.decode("utf-8")  # must not raise
+        self.assertIn("section_ref", text)
+        self.assertIn("\u00a73", text)
+
+    def test_japanese_findings_do_not_crash_with_a_legacy_locale(self):
+        proc = self._run_with_legacy_locale(
+            "2026-11-23 \u306e\u6c7a\u5b9a\u306b\u3088\u308a\u5909\u66f4\u3002\n")
+        self.assertEqual(proc.returncode, 1, proc.stderr.decode("utf-8",
+                                                               "replace"))
+        text = proc.stdout.decode("utf-8")
+        self.assertIn("dated_decision", text)
+        self.assertEqual(proc.stderr, b"")
+
+
 class BaselineAndScopes(unittest.TestCase):
     """The scan of a repository tree: scopes and the baseline."""
 

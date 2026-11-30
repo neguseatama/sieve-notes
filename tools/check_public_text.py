@@ -68,6 +68,10 @@ RULES = [
 EXTRA_ENV = "PUBLIC_TEXT_EXTRA_PATTERNS"
 
 
+class ExtraPatternError(Exception):
+    """The file named by PUBLIC_TEXT_EXTRA_PATTERNS cannot be used."""
+
+
 def load_extra_rules(env=None):
     """Load the extra patterns named by PUBLIC_TEXT_EXTRA_PATTERNS.
 
@@ -78,15 +82,18 @@ def load_extra_rules(env=None):
     if not path:
         return []
     rules = []
-    text = Path(path).read_text(encoding="utf-8")
-    for line in text.split("\n"):
-        line = line.rstrip("\r")
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        token, _, regex = line.partition("=")
-        if not regex:
-            raise ValueError("extra pattern line needs token=regex")
-        rules.append((token.strip(), re.compile(regex), True, True))
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+        for line in text.split("\n"):
+            line = line.rstrip("\r")
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            token, _, regex = line.partition("=")
+            if not regex:
+                raise ValueError("extra pattern line needs token=regex")
+            rules.append((token.strip(), re.compile(regex), True, True))
+    except (OSError, ValueError, re.error) as exc:
+        raise ExtraPatternError(str(exc)) from exc
     return rules
 
 
@@ -243,10 +250,20 @@ def _report(findings, scanned_count):
     return 0
 
 
+def _use_utf8_output():
+    """Write UTF-8 whatever the locale is (a Windows pipe defaults to a legacy
+    code page, which garbles or rejects non-ASCII text in the findings)."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv=None):
+    _use_utf8_output()
     try:
         return _main(argv)
-    except (OSError, ValueError, re.error) as exc:
+    except ExtraPatternError as exc:
         sys.stderr.write(f"check_public_text: cannot use the extra patterns "
                          f"({EXTRA_ENV}): {exc}\n")
         return 2
