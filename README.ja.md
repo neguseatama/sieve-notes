@@ -1,5 +1,7 @@
 # Sieve Notes v0.1.0
 
+[English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
+
 Markdown のノートを集めたフォルダ（ノート用アプリの保管庫。以下 vault）を
 読み、次の 3 つを、決定論的に出すコマンドラインの道具です。
 
