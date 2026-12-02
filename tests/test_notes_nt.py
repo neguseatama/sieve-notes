@@ -1,4 +1,4 @@
-"""Sieve Notes 0.1.0 — acceptance tests for observation, block trees and conversion.
+"""Sieve Notes 0.2.0 — acceptance tests for observation, block trees and conversion.
 
 Conventions:
     - Expected paths are built with as_posix() (OS independent).
@@ -10,6 +10,8 @@ Conventions:
 import inspect
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -874,7 +876,7 @@ class NT_T14_PackagingZeroDeps(unittest.TestCase):
                              if n.endswith(".dist-info/METADATA")][0]
                 meta = zf.read(meta_name).decode("utf-8")
             self.assertIn("Name: sieve-notes", meta)
-            self.assertIn("Version: 0.1.0", meta)
+            self.assertIn("Version: 0.2.0", meta)
             self.assertIn("License-Expression: MIT", meta)
             self.assertNotIn("Requires-Dist:", meta)
             with tempfile.TemporaryDirectory() as vd:
@@ -907,14 +909,11 @@ class NT_T15_VersionDocsPublicTextAndRelease(unittest.TestCase):
     """Version, README, docs, public text check and the structure of release.yml."""
 
     def test_version_pins_agree(self):
-        self.assertEqual(sieve_notes.__version__, "0.1.0")
+        self.assertEqual(sieve_notes.__version__, "0.2.0")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.1.0"', pyproject)
+        self.assertIn('version = "0.2.0"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.1.0]"))
-        for name in ("README.md", "README.ja.md"):
-            text = (REPO / name).read_text(encoding="utf-8")
-            self.assertEqual(text.count("# Sieve Notes v0.1.0"), 1, name)
+        self.assertTrue(changelog.startswith("## [0.2.0]"))
 
     def test_public_text_checker_clean_zero_findings(self):
         proc = subprocess.run(
@@ -953,6 +952,8 @@ class NT_T15_VersionDocsPublicTextAndRelease(unittest.TestCase):
         self.assertIn("lists_merged", convert)
 
     def test_workflows_structure(self):
+        if not (REPO / ".github" / "workflows").is_dir():
+            self.skipTest(NO_WORKFLOWS)
         test_yml = (REPO / ".github" / "workflows" / "test.yml"
                     ).read_text(encoding="utf-8")
         for needle in ("ubuntu-latest", "windows-latest", "macos-latest",
@@ -965,6 +966,8 @@ class NT_T15_VersionDocsPublicTextAndRelease(unittest.TestCase):
             self.assertIn(needle, release_yml)
 
     def test_release_assets_are_verified_before_and_after_release(self):
+        if not (REPO / ".github" / "workflows").is_dir():
+            self.skipTest(NO_WORKFLOWS)
         # a machine check that the Release carries the wheel and the sdist
         # (a regression guard against a release that lacked its attachments)
         tool = REPO / "tools" / "check_release_assets.py"
@@ -973,23 +976,23 @@ class NT_T15_VersionDocsPublicTextAndRelease(unittest.TestCase):
                        ).read_text(encoding="utf-8")
         self.assertIn("release-assets", release_yml)
         self.assertIn("check_release_assets.py", release_yml)
-        # a step that compares the attached assets with gh right after the Release is created
-        self.assertIn("gh release view", release_yml)
-        self.assertIn("assets", release_yml)
+        # the draft verification step compares the attached assets with gh api
+        self.assertIn("gh api", release_yml)
+        self.assertIn("releases.json", release_yml)
         # real behavior of the checker: green (two files + SHA256SUMS) and red (no wheel)
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             (root / "release-assets").mkdir()
             assets = root / "release-assets"
-            (assets / "sieve_notes-0.1.0-py3-none-any.whl").write_bytes(b"w")
-            (assets / "sieve_notes-0.1.0.tar.gz").write_bytes(b"s")
+            (assets / "sieve_notes-0.2.0-py3-none-any.whl").write_bytes(b"w")
+            (assets / "sieve_notes-0.2.0.tar.gz").write_bytes(b"s")
             (assets / "SHA256SUMS.txt").write_bytes(b"sums\n")
             proc = subprocess.run(
                 [sys.executable, str(tool),
                  "--assets-dir", str(assets)],
                 capture_output=True, encoding="utf-8")
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-            (assets / "sieve_notes-0.1.0-py3-none-any.whl").unlink()
+            (assets / "sieve_notes-0.2.0-py3-none-any.whl").unlink()
             proc = subprocess.run(
                 [sys.executable, str(tool),
                  "--assets-dir", str(assets)],
@@ -1000,13 +1003,801 @@ class NT_T15_VersionDocsPublicTextAndRelease(unittest.TestCase):
             root = Path(td)
             assets = root / "release-assets"
             assets.mkdir()
-            (assets / "sieve_notes-0.1.0.tar.gz").write_bytes(b"s")
+            (assets / "sieve_notes-0.2.0.tar.gz").write_bytes(b"s")
             proc = subprocess.run(
                 [sys.executable, str(tool),
                  "--assets-dir", str(assets)],
                 capture_output=True, encoding="utf-8")
             self.assertEqual(proc.returncode, 1)
             self.assertIn("wheel", proc.stdout + proc.stderr)
+
+    def test_release_json_mode_of_the_asset_checker(self):
+        # the mode the draft verification step uses: green for a draft with
+        # all assets, red for a missing asset, a non-draft or no release
+        tool = REPO / "tools" / "check_release_assets.py"
+
+        def run_check(listing_path, tag):
+            return subprocess.run(
+                [sys.executable, str(tool), "--release-json",
+                 str(listing_path), "--tag", tag],
+                capture_output=True, encoding="utf-8")
+
+        with tempfile.TemporaryDirectory() as td:
+            listing = Path(td) / "releases.json"
+            assets = [{"name": "sieve_notes-0.2.0-py3-none-any.whl"},
+                      {"name": "sieve_notes-0.2.0.tar.gz"},
+                      {"name": "SHA256SUMS.txt"}]
+            listing.write_text(json.dumps(
+                [{"tag_name": "v0.2.0", "draft": True,
+                  "assets": assets}]), encoding="utf-8")
+            proc = run_check(listing, "v0.2.0")
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            listing.write_text(json.dumps(
+                [{"tag_name": "v0.2.0", "draft": True,
+                  "assets": assets[1:]}]), encoding="utf-8")
+            self.assertEqual(run_check(listing, "v0.2.0").returncode, 1)
+            listing.write_text(json.dumps(
+                [{"tag_name": "v0.2.0", "draft": False,
+                  "assets": assets}]), encoding="utf-8")
+            self.assertEqual(run_check(listing, "v0.2.0").returncode, 1)
+            self.assertEqual(run_check(listing, "v9.9.9").returncode, 1)
+
+
+NO_WORKFLOWS = "workflow files are not part of the sdist"
+
+
+class NT_T16_DisplayMathBlocks(unittest.TestCase):
+    """Display math ($$ … $$) is a math block with the depth of the code
+    block at the same position; swapping math for code keeps every other
+    block's depth and line range (interchange invariance). A display-math
+    open that actually closes splits the preceding paragraph like a code
+    fence does; an unclosed `$$` stays inside the paragraph."""
+
+    DOC = (
+        "# 題\n"
+        "\n"
+        "$$\n"
+        "a = 1\n"
+        "\n"
+        "b = 2\n"
+        "$$\n"
+        "\n"
+        "$$ 一行 $$\n"
+        "\n"
+        "$$\n"
+        "閉じない\n"
+        "\n"
+        "段落の続き\n"
+    )
+    EXPECTED = [
+        ("heading", 0, 1, 1),
+        ("math", 1, 3, 7),
+        ("math", 1, 9, 9),
+        ("paragraph", 1, 11, 12),
+        ("paragraph", 1, 14, 14),
+    ]
+    MATH_PAIR = (
+        "# 題\n"
+        "\n"
+        "$$\n"
+        "a = 1\n"
+        "\n"
+        "b = 2\n"
+        "$$\n"
+        "\n"
+        "$$\n"
+        "一行\n"
+        "$$\n"
+        "\n"
+        "$$\n"
+        "閉じない\n"
+        "\n"
+        "段落の続き\n"
+    )
+    CODE_PAIR = (
+        "# 題\n"
+        "\n"
+        "```\n"
+        "a = 1\n"
+        "\n"
+        "b = 2\n"
+        "```\n"
+        "\n"
+        "```\n"
+        "一行\n"
+        "```\n"
+        "\n"
+        "$$\n"
+        "閉じない\n"
+        "\n"
+        "段落の続き\n"
+    )
+    LIST_DOC = (
+        "# 題\n"
+        "\n"
+        "- 項目 A\n"
+        "  $$\n"
+        "  m = 1\n"
+        "  $$\n"
+        "- 項目 B\n"
+    )
+    LIST_EXPECTED = [
+        ("heading", 0, 1, 1),
+        ("list_item", 1, 3, 3),
+        ("math", 1, 4, 6),
+        ("list_item", 1, 7, 7),
+    ]
+    LIST_CODE_DOC = (
+        "# 題\n"
+        "\n"
+        "- 項目 A\n"
+        "  ```\n"
+        "  m = 1\n"
+        "  ```\n"
+        "- 項目 B\n"
+    )
+    QUOTE_DOC = "> $$\n> a\n> $$\n"
+    FOUR_DOC = "$$$$\n"
+    # a display-math open on the line right after a paragraph splits the
+    # paragraph, the same way a code fence does (approved in review)
+    PARA_DOC = (
+        "# 題\n"
+        "\n"
+        "導入の段落\n"
+        "$$\n"
+        "a = 1\n"
+        "\n"
+        "b = 2\n"
+        "$$\n"
+        "\n"
+        "後続の段落\n"
+    )
+    PARA_EXPECTED = [
+        ("heading", 0, 1, 1),
+        ("paragraph", 1, 3, 3),
+        ("math", 1, 4, 8),
+        ("paragraph", 1, 10, 10),
+    ]
+    PARA_CODE_DOC = (
+        "# 題\n"
+        "\n"
+        "導入の段落\n"
+        "```\n"
+        "a = 1\n"
+        "\n"
+        "b = 2\n"
+        "```\n"
+        "\n"
+        "後続の段落\n"
+    )
+    ONE_LINE_PARA_DOC = "導入の段落\n$$ 一行 $$\n後続の段落\n"
+    ONE_LINE_PARA_EXPECTED = [
+        ("paragraph", 0, 1, 1),
+        ("math", 0, 2, 2),
+        ("paragraph", 0, 3, 3),
+    ]
+    UNCLOSED_PARA_DOC = "導入の段落\n$$\n閉じない\n続きも段落\n"
+    MID_LINE_DOC = "text $$x$$ text\n"
+
+    def _blocks_of(self, td, text, name):
+        path = Path(td) / name
+        path.write_text(text, encoding="utf-8")
+        proc, data = jrun(["blocks", str(path)])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return data
+
+    def _rows(self, data):
+        return [(b["type"], b["depth"], b["lines"][0], b["lines"][1])
+                for b in data["blocks"]]
+
+    def test_display_math_blocks_and_ranges(self):
+        with tempfile.TemporaryDirectory() as td:
+            data = self._blocks_of(td, self.DOC, "doc.md")
+            self.assertEqual(data["dialect"], "document")
+            self.assertEqual(self._rows(data), self.EXPECTED)
+
+    def test_interchange_math_and_code_keeps_other_blocks(self):
+        with tempfile.TemporaryDirectory() as td:
+            math_rows = self._rows(self._blocks_of(td, self.MATH_PAIR, "a.md"))
+            code_rows = self._rows(self._blocks_of(td, self.CODE_PAIR, "b.md"))
+            self.assertEqual([r for r in math_rows if r[0] != "math"],
+                             [r for r in code_rows if r[0] != "code"])
+            self.assertEqual([(d, s, e) for t, d, s, e in math_rows
+                              if t == "math"],
+                             [(d, s, e) for t, d, s, e in code_rows
+                              if t == "code"])
+
+    def test_math_inside_a_list_is_an_independent_block(self):
+        with tempfile.TemporaryDirectory() as td:
+            math_rows = self._rows(self._blocks_of(td, self.LIST_DOC, "l.md"))
+            self.assertEqual(math_rows, self.LIST_EXPECTED)
+            code_rows = self._rows(self._blocks_of(td, self.LIST_CODE_DOC,
+                                                   "lc.md"))
+            self.assertEqual([r for r in math_rows if r[0] != "math"],
+                             [r for r in code_rows if r[0] != "code"])
+            self.assertEqual([(d, s, e) for t, d, s, e in math_rows
+                              if t == "math"],
+                             [(d, s, e) for t, d, s, e in code_rows
+                              if t == "code"])
+
+    def test_quote_dollar_is_not_a_math_block(self):
+        with tempfile.TemporaryDirectory() as td:
+            data = self._blocks_of(td, self.QUOTE_DOC, "q.md")
+            self.assertEqual(self._rows(data), [("quote", 0, 1, 3)])
+
+    def test_four_dollars_is_a_one_line_math_block(self):
+        with tempfile.TemporaryDirectory() as td:
+            data = self._blocks_of(td, self.FOUR_DOC, "f.md")
+            self.assertEqual(self._rows(data), [("math", 0, 1, 1)])
+
+    def test_paragraph_is_split_by_a_closing_math_open(self):
+        with tempfile.TemporaryDirectory() as td:
+            data = self._blocks_of(td, self.PARA_DOC, "p.md")
+            self.assertEqual(data["dialect"], "document")
+            self.assertEqual(self._rows(data), self.PARA_EXPECTED)
+
+    def test_paragraph_split_swapping_math_and_code_keeps_depth(self):
+        with tempfile.TemporaryDirectory() as td:
+            math_rows = self._rows(self._blocks_of(td, self.PARA_DOC, "pm.md"))
+            code_rows = self._rows(self._blocks_of(td, self.PARA_CODE_DOC,
+                                                   "pc.md"))
+            self.assertEqual([r for r in math_rows if r[0] != "math"],
+                             [r for r in code_rows if r[0] != "code"])
+            self.assertEqual([(d, s, e) for t, d, s, e in math_rows
+                              if t == "math"],
+                             [(d, s, e) for t, d, s, e in code_rows
+                              if t == "code"])
+
+    def test_one_line_math_on_the_next_line_splits_too(self):
+        with tempfile.TemporaryDirectory() as td:
+            data = self._blocks_of(td, self.ONE_LINE_PARA_DOC, "po.md")
+            self.assertEqual(self._rows(data), self.ONE_LINE_PARA_EXPECTED)
+
+    def test_unclosed_math_open_keeps_the_paragraph_whole(self):
+        with tempfile.TemporaryDirectory() as td:
+            data = self._blocks_of(td, self.UNCLOSED_PARA_DOC, "pu.md")
+            self.assertEqual(self._rows(data), [("paragraph", 0, 1, 4)])
+
+    def test_mid_line_math_does_not_split_the_paragraph(self):
+        with tempfile.TemporaryDirectory() as td:
+            data = self._blocks_of(td, self.MID_LINE_DOC, "m.md")
+            self.assertEqual(self._rows(data), [("paragraph", 0, 1, 1)])
+            write_vault(Path(td), {"mid.md": self.MID_LINE_DOC})
+            proc, idx = jrun(["index", str(td)])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(idx["notes"][0]["math_inline"], 1)
+            self.assertEqual(idx["notes"][0]["math_blocks"], 0)
+
+
+class NT_T17_InlineMathRules(unittest.TestCase):
+    """The inline math rules on one line, one case per rule."""
+
+    CASES = [
+        ("$a_1$", 1),
+        ("$E = mc^2$", 1),
+        ("$x$ と $y$", 2),
+        ("$$x$$", 1),
+        ("$$$$", 1),
+        ("$5 and $10", 0),
+        ("$ a$", 0),
+        ("$a $", 0),
+        ("$a$5", 0),
+        ("\\$a\\$", 0),
+        ("price \\$5 と合計 $x$", 1),
+        ("`$x$` の中", 0),
+        ("", 0),
+        ("$ と $", 0),
+    ]
+
+    def test_span_counts(self):
+        for text, want in self.CASES:
+            # the pipeline masks inline code before the math scan
+            masked = sieve_notes._mask_inline_code(text)
+            spans = sieve_notes._math_spans(masked)
+            self.assertEqual(len(spans), want, (text, spans))
+
+    def test_span_positions(self):
+        self.assertEqual(sieve_notes._math_spans("$a_1$"), [(0, 5)])
+        self.assertEqual(sieve_notes._math_spans("$$x$$"), [(0, 5)])
+        self.assertEqual(sieve_notes._math_spans("$$$$"), [(0, 4)])
+        self.assertEqual(sieve_notes._math_spans("あ$x$う"), [(1, 4)])
+
+    def test_table_cells_split_on_the_pipe(self):
+        self.assertEqual(sieve_notes._math_spans("| $x|y$ | c |", True), [])
+        self.assertEqual(sieve_notes._math_spans("| $x$ | $y$ |", True),
+                         [(2, 5), (8, 11)])
+
+    def test_cli_counts_inline_math(self):
+        with tempfile.TemporaryDirectory() as td:
+            write_vault(Path(td),
+                        {"n.md": "本文 $a_1$ と $5 and $10 です\n"})
+            proc, data = jrun(["index", td])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(data["notes"][0]["math_inline"], 1)
+            self.assertEqual(data["notes"][0]["math_blocks"], 0)
+
+
+class NT_T18_MathHidesRelations(unittest.TestCase):
+    """Links, comments and block references inside math are not counted;
+    the same symbols outside math are counted."""
+
+    VAULT = {
+        "math.md": (
+            "# 数式\n"
+            "\n"
+            "本文 $f([[ghost]])$ の行\n"
+            "\n"
+            "$$\n"
+            "[[ghost2]]\n"
+            "%%コメント%%\n"
+            "((no-such-ref))\n"
+            "$$\n"
+            "\n"
+            "[[real]] と %%外%% と ((real-one))\n"
+            "^real-one\n"
+        ),
+        "real.md": "# real\n",
+    }
+
+    def test_counts_inside_and_outside_math(self):
+        with tempfile.TemporaryDirectory() as td:
+            write_vault(Path(td), self.VAULT)
+            proc, data = jrun(["index", td])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(data["totals"]["links"]["wikilink"], 1)
+            self.assertEqual(data["totals"]["links"]["block_ref"], 1)
+            self.assertEqual(data["totals"]["link_states"]["resolved"], 2)
+            self.assertEqual(data["totals"]["link_states"]["broken"], 0)
+            note = data["notes"][0]
+            self.assertEqual(note["comments"], 1)
+            self.assertEqual(note["math_blocks"], 1)
+            self.assertEqual(note["math_inline"], 1)
+
+
+class NT_T19_MathNotInCode(unittest.TestCase):
+    """`$` and `$$` inside fenced code and inline code never start math."""
+
+    DOC = (
+        "# 題\n"
+        "\n"
+        "```py\n"
+        "$$\n"
+        "fenced = 1\n"
+        "$$\n"
+        "```\n"
+        "\n"
+        "本文 `$x$` と $$y$$ を含む\n"
+    )
+
+    def test_code_wins_over_math(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "doc.md"
+            path.write_text(self.DOC, encoding="utf-8")
+            proc, data = jrun(["blocks", str(path)])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            rows = [(b["type"], b["lines"][0], b["lines"][1])
+                    for b in data["blocks"]]
+            self.assertEqual(rows, [("heading", 1, 1), ("code", 3, 7),
+                                    ("paragraph", 9, 9)])
+            proc2, data2 = jrun(["index", td])
+            self.assertEqual(proc2.returncode, 0)
+            note = data2["notes"][0]
+            self.assertEqual(note["math_blocks"], 0)
+            self.assertEqual(note["math_inline"], 1)
+
+
+class NT_T20_IndexMathFields(unittest.TestCase):
+    """`index` reports math_blocks and math_inline (totals and per note);
+    values are counts only and math bodies never appear."""
+
+    VAULT = {
+        "doc.md": (
+            "# 題\n"
+            "\n"
+            "$$\n"
+            "a = 1\n"
+            "$$\n"
+            "\n"
+            "本文 $p$ と $q$ です\n"
+        ),
+        "out.md": (
+            "- 親\n"
+            "  - $$\n"
+            "    c = 3\n"
+            "    $$\n"
+            "- 次 $r$\n"
+        ),
+        "plain.md": "# p\n",
+    }
+
+    def test_json_fields_are_counts(self):
+        with tempfile.TemporaryDirectory() as td:
+            write_vault(Path(td), self.VAULT)
+            proc, data = jrun(["index", td])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(data["totals"]["math_blocks"], 2)
+            self.assertEqual(data["totals"]["math_inline"], 3)
+            by = {n["path"]: n for n in data["notes"]}
+            self.assertEqual(by["doc.md"]["math_blocks"], 1)
+            self.assertEqual(by["doc.md"]["math_inline"], 2)
+            self.assertEqual(by["out.md"]["math_blocks"], 1)
+            self.assertEqual(by["out.md"]["math_inline"], 1)
+            self.assertEqual(by["plain.md"]["math_blocks"], 0)
+            self.assertEqual(by["plain.md"]["math_inline"], 0)
+            for value in (data["totals"]["math_blocks"],
+                          data["totals"]["math_inline"]):
+                self.assertIsInstance(value, int)
+
+    def test_text_format_lines(self):
+        with tempfile.TemporaryDirectory() as td:
+            write_vault(Path(td), self.VAULT)
+            proc = run_cli(["index", td])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            lines = proc.stdout.split("\n")
+            self.assertIn("math_blocks 2", lines)
+            self.assertIn("math_inline 3", lines)
+            note_lines = [l for l in lines if l.startswith("note ")]
+            self.assertEqual(len(note_lines), 3)
+            self.assertTrue(any(l.startswith("note doc.md ") and
+                                l.endswith("math_blocks=1 math_inline=2")
+                                for l in note_lines), note_lines)
+            self.assertTrue(any(l.startswith("note out.md ") and
+                                l.endswith("math_blocks=1 math_inline=1")
+                                for l in note_lines), note_lines)
+            self.assertTrue(any(l.startswith("note plain.md ") and
+                                l.endswith("math_blocks=0 math_inline=0")
+                                for l in note_lines), note_lines)
+
+    def test_math_bodies_never_appear(self):
+        with tempfile.TemporaryDirectory() as td:
+            write_vault(Path(td), self.VAULT)
+            for args in (["index", td], ["index", td, "--format", "json"]):
+                raw = run_cli(args).stdout.encode("utf-8")
+                for needle in ("a = 1", "c = 3", "$$", "$p$"):
+                    self.assertNotIn(needle.encode("utf-8"), raw, needle)
+
+    def test_outline_math_items_do_not_emit_math_rows(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "out.md"
+            path.write_text(self.VAULT["out.md"], encoding="utf-8")
+            proc, data = jrun(["blocks", str(path)])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(data["dialect"], "outline")
+            types = [b["type"] for b in data["blocks"]]
+            self.assertEqual(types, ["list_item", "list_item", "list_item"])
+            self.assertEqual(data["blocks"][1]["lines"], [2, 4])
+
+
+class NT_T21_ConvertP1Math(unittest.TestCase):
+    """A canonical document with math round-trips byte for byte; blank
+    lines inside math are kept; math adds no kept or shape words."""
+
+    CANONICAL = (
+        "# 題\n"
+        "\n"
+        "$$\n"
+        "a = 1\n"
+        "\n"
+        "b = 2\n"
+        "$$\n"
+        "\n"
+        "$$ 一行 $$\n"
+        "\n"
+        "導入の段落 $x$ です。\n"
+        "\n"
+        "- 項目 A\n"
+        "  - 子 A1\n"
+        "- 項目 B\n"
+    )
+
+    def _convert(self, td, src_text, to, out_name):
+        src = Path(td) / "in.md"
+        src.write_bytes(src_text.encode("utf-8"))
+        out = Path(td) / out_name
+        proc, data = jrun(["convert", str(src), "--to", to,
+                           "-o", str(out)])
+        return proc, data, out
+
+    def test_math_round_trip_is_byte_identical(self):
+        with tempfile.TemporaryDirectory() as td:
+            proc1, data1, outline = self._convert(td, self.CANONICAL,
+                                                  "outline", "out.md")
+            self.assertEqual(proc1.returncode, 0, proc1.stderr)
+            self.assertEqual(data1["kept"],
+                             {w: 0 for w in sieve_notes.KEPT_WORDS})
+            self.assertEqual(data1["shape_changes"],
+                             {w: 0 for w in sieve_notes.SHAPE_WORDS})
+            text = outline.read_text("utf-8")
+            self.assertIn("- $$\n    a = 1\n    \n    b = 2\n    $$", text)
+            self.assertNotIn("- b = 2", text)
+            self.assertIn("- $$ 一行 $$", text)
+            proc2, data2, back = self._convert(td, text, "document",
+                                               "back.md")
+            self.assertEqual(proc2.returncode, 0, proc2.stderr)
+            self.assertEqual(data2["shape_changes"],
+                             {w: 0 for w in sieve_notes.SHAPE_WORDS})
+            self.assertEqual(back.read_bytes(),
+                             self.CANONICAL.encode("utf-8"))
+
+
+class NT_T22_ConvertP2MathAndOutlineItems(unittest.TestCase):
+    """P2 with math: the round trip is a fixed point from the first output
+    on, for math inside outline items (nested, blank lines inside, one
+    line, unclosed) and for math inside a document list."""
+
+    INPUTS = {
+        "math_child": (
+            "- 親\n"
+            "  - $$\n"
+            "    a = 1\n"
+            "\n"
+            "    b = 2\n"
+            "    $$\n"
+            "  - 次\n"
+            "- 項目 B\n"
+        ),
+        "math_doc_list": (
+            "# 題\n"
+            "\n"
+            "- 項目 A\n"
+            "  $$\n"
+            "  m = 1\n"
+            "  $$\n"
+            "- 項目 B\n"
+        ),
+        "math_one_line_child": (
+            "- 項目\n"
+            "  - $$ 一行 $$\n"
+            "- 次\n"
+        ),
+        "math_unclosed_item": (
+            "- 項目\n"
+            "  - $$\n"
+            "    閉じない\n"
+            "- 次\n"
+        ),
+    }
+
+    def _chain(self, text, td, tag):
+        to = "document" if sieve_notes.detect_dialect(text) == "outline" \
+            else "outline"
+        other = "document" if to == "outline" else "outline"
+        src = Path(td) / f"in_{tag}.md"
+        src.write_bytes(text.encode("utf-8"))
+        outs = {}
+        for name in ("a1", "b1", "a2", "b2"):
+            outs[name] = Path(td) / f"{name}_{tag}.md"
+        p1 = run_cli(["convert", str(src), "--to", to, "-o", str(outs["a1"])])
+        self.assertEqual(p1.returncode, 0, (tag, p1.stderr))
+        p2 = run_cli(["convert", str(outs["a1"]), "--to", other,
+                      "-o", str(outs["b1"])])
+        self.assertEqual(p2.returncode, 0, (tag, p2.stderr))
+        p3 = run_cli(["convert", str(outs["b1"]), "--to", to,
+                      "-o", str(outs["a2"])])
+        self.assertEqual(p3.returncode, 0, (tag, p3.stderr))
+        p4 = run_cli(["convert", str(outs["a2"]), "--to", other,
+                      "-o", str(outs["b2"])])
+        self.assertEqual(p4.returncode, 0, (tag, p4.stderr))
+        return tuple(outs[name].read_bytes()
+                     for name in ("a1", "b1", "a2", "b2"))
+
+    def test_second_round_trip_is_fixed_point(self):
+        with tempfile.TemporaryDirectory() as td:
+            for tag, text in self.INPUTS.items():
+                with self.subTest(tag=tag):
+                    a1, b1, a2, b2 = self._chain(text, td, tag)
+                    self.assertEqual(b2, b1, (tag, b1.decode("utf-8"),
+                                              b2.decode("utf-8")))
+
+    def test_math_lines_are_kept_verbatim_in_the_document(self):
+        with tempfile.TemporaryDirectory() as td:
+            a1, b1, a2, b2 = self._chain(self.INPUTS["math_child"], td, "mc")
+            doc = a1.decode("utf-8")
+            for needle in ("$$\n", "a = 1\n", "\nb = 2\n"):
+                self.assertIn(needle, doc, needle)
+            self.assertIn("\n$$\n", doc)
+
+
+class NT_T23_MathDoesNotAffectWordsOrStrict(unittest.TestCase):
+    """Math adds no kept_as_text_* word and no shape word, and does not
+    turn --strict red by itself; kept structures still turn it red."""
+
+    WITH_MATH = (
+        "# 題\n"
+        "\n"
+        "$$\n"
+        "a = 1\n"
+        "$$\n"
+        "\n"
+        "本文 $x$ です\n"
+    )
+    WITH_KEPT = (
+        "---\n"
+        "title: 題\n"
+        "---\n"
+        "# 題\n"
+        "\n"
+        "$$\n"
+        "a = 1\n"
+        "$$\n"
+        "\n"
+        "段落 ^abc-1\n"
+        "\n"
+        "%% コメント %%\n"
+    )
+
+    def _convert(self, td, text, out_name, strict=False):
+        src = Path(td) / f"in_{out_name}"
+        src.write_bytes(text.encode("utf-8"))
+        args = ["convert", str(src), "--to", "outline",
+                "-o", str(Path(td) / out_name)]
+        if strict:
+            args.append("--strict")
+        return jrun(args)
+
+    def test_math_alone_adds_no_words_and_keeps_exit_zero(self):
+        with tempfile.TemporaryDirectory() as td:
+            proc, data = self._convert(td, self.WITH_MATH, "o1.md",
+                                       strict=True)
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertEqual(data["kept"],
+                             {w: 0 for w in sieve_notes.KEPT_WORDS})
+            self.assertEqual(data["shape_changes"],
+                             {w: 0 for w in sieve_notes.SHAPE_WORDS})
+
+    def test_kept_words_are_unchanged_by_math(self):
+        with tempfile.TemporaryDirectory() as td:
+            proc, data = self._convert(td, self.WITH_KEPT, "o2.md")
+            kept = data["kept"]
+            self.assertEqual(kept["kept_as_text_frontmatter"], 1)
+            self.assertEqual(kept["kept_as_text_block_id"], 1)
+            self.assertEqual(kept["kept_as_text_unsupported"], 1)
+            self.assertEqual(sum(kept.values()), 3)
+            self.assertEqual(data["shape_changes"],
+                             {w: 0 for w in sieve_notes.SHAPE_WORDS})
+            proc2, _ = self._convert(td, self.WITH_KEPT, "o3.md",
+                                     strict=True)
+            self.assertEqual(proc2.returncode, 1)
+
+
+class NT_T24_VersionChangelogDocsMath(unittest.TestCase):
+    """Version 0.2.0 and the CHANGELOG section (3-5 user-facing items).
+    The README and docs descriptions of math are pinned in the docs commit
+    (the tests ride with the files they describe)."""
+
+    def test_version_pins_agree(self):
+        self.assertEqual(sieve_notes.__version__, "0.2.0")
+        pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertIn('version = "0.2.0"', pyproject)
+
+    def test_changelog_newest_section_has_three_to_five_items(self):
+        changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
+        section = changelog.split("\n## [", 1)[0]
+        items = [l for l in section.split("\n") if l.startswith("- ")]
+        self.assertGreaterEqual(len(items), 3)
+        self.assertLessEqual(len(items), 5)
+        self.assertIn("math_blocks", section)
+
+
+@unittest.skipUnless((REPO / ".github" / "workflows").is_dir(), NO_WORKFLOWS)
+class NT_T25_ReleaseWorkflowStructure(unittest.TestCase):
+    """The release workflow follows the template flow (draft Release with
+    the GitHub CLI, no publish step) and the draft verification step
+    retries before it fails."""
+
+    def setUp(self):
+        self.text = (REPO / ".github" / "workflows" / "release.yml"
+                     ).read_text(encoding="utf-8")
+
+    def _step_bodies(self):
+        parts = re.split(r"^      - ", self.text, flags=re.M)[1:]
+        steps = []
+        for part in parts:
+            m = re.search(r"name: (.+)", part)
+            steps.append((m.group(1).strip() if m else part.split("\n")[0],
+                          part))
+        return steps
+
+    def test_draft_release_is_created_with_the_gh_cli(self):
+        for needle in (
+            'gh release create "$GITHUB_REF_NAME"',
+            "--draft --verify-tag",
+            '--title "$GITHUB_REF_NAME"',
+            "--notes-file release_body.md",
+            "release-assets/*.whl release-assets/*.tar.gz "
+            "release-assets/SHA256SUMS.txt",
+        ):
+            self.assertIn(needle, self.text, needle)
+
+    def test_no_step_publishes_or_uploads_to_pypi(self):
+        self.assertNotIn("softprops", self.text)
+        lowered = self.text.lower()
+        for token in ("gh release edit", "gh release upload", "--draft=false",
+                      "twine", "pypi-publish", "pypi.org/legacy"):
+            self.assertNotIn(token, lowered)
+
+    def test_draft_verification_retries(self):
+        for needle in (
+            "for i in 1 2 3 4 5 6; do",
+            'gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" '
+            "> releases.json",
+            'if python tools/check_release_assets.py --release-json '
+            'releases.json --tag "$GITHUB_REF_NAME"; then exit 0; fi',
+            "sleep 5",
+        ):
+            self.assertIn(needle, self.text, needle)
+        steps = self._step_bodies()
+        bodies = [body for name, body in steps
+                  if "verify the draft Release" in name]
+        self.assertEqual(len(bodies), 1)
+        self.assertIn("exit 1", bodies[0])
+
+    def test_action_versions_match_the_template(self):
+        for needle in ("uses: actions/checkout@v7",
+                       "uses: actions/setup-python@v7",
+                       "uses: actions/upload-artifact@v7",
+                       "uses: actions/attest-build-provenance@v4"):
+            self.assertIn(needle, self.text, needle)
+        for old in ("actions/checkout@v4", "actions/setup-python@v5",
+                    "actions/upload-artifact@v4",
+                    "actions/attest-build-provenance@v1"):
+            self.assertNotIn(old, self.text, old)
+
+    def test_release_steps_run_on_tag_pushes_only(self):
+        steps = self._step_bodies()
+        tag_only = ("github.event_name == 'push' && "
+                    "startsWith(github.ref, 'refs/tags/v')")
+        for fragment in ("generate provenance attestation",
+                         "create DRAFT GitHub Release",
+                         "verify the draft Release has the wheel"):
+            bodies = [body for name, body in steps if fragment in name]
+            self.assertEqual(len(bodies), 1, fragment)
+            self.assertIn(tag_only, bodies[0], fragment)
+
+    def test_required_step_order(self):
+        names = [name for name, _ in self._step_bodies()]
+        order = [
+            "public text check",
+            "build sdist and wheel",
+            "verify version matches artifact filenames (also on rehearsal)",
+            "extract changelog body",
+            "public text check of the release body (fails before publishing)",
+            "stage release assets (wheel, sdist, SHA256SUMS)",
+            "verify the staged files against SHA256SUMS.txt",
+            "verify release assets (fails when wheel or sdist is missing)",
+            "generate provenance attestation",
+            "create DRAFT GitHub Release with the staged assets",
+            "verify the draft Release has the wheel and sdist attached "
+            "(before anything is published)",
+        ]
+        positions = [names.index(fragment) for fragment in order]
+        self.assertEqual(positions, sorted(positions), order)
+
+
+class NT_T26_WorkflowTestsSkipOnSdist(unittest.TestCase):
+    """Workflow-reading tests skip when `.github/` is absent (an unpacked
+    sdist has none) and the whole suite still passes there."""
+
+    def test_suite_passes_without_the_workflow_folder(self):
+        if os.environ.get("SIEVE_NOTES_NESTED_RUN"):
+            self.skipTest("nested run guard")
+        ignore = shutil.ignore_patterns(".github", ".git", "__pycache__",
+                                        "dist", ".fresh-venv",
+                                        "release-assets", "*.egg-info")
+        with tempfile.TemporaryDirectory() as td:
+            copy = Path(td) / "tree"
+            shutil.copytree(REPO, copy, ignore=ignore)
+            env = dict(os.environ)
+            env["SIEVE_NOTES_NESTED_RUN"] = "1"
+            proc = subprocess.run(
+                [sys.executable, "-m", "unittest", "discover", "-s", "tests"],
+                capture_output=True, encoding="utf-8", cwd=str(copy),
+                env=env)
+            self.assertEqual(proc.returncode, 0,
+                             proc.stdout[-2000:] + proc.stderr[-2000:])
+            m = re.search(r"skipped=(\d+)", proc.stderr)
+            self.assertIsNotNone(m, proc.stderr[-500:])
+            self.assertGreaterEqual(int(m.group(1)), 3)
 
 
 if __name__ == "__main__":
