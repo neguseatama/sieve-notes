@@ -1,3 +1,11 @@
+## [0.3.1] - 2026-12-02
+
+### Fixed
+
+- In the `graph` SVG (the `links` and `folders` views), every edge now starts on the boundary of its source node and ends on the boundary of its target node (within a pixel), so the arrowhead touches the target node instead of stopping short of it.
+- An unknown `--format` for `index`, `blocks` and `convert` (for example `--format yaml`) now exits with the closed error word `invalid_option` and exit code 2, like every other invalid option. The valid outputs are unchanged.
+- The version statements in `docs/formats.md` and `docs/resolution.md` show the current version.
+
 ## [0.3.0] - 2026-12-02
 
 ### Added

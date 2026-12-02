@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.3.0 (stage 1: observation and conversion engine).
+"""sieve_notes.py — Sieve Notes 0.3.1 (stage 1: observation and conversion engine).
 
 Command-line tool and library for Markdown note vaults.
 
@@ -31,7 +31,7 @@ import unicodedata
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -1785,6 +1785,63 @@ _GRAPH_GAP_X = 32        # gutter between two tree columns
 _GRAPH_LABEL_PAD = 16    # horizontal padding inside a node box
 _GRAPH_BASE_RADIUS = 90
 _GRAPH_LABEL_RADIUS = 26  # label distance outside the circle radius
+_GRAPH_CORNER_R = 6       # corner radius of the folder rectangles
+
+
+def _shape_boundary(kind, cx, cy, half_w, dx, dy):
+    """The point on the node shape boundary along the direction (dx, dy)
+    from the shape center, in integer arithmetic (rounding keeps the point
+    within a pixel of the exact boundary).
+
+    Notes are ellipses (half_w x half height); folders are rectangles with
+    rounded corners (corner radius _GRAPH_CORNER_R). The direction is the
+    tangent of the edge at the endpoint, so the edge touches the shape
+    where it actually arrives."""
+    if dx == 0 and dy == 0:
+        return cx, cy
+    if kind != "folder":
+        qx = dx * _SCALE // half_w
+        qy = dy * _SCALE // _GRAPH_NODE_HALF_H
+        q = isqrt(qx * qx + qy * qy)
+        bx = cx + (dx * _SCALE + q // 2) // q
+        by = cy + (dy * _SCALE + q // 2) // q
+        return bx, by
+    hw = half_w
+    hh = _GRAPH_NODE_HALF_H
+    cr = _GRAPH_CORNER_R
+    # intersection with the plain rectangle (scaled parameter)
+    cand = []
+    if dx:
+        edge = cx + hw if dx > 0 else cx - hw
+        cand.append((edge - cx) * _SCALE // dx)
+    if dy:
+        edge = cy + hh if dy > 0 else cy - hh
+        cand.append((edge - cy) * _SCALE // dy)
+    t_rect = min(t for t in cand if t > 0)
+    bx = cx + (t_rect * dx + _SCALE // 2) // _SCALE
+    by = cy + (t_rect * dy + _SCALE // 2) // _SCALE
+    if abs(bx - cx) < hw - cr or abs(by - cy) < hh - cr:
+        return bx, by                      # a straight edge, not a corner
+    # the hit falls in a corner square: the boundary there is the arc
+    kx = cx + (hw - cr if dx > 0 else -(hw - cr))
+    ky = cy + (hh - cr if dy > 0 else -(hh - cr))
+    fx = cx - kx
+    fy = cy - ky
+    a = dx * dx + dy * dy
+    b = 2 * (fx * dx + fy * dy)
+    c0 = fx * fx + fy * fy - cr * cr
+    disc = b * b - 4 * a * c0
+    if disc < 0:
+        return bx, by
+    sd = isqrt(disc)
+    roots = [r for r in (((-b - sd) * _SCALE) // (2 * a),
+                         ((-b + sd) * _SCALE) // (2 * a)) if r > 0]
+    if not roots:
+        return bx, by
+    t_arc = min(roots)
+    ax = cx + (t_arc * dx + _SCALE // 2) // _SCALE
+    ay = cy + (t_arc * dy + _SCALE // 2) // _SCALE
+    return ax, ay
 _SCALE = 1_000_000_000
 
 
@@ -2219,7 +2276,7 @@ def _svg_open(width, height, title, desc):
         f'  <title>{_svg_escape(title)}</title>\n'
         f'  <desc>{_svg_escape(desc)}</desc>\n'
         '  <defs>\n'
-        '    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" '
+        '    <marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" '
         'markerWidth="9" markerHeight="9" orient="auto" '
         'markerUnits="userSpaceOnUse">\n'
         '      <path d="M0 0 L10 5 L0 10 z" fill="black"/>\n'
@@ -2232,8 +2289,8 @@ def _svg_open(width, height, title, desc):
 def _svg_node_shape(kind, cx, cy, half_w):
     if kind == "folder":
         return (f'    <rect x="{cx - half_w}" y="{cy - _GRAPH_NODE_HALF_H}" '
-                f'width="{2 * half_w}" height="{_GRAPH_NODE_H}" rx="6" '
-                'fill="white" stroke="black"/>\n')
+                f'width="{2 * half_w}" height="{_GRAPH_NODE_H}" '
+                f'rx="{_GRAPH_CORNER_R}" fill="white" stroke="black"/>\n')
     return (f'    <ellipse cx="{cx}" cy="{cy}" rx="{half_w}" '
             f'ry="{_GRAPH_NODE_HALF_H}" fill="white" stroke="black"/>\n')
 
@@ -2267,13 +2324,13 @@ def _svg_circular(out, view):
     parts = [_svg_open(width, height, title, desc)]
     pos = {}
     label_pos = {}
-    half_by_id = {}
+    shape_by_id = {}
     for i, node in enumerate(out["nodes"]):
         cos_v, sin_v = _circle_cos_sin(n, i)
         x = cx + _scaled_to_int(radius * cos_v)
         y = cy + _scaled_to_int(radius * sin_v)
         pos[node["id"]] = (x, y)
-        half_by_id[node["id"]] = half_ws[i]
+        shape_by_id[node["id"]] = (node["kind"], x, y, half_ws[i])
         # distance from the node center to its shape boundary along the
         # radial direction (support of the ellipse / rounded rect), plus a
         # small gap, keeps the label just outside its own node
@@ -2301,16 +2358,18 @@ def _svg_circular(out, view):
         c1y = y1 + (ty - y1) * 35 // 100
         c2x = x2 + (tx - x2) * 35 // 100
         c2y = y2 + (ty - y2) * 35 // 100
-        # stop the visible end just outside the target node shape
-        dx = x2 - c2x
-        dy = y2 - c2y
-        pull = half_by_id[e["to"]] + 9
-        length = max(1, isqrt(dx * dx + dy * dy))
-        end_x = x2 - dx * pull // length
-        end_y = y2 - dy * pull // length
+        # the edge starts on the source boundary along its departure
+        # tangent and ends on the target boundary along its arrival
+        # tangent, so the arrowhead touches the target node
+        skind, sx0, sy0, shw = shape_by_id[e["from"]]
+        start_x, start_y = _shape_boundary(skind, sx0, sy0, shw,
+                                           c1x - x1, c1y - y1)
+        tkind, tx0, ty0, thw = shape_by_id[e["to"]]
+        end_x, end_y = _shape_boundary(tkind, tx0, ty0, thw,
+                                       c2x - x2, c2y - y2)
         parts.append(
-            f'  <path d="M{x1} {y1} C{c1x} {c1y} {c2x} {c2y} {end_x} '
-            f'{end_y}" fill="none" stroke="black" '
+            f'  <path d="M{start_x} {start_y} C{c1x} {c1y} {c2x} {c2y} '
+            f'{end_x} {end_y}" fill="none" stroke="black" '
             f'stroke-width="{1 + min(e["links"] - 1, 3)}" '
             'marker-end="url(#arrow)"/>\n')
     for i, node in enumerate(out["nodes"]):
@@ -3162,12 +3221,6 @@ def main(argv=None) -> int:
         v = need_value(args, flag)
         return v if v is not None else default
 
-    fmt = opt_value(rest, "--format", "text")
-    if cmd not in ("graph", "plan") and fmt not in ("text", "json"):
-        data = _error_dict(cmd, "invalid_option")
-        _emit(data, "json", None)
-        return 2
-
     def _emit(data, fmt, text_fn):
         """Print the result (or a closed-vocabulary error) in the requested format."""
         if data.get("error"):
@@ -3181,6 +3234,12 @@ def main(argv=None) -> int:
             _write_out(_dump_json(data))
         else:
             _write_out(text_fn(data).encode("utf-8"))
+
+    fmt = opt_value(rest, "--format", "text")
+    if cmd not in ("graph", "plan") and fmt not in ("text", "json"):
+        data = _error_dict(cmd, "invalid_option")
+        _emit(data, "json", None)
+        return 2
 
     if cmd == "index":
         cleaned = []
