@@ -86,7 +86,7 @@ jobs:
           with zipfile.ZipFile("dist/sieve_notes-0.3.0-py3-none-any.whl") as zf:
               meta = zf.read("sieve_notes-0.3.0.dist-info/METADATA").decode("utf-8")
           assert "Name: sieve-notes" in meta
-          assert "Version: 0.2.0" in meta
+          assert "Version: 0.3.0" in meta
           assert "License-Expression: MIT" in meta
           assert "Requires-Dist:" not in meta
           print("metadata ok")
