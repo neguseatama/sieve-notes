@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.1.0 (stage 1: observation and conversion engine).
+"""sieve_notes.py — Sieve Notes 0.2.0 (stage 1: observation and conversion engine).
 
 Command-line tool and library for Markdown note vaults.
 
 - `index PATH`   : observes the relations of a vault (notes, links, backlinks,
-                                      broken links, orphans).
+                                      broken links, orphans) and the counts of
+                                      math ranges.
 - `blocks FILE`  : the block tree (closed vocabulary; note bodies are not emitted).
 - `convert FILE` : document <-> outline conversion (writes a new file;
                                       the original file is never modified).
@@ -24,13 +25,13 @@ import tempfile
 import unicodedata
 from pathlib import Path
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
 LINK_TYPES = ("wikilink", "embed", "markdown_link", "block_ref")
 LINK_STATES = ("resolved", "broken", "ambiguous", "fragment_missing")
-BLOCK_TYPES = ("heading", "paragraph", "list_item", "code", "quote",
+BLOCK_TYPES = ("heading", "paragraph", "list_item", "code", "math", "quote",
                "callout", "table", "html", "rule", "frontmatter",
                "comment", "properties")
 DIALECTS = ("document", "outline")
@@ -89,6 +90,7 @@ _PROP_RE = re.compile(
     r"^([A-Za-z0-9][A-Za-z0-9_.*+\-!?$%&=<>]*)::([ ].*)?$")
 _HEADING_RE = re.compile(r"^(#{1,6}) (.*)$")
 _FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_MATH_OPEN_RE = re.compile(r"^ {0,3}\$\$(.*)$")
 _RULE_RE = re.compile(r"^ {0,3}(-{3,}|\*{3,}|_{3,})\s*$")
 _BULLET_RE = re.compile(r"^(\s*)-( .*)?$")
 _ORDERED_RE = re.compile(r"^(\s*)(\d{1,9}[.)]) (.*)$")
@@ -174,6 +176,19 @@ def _new_node(node_type, depth, start, lines):
             "end": start + len(lines) - 1, "lines": list(lines)}
 
 
+def _math_open_splits(lines, idx, dollar_after):
+    """Whether the display-math open at idx (0-based) forms a math block:
+    the one-line form, or a `$$` on one of the later lines as the closer.
+    An open without a closer never forms a math block and never splits a
+    paragraph (the lines stay what they were)."""
+    m = _MATH_OPEN_RE.match(lines[idx])
+    if m is None:
+        return False
+    if m.group(1).find("$$") != -1:
+        return True
+    return dollar_after[idx + 1]
+
+
 def _parse_document(text: str):
     """Line parsing for the document dialect. Returns a flat list of nodes with depth."""
     lines = _normalize_text(text).split("\n")
@@ -188,6 +203,12 @@ def _parse_document(text: str):
     prev_was_para = False
     last_item_parent_children = None
     i = 0
+
+    # dollar_after[k] is True when a line at or after k contains `$$`
+    # (used to decide whether a display-math open would actually close)
+    dollar_after = [False] * (n + 1)
+    for k in range(n - 1, -1, -1):
+        dollar_after[k] = dollar_after[k + 1] or ("$$" in lines[k])
 
     # frontmatter: starts with --- and has a closing --- before any blank line
     if n and lines[0] == "---":
@@ -225,6 +246,30 @@ def _parse_document(text: str):
             prev_was_para = False
             para_depth = None
             continue
+        m = _MATH_OPEN_RE.match(line)
+        if m:
+            rest = m.group(1)
+            close = rest.find("$$")
+            if close != -1:
+                # one-line display math: the whole line is one math block
+                nodes.append(_new_node("math", len(heading_stack), i + 1,
+                                       [line]))
+                i += 1
+                prev_was_para = False
+                para_depth = None
+                continue
+            j = i + 1
+            while j < n and "$$" not in lines[j]:
+                j += 1
+            if j < n:
+                # multi-line display math: blank lines may be inside
+                nodes.append(_new_node("math", len(heading_stack), i + 1,
+                                       lines[i:j + 1]))
+                i = j + 1
+                prev_was_para = False
+                para_depth = None
+                continue
+            # unclosed: not math, falls through to the paragraph handling
         m = _HEADING_RE.match(line)
         if m:
             level = len(m.group(1))
@@ -360,12 +405,15 @@ def _parse_document(text: str):
             i += 1
             prev_was_para = False
             continue
-        # paragraph (up to a blank line or another block)
+        # paragraph (up to a blank line or another block). A display-math
+        # open that actually closes splits the paragraph like a code fence
+        # does; an unclosed `$$` stays inside the paragraph.
         block = [line]
         j = i + 1
         while j < n:
             nxt = lines[j]
             if nxt.strip() == "" or _FENCE_OPEN_RE.match(nxt) or \
+                    _math_open_splits(lines, j, dollar_after) or \
                     _HEADING_RE.match(nxt) or nxt.startswith(">") or \
                     nxt.startswith("|") or nxt.startswith("%%") or \
                     nxt.startswith("<!--") or _RULE_RE.match(nxt) or \
@@ -405,10 +453,19 @@ def _parse_outline(text: str):
     nodes = []
     stack = []      # open item nodes
     fence = None    # (item_node, fence_char, fence_len, close_re)
+    math_item = None  # item node holding an open display math range
     i = 0
     while i < n:
         line = lines[i]
         stripped = line.strip()
+        if math_item is not None:
+            # a display math range inside an item keeps blank lines too
+            math_item["lines"].append(line)
+            math_item["end"] = i + 1
+            if "$$" in line:
+                math_item = None
+            i += 1
+            continue
         if stripped == "":
             i += 1
             continue
@@ -464,6 +521,18 @@ def _parse_outline(text: str):
                              re.compile(r"^" + re.escape(fm.group(1)[0]) +
                                         r"{%d,}\s*$" % len(fm.group(1))))
                 else:
+                    if content.startswith("$$"):
+                        # display math inside an item: the type stays
+                        # list_item (a math row is not emitted in blocks)
+                        if content.find("$$", 2) != -1:
+                            node["math_display"] = True
+                        else:
+                            j = i + 1
+                            while j < n and "$$" not in lines[j]:
+                                j += 1
+                            if j < n:
+                                node["math_display"] = True
+                                math_item = node
                     prop = _is_property(content)
                     if prop:
                         node["type"] = "properties"
@@ -595,6 +664,79 @@ _LINK_RE = re.compile(
 _INLINE_COMMENT_RE = re.compile(r"%%[^%].*?%%|%%%%|<!--.*?-->")
 
 
+def _math_spans_in(text):
+    """Character spans of inline math in one line (inline code is already
+    blanked out). A span covers the delimiters.
+
+    Rules: a `$` with `\\` right before it is a character; an opening `$`
+    is not followed by a blank; a closing `$` is not preceded by a blank
+    and not followed by a digit; a `$$...$$` pair on one line counts as one
+    inline math range. An unmatched `$` is a character.
+    """
+    spans = []
+    i = 0
+    n = len(text)
+    while i < n:
+        if text[i] != "$":
+            i += 1
+            continue
+        if i > 0 and text[i - 1] == "\\":
+            i += 1
+            continue
+        j = i
+        while j < n and text[j] == "$":
+            j += 1
+        if j - i >= 2:
+            close = text.find("$$", i + 2)
+            if close != -1:
+                spans.append((i, close + 2))
+                i = close + 2
+            else:
+                i = j
+            continue
+        if i + 1 < n and text[i + 1] not in " \t":
+            close = -1
+            k = i + 2
+            while k < n:
+                if text[k] == "$" and text[k - 1] != "\\" and \
+                        text[k - 1] not in " \t" and \
+                        (k + 1 >= n or not text[k + 1].isdigit()):
+                    close = k
+                    break
+                k += 1
+            if close != -1:
+                spans.append((i, close + 1))
+                i = close + 1
+                continue
+        i += 1
+    return spans
+
+
+def _math_spans(line, in_table=False):
+    """Spans of inline math on one line.
+
+    In a table row the cells are split on `|`, so math never spans a cell
+    boundary (`$x|y$` is two cell fragments, not one math range).
+    """
+    if not in_table:
+        return _math_spans_in(line)
+    spans = []
+    pos = 0
+    for cell in line.split("|"):
+        spans.extend((pos + s, pos + e) for s, e in _math_spans_in(cell))
+        pos += len(cell) + 1
+    return spans
+
+
+def _mask_spans(text, spans):
+    """Blank out the given character spans (positions are kept)."""
+    out = list(text)
+    for start, end in spans:
+        for k in range(start, end):
+            out[k] = " "
+    return "".join(out)
+
+
 def _mask_inline_code(line: str) -> str:
     out = list(line)
     i = 0
@@ -611,17 +753,24 @@ def _mask_inline_code(line: str) -> str:
     return "".join(out)
 
 
-def _scan_lines(lines):
-    """Collect (link candidates, comment count, set of block IDs) line by line.
+def _scan_lines(lines, math_lines=frozenset(), table_lines=frozenset()):
+    """Collect (link candidates, comment count, block IDs, inline math count)
+    line by line.
 
-    Text inside code blocks and inline code is not counted.
+    Text inside code blocks and inline code is not counted, and `$` / `$$`
+    inside code never start math. Lines of a display math range are
+    protected: nothing inside is counted. Inline math ranges are blanked
+    out before the link scan, so symbols inside math are not links.
     """
     links = []       # (line_no, type, target)
     comments = 0
     block_ids = set()
+    math_inline = 0
     fence = None
     close_re = None
     for idx, line in enumerate(lines, 1):
+        if idx in math_lines:
+            continue
         if fence is None:
             m = _FENCE_OPEN_RE.match(line)
             if m:
@@ -635,6 +784,9 @@ def _scan_lines(lines):
                 fence = None
             continue
         masked = _mask_inline_code(line)
+        spans = _math_spans(masked, idx in table_lines)
+        math_inline += len(spans)
+        masked = _mask_spans(masked, spans)
         for m in _LINK_RE.finditer(masked):
             if m.group(1) is not None:
                 links.append((idx, "embed", m.group(1)[3:-2]))
@@ -658,7 +810,7 @@ def _scan_lines(lines):
             value = prop[1].strip()
             if value:
                 block_ids.add(value)
-    return links, comments, block_ids
+    return links, comments, block_ids, math_inline
 
 
 def _url_decode(path: str) -> str:
@@ -971,11 +1123,21 @@ def index_vault(path, *, include_hidden_dirs=False,
         else:
             nodes, _ = _parse_document(text)
             headings = _heading_texts(nodes)
-        links, inline_comments, block_ids = _scan_lines(lines)
         if dialect == "outline":
             node_view = [node for node, _parent in flat]
         else:
             node_view = nodes
+        protected = set()
+        table_lines = set()
+        math_blocks_count = 0
+        for node in node_view:
+            if node["type"] == "table":
+                table_lines.update(range(node["start"], node["end"] + 1))
+            if node["type"] == "math" or node.get("math_display"):
+                math_blocks_count += 1
+                protected.update(range(node["start"], node["end"] + 1))
+        links, inline_comments, block_ids, math_inline = _scan_lines(
+            lines, protected, table_lines)
         folded = 0
         for node in node_view:
             if node["type"] == "callout" and node.get("folded"):
@@ -989,7 +1151,8 @@ def index_vault(path, *, include_hidden_dirs=False,
                 comments += 1
         info = {"rel": rel_path, "lines": lines, "headings": headings,
                 "block_ids": block_ids, "links": links,
-                "collapsed": folded, "comments": comments}
+                "collapsed": folded, "comments": comments,
+                "math_blocks": math_blocks_count, "math_inline": math_inline}
         notes_sorted[rel_path].update(info)
 
     vault.block_ids = {}
@@ -1034,10 +1197,14 @@ def index_vault(path, *, include_hidden_dirs=False,
             "backlinks": note.get("backlinks", 0),
             "collapsed_blocks": note.get("collapsed", 0),
             "comments": note.get("comments", 0),
+            "math_blocks": note.get("math_blocks", 0),
+            "math_inline": note.get("math_inline", 0),
         })
 
     totals_links = {lt: 0 for lt in LINK_TYPES}
     totals_states = {st: 0 for st in LINK_STATES}
+    totals_math_blocks = 0
+    totals_math_inline = 0
     for note in vault.notes:
         if "links" not in note:
             continue
@@ -1046,6 +1213,8 @@ def index_vault(path, *, include_hidden_dirs=False,
             totals_links[lt] += c
         for st, c in counts.items():
             totals_states[st] += c
+        totals_math_blocks += note.get("math_blocks", 0)
+        totals_math_inline += note.get("math_inline", 0)
 
     orphan_count = sum(1 for n in notes_out if n["backlinks"] == 0)
     link_rows.sort(key=lambda r: (r["note"], r["line"], r["link_type"],
@@ -1061,6 +1230,8 @@ def index_vault(path, *, include_hidden_dirs=False,
             "orphan_notes": orphan_count,
             "excluded_dirs": excluded_dirs,
             "skipped": skipped,
+            "math_blocks": totals_math_blocks,
+            "math_inline": totals_math_inline,
         },
         "notes": notes_out,
         "broken_links": link_rows,
@@ -1178,7 +1349,7 @@ def _doc_to_outline_rows(text: str, indent_unit: str):
             para_depth = None
             para_node = None
             continue
-        if ntype in ("code", "quote", "table", "html", "callout"):
+        if ntype in ("code", "math", "quote", "table", "html", "callout"):
             if ntype == "callout":
                 kept["kept_as_text_unsupported"] += 1
             d = len(heading_stack)
@@ -1279,7 +1450,7 @@ def _outline_to_document_rows(text: str):
             return node["content"]
         return node["lines"][0]
 
-    _VERBATIM_PREFIXES = ("```", "~~~", ">", "|", "%%", "<!--")
+    _VERBATIM_PREFIXES = ("```", "~~~", ">", "|", "%%", "<!--", "$$")
 
     def is_verbatim_text(t):
         if t.startswith(_VERBATIM_PREFIXES):
@@ -1306,9 +1477,24 @@ def _outline_to_document_rows(text: str):
                 kept["kept_as_text_block_id"] += 1
             return block
 
+        def math_child_block(child):
+            """A math range inside an item is restored as its own block of
+            literal lines (the lines are kept as they are), so that the
+            round trip reaches a fixed point."""
+            block = [item_text(child)]
+            for ln in item_continuation_lines(child):
+                block.append(_strip_units(ln, child["depth"] + 1))
+            return block
+
         def emit_list_lines(children, indent):
             lines_out = []
             for child in children:
+                if child.get("math_display"):
+                    if lines_out:
+                        blocks.append(lines_out)
+                        lines_out = []
+                    blocks.append(math_child_block(child))
+                    continue
                 lines_out.append(indent + "- " + item_text(child))
                 for ln in item_continuation_lines(child):
                     lines_out.append(indent + "  " +
@@ -1348,7 +1534,9 @@ def _outline_to_document_rows(text: str):
 
         if item_children:
             blocks.append(flush_own_block())
-            blocks.append(emit_list_lines(item_children, ""))
+            last = emit_list_lines(item_children, "")
+            if last:
+                blocks.append(last)
         else:
             blocks.append(flush_own_block())
         for pc in prop_children:
@@ -1595,6 +1783,8 @@ def _index_text(data) -> str:
         f"excluded_dirs {t['excluded_dirs']}",
         "skipped " + " ".join(f"{k}={t['skipped'][k]}"
                               for k in SKIP_REASONS),
+        f"math_blocks {t['math_blocks']}",
+        f"math_inline {t['math_inline']}",
     ]
     for n in data["notes"]:
         lines.append(
@@ -1602,7 +1792,9 @@ def _index_text(data) -> str:
             + " ".join(f"{k}={n['links'][k]}" for k in LINK_STATES)
             + f" backlinks={n['backlinks']}"
             + f" collapsed={n['collapsed_blocks']}"
-            + f" comments={n['comments']}")
+            + f" comments={n['comments']}"
+            + f" math_blocks={n['math_blocks']}"
+            + f" math_inline={n['math_inline']}")
     for row in data["broken_links"]:
         base = f"broken {row['note']}:{row['line']} {row['link_type']} " \
                f"{row['state']}"

@@ -1,6 +1,6 @@
 # Supported formats and sources
 
-The formats that Sieve Notes 0.1.0 covers, with their sources (official
+The formats that Sieve Notes 0.2.0 covers, with their sources (official
 documentation). Formats are described by the name of the format itself. A
 format that could not be confirmed in official documentation is listed under
 "Not covered" and is not implemented in this version.
@@ -12,8 +12,8 @@ format that could not be confirmed in official documentation is listed under
 | Internal links `[[note]]`, aliases `[[note\|alias]]`, headings `[[note#section]]`, block IDs `[[note#^id]]`, embeds `![[file]]`, Markdown-form relative-path links `[text](path)` | Internal links — https://obsidian.md/help/links |
 | Callouts (including folded `> [!faq]-` and default-open `+`) | Callouts — https://obsidian.md/help/callouts |
 | Comments `%%…%%` (inline and block) and HTML comments `<!--…-->` | Comments in Obsidian Flavored Markdown — https://help.obsidian.md/syntax |
+| Math (inline `$…$`, display `$$…$$`) — observed as ranges and counts; the formulas are not interpreted or rendered | Math — https://help.obsidian.md/syntax |
 | Properties (frontmatter: YAML between `---` lines) | Properties — https://obsidian.md/help/properties |
-| Tags (`#tag`, nested `#a/b`, `tags:` in frontmatter) | Tags — https://obsidian.md/help/tags |
 | Vault and the settings folder `.obsidian/` | How Obsidian stores data — https://obsidian.md/help/data-storage |
 | Attachment locations (default, a given folder, the note's own folder, a subfolder of it) | Attachments — https://obsidian.md/help/attachments |
 | Page references `[[page name]]`, block references `((block-uuid))`, properties `property:: value` | Markdown / Properties — https://docs.logseq.com (sources: `pages/Markdown.md` and `pages/Properties.md` in https://github.com/logseq/docs) |
@@ -39,3 +39,7 @@ format that could not be confirmed in official documentation is listed under
 6. **Bullets starting with `+` or `*` inside blocks.** They appear in the
    official bullet page, but the list marker of this version is limited to
    `- `. Lines starting with `+` or `*` are treated as text (paragraphs).
+7. **Tags (`#tag`, nested `#a/b`, `tags:` in frontmatter).** They appear in
+   the official documentation, but this version does not observe tags.
+
+Obsidian and Logseq are trademarks of their respective owners. This project is not affiliated with or endorsed by them.

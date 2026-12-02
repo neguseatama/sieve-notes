@@ -398,6 +398,8 @@ class Scaffold(unittest.TestCase):
                          "public_text_baseline.json").exists())
 
     def test_workflows_pass_the_extra_patterns_from_a_secret(self):
+        if not (REPO / ".github" / "workflows").is_dir():
+            self.skipTest("workflow files are not part of the sdist")
         for name in ("test.yml", "release.yml"):
             text = (REPO / ".github" / "workflows" /
                     name).read_text(encoding="utf-8")

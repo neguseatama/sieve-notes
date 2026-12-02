@@ -1,3 +1,17 @@
+## [0.2.0] - 2026-12-01
+
+### Added
+
+- Math is observed: display math (`$$…$$`) is a `math` block in `blocks`, and `index` reports the `math_blocks` and `math_inline` counts for the whole vault and for each note. Math bodies are never emitted.
+
+### Changed
+
+- Links, comments and block references inside math are no longer counted; 0.1.0 counted them. The same symbols outside math are counted as before.
+
+### Fixed
+
+- The supported-formats list no longer claims tags (0.1.0 does not observe tags), and math is added to the list.
+
 ## [0.1.0] - 2026-11-29
 
 ### Added
