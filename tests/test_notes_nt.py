@@ -1,4 +1,4 @@
-"""Sieve Notes 0.3.0 — acceptance tests for observation, block trees,
+"""Sieve Notes 0.3.1 — acceptance tests for observation, block trees,
 conversion, and the graph and plan commands.
 
 Conventions:
@@ -10,6 +10,7 @@ Conventions:
 
 import hashlib
 import inspect
+import math
 import json
 import os
 import re
@@ -32,10 +33,10 @@ CLI = [sys.executable, str(REPO / "sieve_notes.py")]
 EX_VAULTS = REPO / "examples"
 
 # sha256 of the SVG files built from `examples/vault_wikilink` (measured on
-# the 0.3.0 tree; NT-T30 compares freshly built files against them).
-GOLDEN_SVG_LINKS = "eb5bac34e574cdeaeee5e9d081a37b23dab106b5afff72404d59d1c3da31aa72"
-GOLDEN_SVG_FOLDERS = "84170a30bcbb6a98b31e6f26e4ddc1c26a44504238ee2d83647b108eabb5a8dc"
-GOLDEN_SVG_TREE = "2177e5c93c2cbdf4cb96ac8a6aac3320455d3b80caaa1ed6270a0b9435bc1bba"
+# the current tree; NT-T30 compares freshly built files against them).
+GOLDEN_SVG_LINKS = "b68f628179124e614b0a71f8b02a0e8ccd0b900d33995fbf160a3ab7704b21bc"
+GOLDEN_SVG_FOLDERS = "ab7148d7f6654e00174f38d4c753ec1f2a9d9bc91f24de7e4137710f3318b7ef"
+GOLDEN_SVG_TREE = "7c1e6cc86c6c1a9aaec1b145c14359705c5fcffc00c6d73e4fb5927f7eeaeab4"
 
 
 def _tag(element):
@@ -905,7 +906,7 @@ class NT_T14_PackagingZeroDeps(unittest.TestCase):
                              if n.endswith(".dist-info/METADATA")][0]
                 meta = zf.read(meta_name).decode("utf-8")
             self.assertIn("Name: sieve-notes", meta)
-            self.assertIn("Version: 0.3.0", meta)
+            self.assertIn("Version: 0.3.1", meta)
             self.assertIn("License-Expression: MIT", meta)
             self.assertNotIn("Requires-Dist:", meta)
             with tempfile.TemporaryDirectory() as vd:
@@ -938,11 +939,11 @@ class NT_T15_VersionDocsPublicTextAndRelease(unittest.TestCase):
     """Version, README, docs, public text check and the structure of release.yml."""
 
     def test_version_pins_agree(self):
-        self.assertEqual(sieve_notes.__version__, "0.3.0")
+        self.assertEqual(sieve_notes.__version__, "0.3.1")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.3.0"', pyproject)
+        self.assertIn('version = "0.3.1"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.3.0]"))
+        self.assertTrue(changelog.startswith("## [0.3.1]"))
 
     def test_public_text_checker_clean_zero_findings(self):
         proc = subprocess.run(
@@ -1013,15 +1014,15 @@ class NT_T15_VersionDocsPublicTextAndRelease(unittest.TestCase):
             root = Path(td)
             (root / "release-assets").mkdir()
             assets = root / "release-assets"
-            (assets / "sieve_notes-0.3.0-py3-none-any.whl").write_bytes(b"w")
-            (assets / "sieve_notes-0.3.0.tar.gz").write_bytes(b"s")
+            (assets / "sieve_notes-0.3.1-py3-none-any.whl").write_bytes(b"w")
+            (assets / "sieve_notes-0.3.1.tar.gz").write_bytes(b"s")
             (assets / "SHA256SUMS.txt").write_bytes(b"sums\n")
             proc = subprocess.run(
                 [sys.executable, str(tool),
                  "--assets-dir", str(assets)],
                 capture_output=True, encoding="utf-8")
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-            (assets / "sieve_notes-0.3.0-py3-none-any.whl").unlink()
+            (assets / "sieve_notes-0.3.1-py3-none-any.whl").unlink()
             proc = subprocess.run(
                 [sys.executable, str(tool),
                  "--assets-dir", str(assets)],
@@ -1032,7 +1033,7 @@ class NT_T15_VersionDocsPublicTextAndRelease(unittest.TestCase):
             root = Path(td)
             assets = root / "release-assets"
             assets.mkdir()
-            (assets / "sieve_notes-0.3.0.tar.gz").write_bytes(b"s")
+            (assets / "sieve_notes-0.3.1.tar.gz").write_bytes(b"s")
             proc = subprocess.run(
                 [sys.executable, str(tool),
                  "--assets-dir", str(assets)],
@@ -1053,22 +1054,22 @@ class NT_T15_VersionDocsPublicTextAndRelease(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             listing = Path(td) / "releases.json"
-            assets = [{"name": "sieve_notes-0.3.0-py3-none-any.whl"},
-                      {"name": "sieve_notes-0.3.0.tar.gz"},
+            assets = [{"name": "sieve_notes-0.3.1-py3-none-any.whl"},
+                      {"name": "sieve_notes-0.3.1.tar.gz"},
                       {"name": "SHA256SUMS.txt"}]
             listing.write_text(json.dumps(
-                [{"tag_name": "v0.3.0", "draft": True,
+                [{"tag_name": "v0.3.1", "draft": True,
                   "assets": assets}]), encoding="utf-8")
-            proc = run_check(listing, "v0.3.0")
+            proc = run_check(listing, "v0.3.1")
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             listing.write_text(json.dumps(
-                [{"tag_name": "v0.3.0", "draft": True,
+                [{"tag_name": "v0.3.1", "draft": True,
                   "assets": assets[1:]}]), encoding="utf-8")
-            self.assertEqual(run_check(listing, "v0.3.0").returncode, 1)
+            self.assertEqual(run_check(listing, "v0.3.1").returncode, 1)
             listing.write_text(json.dumps(
-                [{"tag_name": "v0.3.0", "draft": False,
+                [{"tag_name": "v0.3.1", "draft": False,
                   "assets": assets}]), encoding="utf-8")
-            self.assertEqual(run_check(listing, "v0.3.0").returncode, 1)
+            self.assertEqual(run_check(listing, "v0.3.1").returncode, 1)
             self.assertEqual(run_check(listing, "v9.9.9").returncode, 1)
 
 
@@ -1690,14 +1691,14 @@ class NT_T23_MathDoesNotAffectWordsOrStrict(unittest.TestCase):
 
 
 class NT_T24_VersionChangelogDocsMath(unittest.TestCase):
-    """Version 0.3.0 and the CHANGELOG section (3-5 user-facing items).
+    """Version 0.3.1 and the CHANGELOG section (3-5 user-facing items).
     The README and docs descriptions of math are pinned in the docs commit
     (the tests ride with the files they describe)."""
 
     def test_version_pins_agree(self):
-        self.assertEqual(sieve_notes.__version__, "0.3.0")
+        self.assertEqual(sieve_notes.__version__, "0.3.1")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.3.0"', pyproject)
+        self.assertIn('version = "0.3.1"', pyproject)
 
     def test_changelog_newest_section_has_three_to_five_items(self):
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
@@ -1714,8 +1715,8 @@ class NT_T24_VersionChangelogDocsMath(unittest.TestCase):
         self.assertNotIn("- Tags\n", en)
         self.assertIn("- 数式（インライン `$…$`、表示 `$$…$$`）", ja)
         self.assertNotIn("- タグ\n", ja)
-        self.assertEqual(en.count("# Sieve Notes v0.3.0"), 1)
-        self.assertEqual(ja.count("# Sieve Notes v0.3.0"), 1)
+        self.assertEqual(en.count("# Sieve Notes v0.3.1"), 1)
+        self.assertEqual(ja.count("# Sieve Notes v0.3.1"), 1)
 
     def test_docs_describe_math_and_drop_tags(self):
         formats = (REPO / "docs" / "formats.md").read_text(encoding="utf-8")
@@ -2935,16 +2936,16 @@ class NT_T39_ExistingOutputsUnchanged(unittest.TestCase):
 
 
 class NT_T40_VersionDocsVocabularyAndReadme(unittest.TestCase):
-    """Version 0.3.0, the CHANGELOG section, the docs and README carry the
+    """Version 0.3.1, the CHANGELOG section, the docs and README carry the
     new commands and words, the examples match the real output and the
     vocabulary document agrees with the implementation."""
 
     def test_version_pins_agree(self):
-        self.assertEqual(sieve_notes.__version__, "0.3.0")
+        self.assertEqual(sieve_notes.__version__, "0.3.1")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.3.0"', pyproject)
+        self.assertIn('version = "0.3.1"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.3.0]"))
+        self.assertTrue(changelog.startswith("## [0.3.1]"))
 
     def test_closed_word_lists_in_the_implementation(self):
         self.assertEqual(sieve_notes.GRAPH_VIEWS, ("links", "folders", "tree"))
@@ -2968,7 +2969,7 @@ class NT_T40_VersionDocsVocabularyAndReadme(unittest.TestCase):
         items = [l for l in section.split("\n") if l.startswith("- ")]
         self.assertTrue(3 <= len(items) <= 5)
         self.assertIn("`graph`", section)
-        self.assertIn("`plan`", section)
+        self.assertIn("`plan`", changelog)  # plan rides in its 0.3.0 section
         lowered = section.lower()
         for word in ("unittest", "mbox", " ci ", "release.yml"):
             self.assertNotIn(word, lowered)
@@ -3000,8 +3001,8 @@ class NT_T40_VersionDocsVocabularyAndReadme(unittest.TestCase):
     def test_readme_example_outputs_match_the_real_output(self):
         en = (REPO / "README.md").read_text(encoding="utf-8")
         ja = (REPO / "README.ja.md").read_text(encoding="utf-8")
-        self.assertEqual(en.count("# Sieve Notes v0.3.0"), 1)
-        self.assertEqual(ja.count("# Sieve Notes v0.3.0"), 1)
+        self.assertEqual(en.count("# Sieve Notes v0.3.1"), 1)
+        self.assertEqual(ja.count("# Sieve Notes v0.3.1"), 1)
         for text in (en, ja):
             self.assertIn("sieve-notes graph", text)
             self.assertIn("sieve-notes plan", text)
@@ -3020,6 +3021,197 @@ class NT_T40_VersionDocsVocabularyAndReadme(unittest.TestCase):
         shapes = [e for e in root.iter()
                   if _tag(e) in ("ellipse", "rect")]
         self.assertGreaterEqual(len(shapes), 3)
+
+# --------------------------------------------------------------- 0.3.1: acceptance fixes
+
+
+class NT_T41_SvgEdgeEndpointsOnNodeBoundaries(unittest.TestCase):
+    """Every SVG edge starts on the boundary of its source node and ends on
+    the boundary of its target node (within one pixel), so the arrowhead
+    touches the target node. Measured by parsing the SVG."""
+
+    def _svg_geometry(self, text):
+        """Node shapes (id -> geometry) and the edge endpoints of the SVG."""
+        root = _parse_svg(text)
+        shapes = {}
+        for g in root.iter():
+            if _tag(g) != "g" or g.get("id") is None:
+                continue
+            for e in g.iter():
+                tag = _tag(e)
+                if tag == "ellipse":
+                    shapes[g.get("id")] = ("ellipse",
+                                           (float(e.get("cx")),
+                                            float(e.get("cy"))),
+                                           float(e.get("rx")),
+                                           float(e.get("ry")))
+                elif tag == "rect":
+                    shapes[g.get("id")] = ("rect",
+                                           (float(e.get("x")),
+                                            float(e.get("y"))),
+                                           float(e.get("width")),
+                                           float(e.get("height")),
+                                           float(e.get("rx")))
+        edges = []
+        for e in root.iter():
+            if _tag(e) == "path" and e.get("marker-end"):
+                nums = re.findall(r"-?\d+", e.get("d"))
+                start = (float(nums[0]), float(nums[1]))
+                end = (float(nums[-2]), float(nums[-1]))
+                edges.append((start, end))
+        markers = [e.get("refX") for e in root.iter() if _tag(e) == "marker"]
+        return shapes, edges, markers
+
+    def _dist(self, shape, px, py):
+        kind = shape[0]
+        if kind == "ellipse":
+            (cx, cy), rx, ry = shape[1], shape[2], shape[3]
+        else:
+            (x, y), w, h, cr = shape[1], shape[2], shape[3], shape[4]
+            cx, cy = x + w / 2, y + h / 2
+            rx, ry = w / 2, h / 2
+        dx, dy = px - cx, py - cy
+        norm = math.hypot(dx, dy)
+        if norm < 1e-9:
+            return min(rx, ry)
+        ux, uy = dx / norm, dy / norm
+        if kind == "ellipse":
+            t_boundary = 1.0 / math.hypot(ux / rx, uy / ry)
+            return abs(norm - t_boundary)
+        # rounded rectangle: the nearest of the four edges and the four
+        # corner arcs is the honest boundary distance
+        corners = [(cx + math.copysign(rx - cr, ux or 1),
+                    cy + math.copysign(ry - cr, uy or 1))]
+        best = None
+        # straight edges
+        tx = rx / abs(ux) if abs(ux) > 1e-12 else float("inf")
+        ty = ry / abs(uy) if abs(uy) > 1e-12 else float("inf")
+        t_edge = min(tx, ty)
+        if t_edge < float("inf"):
+            bx, by = cx + t_edge * ux, cy + t_edge * uy
+            in_corner = (abs(bx - cx) >= rx - cr - 1e-9 and
+                         abs(by - cy) >= ry - cr - 1e-9)
+            if not in_corner:
+                cand = math.hypot(px - bx, py - by)
+                best = cand if best is None else min(best, cand)
+        # corner arcs
+        for kx, ky in corners:
+            fx, fy = cx - kx, cy - ky
+            bq = 2 * (fx * ux + fy * uy)
+            c0 = fx * fx + fy * fy - cr * cr
+            disc = bq * bq - 4 * c0
+            if disc >= 0:
+                sd = math.sqrt(disc)
+                for root_t in ((-bq - sd) / 2, (-bq + sd) / 2):
+                    if root_t > 1e-9:
+                        bx, by = cx + root_t * ux, cy + root_t * uy
+                        cand = math.hypot(px - bx, py - by)
+                        best = cand if best is None else min(best, cand)
+        if best is None:
+            bx, by = cx + t_edge * ux, cy + t_edge * uy
+            best = math.hypot(px - bx, py - by)
+        return best
+
+    def _check_vault(self, vault, views=("links", "folders")):
+        for view in views:
+            proc, data = jrun(["graph", str(vault), "--view", view,
+                               "--format", "json"])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            svg = run_cli(["graph", str(vault), "--view", view,
+                           "--format", "svg"]).stdout
+            shapes, edges, markers = self._svg_geometry(svg)
+            self.assertEqual(len(edges), len(data["edges"]), view)
+            self.assertEqual(markers, ["10"], view)
+            self.assertEqual(len(shapes), len(data["nodes"]), view)
+            for e, (start, end) in zip(data["edges"], edges):
+                d_start = self._dist(shapes[e["from"]], *start)
+                d_end = self._dist(shapes[e["to"]], *end)
+                self.assertLessEqual(d_start, 1.0,
+                                     f"{view} start {e} at {start}: {d_start}")
+                self.assertLessEqual(d_end, 1.0,
+                                     f"{view} end {e} at {end}: {d_end}")
+
+    def test_vault_wikilink_links_and_folders(self):
+        self._check_vault(EX_VAULTS / "vault_wikilink")
+
+    def test_dense_vault_with_mutual_links(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            names = [f"note{i:02d}" for i in range(12)]
+            files = {}
+            for i, name in enumerate(names):
+                nxt = names[(i + 1) % len(names)]
+                lines = [f"[[{nxt}]]"]
+                if i != 0:
+                    lines.append("[[note00]]")
+                files[f"d{i % 3}/{name}.md"] = f"# {name}\n" + \
+                    "\n".join(lines) + "\n"
+            write_vault(root, files)
+            self._check_vault(root)
+            # the ring plus the links to note00 really give many edges
+            proc, data = jrun(["graph", str(root), "--format", "json"])
+            self.assertGreaterEqual(data["totals"]["nodes"], 12)
+            self.assertGreaterEqual(data["totals"]["edges"], 20)
+
+
+class NT_T42_UnknownFormatIsInvalidOption(unittest.TestCase):
+    """An unknown --format for index, blocks and convert exits 2 with the
+    closed error word (the valid outputs are unchanged; NT-T39 pins them)."""
+
+    def test_unknown_format_error(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_vault(root, {"a.md": "# a\n"})
+            out = Path(td) / "out.md"
+            cases = [
+                (["index", td], "index"),
+                (["blocks", str(root / "a.md")], "blocks"),
+                (["convert", str(root / "a.md"), "--to", "outline",
+                  "-o", str(out)], "convert"),
+            ]
+            for args, cmd in cases:
+                for fmt in ("yaml", "png", "XML", ""):
+                    proc = run_cli(args + ["--format", fmt])
+                    self.assertEqual(proc.returncode, 2, (cmd, fmt))
+                    data = json.loads(proc.stdout)
+                    self.assertEqual(data, {"notes_version": 1,
+                                            "command": cmd,
+                                            "error": "invalid_option",
+                                            "exit_code": 2}, (cmd, fmt))
+            self.assertFalse(out.exists(), "convert wrote nothing on the error")
+
+    def test_known_formats_still_work(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_vault(root, {"a.md": "# a\n[[b]]\n", "b.md": "# b\n"})
+            for fmt in ("text", "json"):
+                proc = run_cli(["index", td, "--format", fmt])
+                self.assertEqual(proc.returncode, 0, proc.stdout)
+                self.assertTrue(proc.stdout, fmt)
+
+
+class NT_T43_DocVersionsMatchPyproject(unittest.TestCase):
+    """The version statements in the docs agree with pyproject.toml, and the
+    workflow reads the version from pyproject.toml instead of repeating it."""
+
+    def test_doc_version_statements_match_pyproject(self):
+        pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+        version = re.search(r'(?m)^version = "([^"]+)"', pyproject).group(1)
+        self.assertEqual(version, sieve_notes.__version__)
+        for doc in sorted((REPO / "docs").glob("*.md")):
+            text = doc.read_text(encoding="utf-8")
+            for m in re.finditer(r"Sieve Notes (\d+\.\d+\.\d+)", text):
+                self.assertEqual(m.group(1), version,
+                                 f"{doc.name}: {m.group(0)}")
+
+    def test_workflow_reads_the_version_from_pyproject(self):
+        if not (REPO / ".github" / "workflows").is_dir():
+            self.skipTest(NO_WORKFLOWS)
+        text = (REPO / ".github" / "workflows" / "test.yml").read_text(
+            encoding="utf-8")
+        self.assertNotIn("sieve_notes-0.", text,
+                         "artifact names are not hardcoded")
+        self.assertIn("pyproject.toml", text)
 
 if __name__ == "__main__":
     unittest.main()
