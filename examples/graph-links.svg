@@ -3,15 +3,15 @@
   <title>Note links</title>
   <desc>Resolved links between notes, drawn as a static picture.</desc>
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto" markerUnits="userSpaceOnUse">
+    <marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="9" markerHeight="9" orient="auto" markerUnits="userSpaceOnUse">
       <path d="M0 0 L10 5 L0 10 z" fill="black"/>
     </marker>
   </defs>
   <rect x="0" y="0" width="804" height="804" fill="white"/>
-  <path d="M540 402 C491 402 357 324 359 327" fill="none" stroke="black" stroke-width="1" marker-end="url(#arrow)"/>
-  <path d="M333 522 C357 480 357 324 359 327" fill="none" stroke="black" stroke-width="1" marker-end="url(#arrow)"/>
-  <path d="M333 282 C380 282 515 360 491 319" fill="none" stroke="black" stroke-width="1" marker-end="url(#arrow)"/>
-  <path d="M333 282 C308 324 308 480 297 460" fill="none" stroke="black" stroke-width="3" marker-end="url(#arrow)"/>
+  <path d="M454 402 C491 402 357 324 341 296" fill="none" stroke="black" stroke-width="1" marker-end="url(#arrow)"/>
+  <path d="M341 508 C357 480 357 324 341 296" fill="none" stroke="black" stroke-width="1" marker-end="url(#arrow)"/>
+  <path d="M375 282 C380 282 515 360 532 388" fill="none" stroke="black" stroke-width="1" marker-end="url(#arrow)"/>
+  <path d="M325 296 C308 324 308 480 325 508" fill="none" stroke="black" stroke-width="3" marker-end="url(#arrow)"/>
   <g id="n1">
     <ellipse cx="540" cy="402" rx="86" ry="14" fill="white" stroke="black"/>
     <text x="636" y="406" text-anchor="start" fill="black">daily/2026-11-28.md</text>
