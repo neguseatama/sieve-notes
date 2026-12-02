@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.2.0 (stage 1: observation and conversion engine).
+"""sieve_notes.py — Sieve Notes 0.3.0 (stage 1: observation and conversion engine).
 
 Command-line tool and library for Markdown note vaults.
 
@@ -9,6 +9,10 @@ Command-line tool and library for Markdown note vaults.
 - `blocks FILE`  : the block tree (closed vocabulary; note bodies are not emitted).
 - `convert FILE` : document <-> outline conversion (writes a new file;
                                       the original file is never modified).
+- `graph PATH`   : the link graph of a vault as svg, dot, mermaid or json
+                                      (a new file with `-o`; nothing else is written).
+- `plan PATH`    : a placement plan from rules, or a per-folder order plan
+                                      (plans only; nothing is moved).
 - `--self-check` : verifies the bundled small sample.
 
 Principles: standard library only, deterministic, observation rather than judgment,
@@ -17,15 +21,17 @@ Text decoding: UTF-8 with BOM, then strict UTF-8, then strict CP932, then reject
 implemented with the standard library alone.
 """
 
+import fnmatch
 import json
 import os
 import re
 import sys
 import tempfile
 import unicodedata
+from math import isqrt
 from pathlib import Path
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -1753,6 +1759,1308 @@ def write_vault_files(root: Path, files, binaries=None):
         p.write_bytes(data)
 
 
+# ---------------------------------------------------------------- graph and plan
+
+GRAPH_VIEWS = ("links", "folders", "tree")
+GRAPH_FORMATS = ("svg", "dot", "mermaid", "json")
+NODE_KINDS = ("note", "folder")
+PLAN_PREDICATES = ("name", "path", "property", "links-to", "linked-from",
+                   "orphan", "any")
+PLAN_ORDER_KEYS = ("name", "links", "backlinks", "heading", "size")
+PLAN_STATES = ("move", "stay", "unmatched", "blocked_collision")
+RULE_ERROR_REASONS = ("bad_syntax", "unknown_predicate", "bad_glob",
+                      "bad_destination", "too_many_rules")
+GRAPH_MAX_NODES_DEFAULT = 200
+MAX_RULE_LINES = 200
+_WINDOWS_RESERVED = frozenset(
+    {"CON", "PRN", "AUX", "NUL"} |
+    {f"COM{i}" for i in range(1, 10)} |
+    {f"LPT{i}" for i in range(1, 10)})
+_GRAPH_MARGIN = 16
+_GRAPH_CHAR_W = 8        # px per width unit (ASCII counts 1, wide letters 2)
+_GRAPH_ROW_H = 30
+_GRAPH_NODE_H = 28
+_GRAPH_NODE_HALF_H = 14
+_GRAPH_GAP_X = 32        # gutter between two tree columns
+_GRAPH_LABEL_PAD = 16    # horizontal padding inside a node box
+_GRAPH_BASE_RADIUS = 90
+_GRAPH_LABEL_RADIUS = 26  # label distance outside the circle radius
+_SCALE = 1_000_000_000
+
+
+def _note_name(rel):
+    """The note name: the last path component without the .md extension."""
+    base = rel.rsplit("/", 1)[-1]
+    return base[:-3] if base.lower().endswith(".md") else base
+
+
+def _load_vault(path, *, include_hidden_dirs=False,
+                max_file_bytes=DEFAULT_MAX_FILE_BYTES,
+                max_files=DEFAULT_MAX_FILES):
+    """Scan a vault for the `graph` and `plan` commands.
+
+    Returns a dict with root, files (all relative paths, code point order),
+    excluded_dirs, skipped, attachments, notes (sorted by path) and index
+    (a _VaultIndex for link resolution). Each note carries rel, lines,
+    headings, block_ids, links, dialect, size and frontmatter. The scan
+    never modifies a file.
+    """
+    root = Path(path)
+    files, excluded_dirs, symlink_skipped = _walk_vault(
+        root, include_hidden_dirs)
+    skipped = {reason: 0 for reason in SKIP_REASONS}
+    skipped["symlink_skipped"] = symlink_skipped
+    if len(files) > max_files:
+        skipped["file_limit"] = len(files) - max_files
+        files = files[:max_files]
+    vault = _VaultIndex()
+    for rel in files:
+        if rel.lower().endswith(".md"):
+            vault.notes.append({"rel": rel})
+        else:
+            vault.attachments.append({"rel": rel})
+    readable = []
+    for note in vault.notes:
+        p = root.joinpath(*note["rel"].split("/"))
+        data, reason = _read_note_bytes(p, max_file_bytes)
+        if reason is None:
+            text, decode_reason = _decode_policy(data)
+        else:
+            text, decode_reason = None, "unsupported_encoding"
+        if decode_reason is not None:
+            skipped[reason or "unsupported_encoding"] += 1
+            continue
+        note["size"] = len(data)
+        text = _normalize_text(text)
+        lines = text.split("\n")
+        if lines and lines[-1] == "":
+            lines = lines[:-1]
+        note["lines"] = lines
+        links, _comments, block_ids, _math = _scan_lines(lines)
+        note["links"] = links
+        note["block_ids"] = block_ids
+        note["dialect"] = detect_dialect(text)
+        if note["dialect"] == "outline":
+            nodes, _ = _parse_outline(text)
+            flat = _flatten_outline(nodes)
+            headings = []
+            for node, _parent in flat:
+                if node["type"] == "heading":
+                    m = _HEADING_RE.match(node.get("heading_text") or "")
+                    if m:
+                        headings.append(m.group(2))
+        else:
+            nodes, _ = _parse_document(text)
+            headings = _heading_texts(nodes)
+        note["headings"] = headings
+        note["frontmatter"] = _frontmatter_values(lines)
+        readable.append(note)
+    vault.notes = readable
+    vault.block_ids = {}
+    for note in vault.notes:
+        for bid in note["block_ids"]:
+            vault.block_ids.setdefault(bid, []).append(note["rel"])
+    return {"root": root, "files": files, "excluded_dirs": excluded_dirs,
+            "skipped": skipped, "notes": vault.notes,
+            "attachments": vault.attachments, "index": vault}
+
+
+def _frontmatter_values(lines):
+    """The `KEY: VALUE` pairs of the leading `---` block.
+
+    Only single string values are kept (whitespace and one pair of
+    surrounding quotes stripped; keys and values folded). Lists, flow
+    collections and empty values count as no value. {} when no frontmatter.
+    """
+    if not lines or lines[0] != "---":
+        return {}
+    end = None
+    for i in range(1, len(lines)):
+        if lines[i].strip() == "":
+            break
+        if lines[i] == "---":
+            end = i
+            break
+    if end is None:
+        return {}
+    values = {}
+    for line in lines[1:end]:
+        key, sep, value = line.partition(":")
+        if not sep:
+            continue
+        key = key.strip()
+        value = value.strip()
+        if not key or not value or value[0] in "[{":
+            continue
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1].strip()
+            if not value:
+                continue
+        values.setdefault(_fold_key(key), _fold_key(value))
+    return values
+
+
+def _resolved_rows(vault):
+    """All resolved note-to-note links: (source, line, type, target) in scan
+    order. Self links are included; links that resolve to attachments are
+    not (their resolution carries no target note)."""
+    rows = []
+    for note in vault["notes"]:
+        for line_no, link_type, raw_target in note["links"]:
+            state, target = _resolve_one(link_type, raw_target,
+                                         note["rel"], vault["index"])
+            if state == "resolved" and target is not None:
+                rows.append((note["rel"], line_no, link_type, target))
+    return rows
+
+
+def _all_link_rows(vault):
+    """Every link of every note: (source, line, type, raw target) in scan
+    order — the same order _vault_link_states resolves them in."""
+    rows = []
+    for note in vault["notes"]:
+        for line_no, link_type, raw_target in note["links"]:
+            rows.append((note["rel"], line_no, link_type, raw_target))
+    return rows
+
+
+def _link_maps(rows):
+    """Outgoing and incoming resolved-link counts, self links excluded (the
+    same counting `index` uses for backlinks)."""
+    outgoing = {}
+    incoming = {}
+    for src, _line, _lt, dst in rows:
+        if src == dst:
+            continue
+        outgoing[src] = outgoing.get(src, 0) + 1
+        incoming[dst] = incoming.get(dst, 0) + 1
+    return outgoing, incoming
+
+
+def _scope_segments(scope):
+    """Validate a --scope value; returns the segment list or None."""
+    if scope is None:
+        return []
+    scope = scope.strip()
+    if not scope or scope.startswith("/") or "\\" in scope:
+        return None
+    if scope == ".":
+        return []
+    segs = scope.split("/")
+    if any(seg in ("", ".", "..") for seg in segs):
+        return None
+    return segs
+
+
+def _in_scope(rel, scope_segs):
+    if not scope_segs:
+        return True
+    parts = rel.split("/")
+    if len(parts) <= len(scope_segs):
+        return False
+    return parts[:len(scope_segs)] == scope_segs
+
+
+def _fold_sorted(values):
+    return sorted(values, key=lambda s: (_fold_key(s), s))
+
+
+def _note_folder(rel):
+    """The folder that holds the note ('.' at the vault root)."""
+    return rel.rsplit("/", 1)[0] if "/" in rel else "."
+
+
+def _truncated_folder(rel, depth):
+    parts = rel.split("/")[:-1]
+    if not parts:
+        return "."
+    return "/".join(parts[:depth])
+
+
+def _graph_data(vault, view, scope_segs, depth):
+    """Build the node/edge lists of one view (paths, not ids yet)."""
+    notes_in = [n for n in vault["notes"]
+                if _in_scope(n["rel"], scope_segs)]
+    rows = _resolved_rows(vault)
+    outside = sum(1 for src, _l, _lt, dst in rows
+                  if _in_scope(src, scope_segs) != _in_scope(dst, scope_segs))
+    inner = [r for r in rows
+             if _in_scope(r[0], scope_segs) and _in_scope(r[3], scope_segs)
+             and r[0] != r[3]]
+    nodes = []
+    edges = []
+    if view == "links":
+        counts = {}
+        for src, _l, _lt, dst in inner:
+            counts[(src, dst)] = counts.get((src, dst), 0) + 1
+        nodes = [{"path": n["rel"], "kind": "note"} for n in notes_in]
+        nodes.sort(key=lambda n: (_fold_key(n["path"]), n["path"]))
+        edges = [{"from": s, "to": d, "links": c}
+                 for (s, d), c in counts.items()]
+        edges.sort(key=lambda e: (_fold_key(e["from"]), e["from"],
+                                  _fold_key(e["to"]), e["to"]))
+    elif view == "folders":
+        present = set()
+        for n in notes_in:
+            present.add(_truncated_folder(n["rel"], depth))
+        counts = {}
+        internal = {}
+        for src, _l, _lt, dst in inner:
+            fs = _truncated_folder(src, depth)
+            fd = _truncated_folder(dst, depth)
+            if fs == fd:
+                internal[fs] = internal.get(fs, 0) + 1
+            else:
+                counts[(fs, fd)] = counts.get((fs, fd), 0) + 1
+        nodes = [{"path": f, "kind": "folder", "internal_links":
+                  internal.get(f, 0)} for f in _fold_sorted(present)]
+        edges = [{"from": s, "to": d, "links": c}
+                 for (s, d), c in counts.items()]
+        edges.sort(key=lambda e: (_fold_key(e["from"]), e["from"],
+                                  _fold_key(e["to"]), e["to"]))
+    else:  # tree
+        folder_set = set()
+        for n in notes_in:
+            parts = n["rel"].split("/")[:-1]
+            for i in range(1, len(parts) + 1):
+                folder_set.add("/".join(parts[:i]))
+        sub = {f: [] for f in folder_set}
+        sub[""] = []
+        direct = {f: [] for f in folder_set}
+        direct[""] = []
+        for f in folder_set:
+            parent = f.rsplit("/", 1)[0] if "/" in f else ""
+            sub[parent].append(f)
+        for n in notes_in:
+            parent = n["rel"].rsplit("/", 1)[0] if "/" in n["rel"] else ""
+            direct[parent].append(n["rel"])
+
+        def kids_of(folder_path):
+            listed = [("folder", f) for f in _fold_sorted(sub[folder_path])]
+            listed += [("note", r) for r in _fold_sorted(direct[folder_path])]
+            return listed
+
+        def walk(folder_path, display):
+            nodes.append({"path": display, "kind": "folder"})
+            for kind, child in kids_of(folder_path):
+                edges.append({"from": display, "to": child, "links": 1})
+                if kind == "folder":
+                    walk(child, child)
+                else:
+                    nodes.append({"path": child, "kind": "note"})
+
+        if notes_in:
+            walk("", ".")
+    return {"notes_version": NOTES_VERSION, "command": "graph",
+            "view": view, "nodes": nodes, "edges": edges,
+            "totals": {"nodes": len(nodes), "edges": len(edges),
+                       "links_outside_scope": outside},
+            "exit_code": 0}
+
+
+def _assign_ids(data, no_names):
+    """Replace from/to/path values by the shared identifiers n1, n2, ..."""
+    ids = {n["path"]: f"n{i}" for i, n in enumerate(data["nodes"], 1)}
+    out = {"notes_version": data["notes_version"], "command": "graph",
+           "view": data["view"],
+           "nodes": [{"id": ids[n["path"]],
+                      "path": ids[n["path"]] if no_names else n["path"],
+                      "kind": n["kind"],
+                      **({"internal_links": n["internal_links"]}
+                         if "internal_links" in n else {})}
+                     for n in data["nodes"]],
+           "edges": [{"from": ids[e["from"]], "to": ids[e["to"]],
+                      "links": e["links"]} for e in data["edges"]],
+           "totals": data["totals"], "exit_code": data["exit_code"]}
+    return out, ids
+
+
+def _dot_escape(text):
+    return text.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _top_folders(out, data):
+    """Top-level folders of the note nodes, in fold order (links view)."""
+    groups = {}
+    for original, shown in zip(data["nodes"], out["nodes"]):
+        if original["kind"] != "note" or "/" not in original["path"]:
+            continue
+        top = original["path"].split("/")[0]
+        groups.setdefault(top, []).append(shown["id"])
+    return _fold_sorted(groups), groups
+
+
+def _graph_dot(out, data, view):
+    """Render the graph in the Graphviz DOT language."""
+    lines = ["digraph sieve_notes {"]
+    for n in out["nodes"]:
+        lines.append(f'  "{n["id"]}" [label="{_dot_escape(n["path"])}"];')
+    for e in out["edges"]:
+        line = f'  "{e["from"]}" -> "{e["to"]}"'
+        if e["links"] >= 2:
+            line += f' [label="{e["links"]}"]'
+        lines.append(line + ";")
+    if view == "links":
+        order, groups = _top_folders(out, data)
+        for i, folder in enumerate(order):
+            lines.append(f"  subgraph cluster_{i} {{")
+            lines.append(f'    label="{_dot_escape(folder)}";')
+            for nid in groups[folder]:
+                lines.append(f'    "{nid}";')
+            lines.append("  }")
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+def _mermaid_escape(text):
+    for ch, word in (("\\", "#92;"), ('"', "#quot;"), ("]", "#93;"),
+                     ("|", "#124;")):
+        text = text.replace(ch, word)
+    return text
+
+
+def _graph_mermaid(out, data, view):
+    """Render the graph in the Mermaid flowchart language (body only)."""
+    lines = ["flowchart LR"]
+    for n in out["nodes"]:
+        lines.append(f'  {n["id"]}["{_mermaid_escape(n["path"])}"]')
+    if view == "links":
+        order, groups = _top_folders(out, data)
+        for i, folder in enumerate(order):
+            lines.append(f'  subgraph sg{i}["{_mermaid_escape(folder)}"]')
+            for nid in groups[folder]:
+                lines.append(f"    {nid}")
+            lines.append("  end")
+    for e in out["edges"]:
+        if e["links"] >= 2:
+            lines.append(f'  {e["from"]} -->|"{e["links"]}"| {e["to"]}')
+        else:
+            lines.append(f'  {e["from"]} --> {e["to"]}')
+    return "\n".join(lines) + "\n"
+
+
+def _svg_escape(text):
+    return (text.replace("&", "&amp;").replace("<", "&lt;")
+            .replace(">", "&gt;").replace('"', "&quot;")
+            .replace("'", "&#39;"))
+
+
+def _width_units(text):
+    """Display width in units: ASCII counts 1, wide letters count 2."""
+    total = 0
+    for ch in text:
+        total += 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+    return total
+
+
+def _scaled_to_int(value):
+    """Round a 1e9-scaled number to the nearest integer (half up)."""
+    return int((value + _SCALE // 2) // _SCALE)
+
+
+def _circle_cos_sin(n, i):
+    """(cos, sin) of the angle 2*pi*i/n on a 1e9 grid.
+
+    The series is evaluated with positive integer arithmetic only (the sign
+    of the angle is applied at the end), so the node positions never depend
+    on the platform math library.
+    """
+    scale = _SCALE
+    pi_scaled = 3_141_592_653  # floor(pi * 1e9)
+    ang = (2 * pi_scaled * i) // n
+    if ang > pi_scaled:
+        ang -= 2 * pi_scaled
+    mag = abs(ang)
+    cos_acc = 0
+    sin_acc = 0
+    num_c = scale          # mag^(2k) * scale
+    num_s = mag            # mag^(2k+1)
+    den_c = 1              # (2k)! * scale^(2k)
+    den_s = 1              # (2k+1)! * scale^(2k)
+    fact_c = 1             # (2k)!
+    fact_s = 1             # (2k+1)!
+    k = 0
+    sign = 1
+    while True:
+        term_c = sign * (num_c // den_c)
+        term_s = sign * (num_s // den_s)
+        if term_c == 0 and term_s == 0 and k >= 2:
+            break
+        cos_acc += term_c
+        sin_acc += term_s
+        k += 1
+        sign = -sign
+        fact_c *= (2 * k - 1) * (2 * k)     # (2k)!
+        fact_s *= (2 * k) * (2 * k + 1)     # (2k+1)!
+        den_c = fact_c * scale ** (2 * k)
+        den_s = fact_s * scale ** (2 * k)
+        num_c *= mag * mag
+        num_s *= mag * mag
+    return cos_acc, sin_acc * (-1 if ang < 0 else 1)
+
+
+_TITLES = {
+    "links": ("Note links",
+              "Resolved links between notes, drawn as a static picture."),
+    "folders": ("Folder links",
+                "Resolved links between folders, drawn as a static picture."),
+    "tree": ("Folder tree",
+             "Folders and notes with their containment edges, drawn as a "
+             "static picture."),
+}
+
+
+def _svg_open(width, height, title, desc):
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" '
+        f'height="{height}" viewBox="0 0 {width} {height}" '
+        'font-family="sans-serif" font-size="12">\n'
+        f'  <title>{_svg_escape(title)}</title>\n'
+        f'  <desc>{_svg_escape(desc)}</desc>\n'
+        '  <defs>\n'
+        '    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" '
+        'markerWidth="9" markerHeight="9" orient="auto" '
+        'markerUnits="userSpaceOnUse">\n'
+        '      <path d="M0 0 L10 5 L0 10 z" fill="black"/>\n'
+        '    </marker>\n'
+        '  </defs>\n'
+        f'  <rect x="0" y="0" width="{width}" height="{height}" '
+        'fill="white"/>\n')
+
+
+def _svg_node_shape(kind, cx, cy, half_w):
+    if kind == "folder":
+        return (f'    <rect x="{cx - half_w}" y="{cy - _GRAPH_NODE_HALF_H}" '
+                f'width="{2 * half_w}" height="{_GRAPH_NODE_H}" rx="6" '
+                'fill="white" stroke="black"/>\n')
+    return (f'    <ellipse cx="{cx}" cy="{cy}" rx="{half_w}" '
+            f'ry="{_GRAPH_NODE_HALF_H}" fill="white" stroke="black"/>\n')
+
+
+def _svg_circular(out, view):
+    """Circle layout for the links and folders views."""
+    n = len(out["nodes"])
+    title, desc = _TITLES[view]
+    if n == 0:
+        return _svg_open(40, 40, title, desc) + "</svg>\n"
+    units = [_width_units(n["path"]) for n in out["nodes"]]
+    half_ws = [u * _GRAPH_CHAR_W // 2 + 10 for u in units]
+    max_label_w = max(units) * _GRAPH_CHAR_W
+    max_half_w = max(half_ws)
+    if n == 1:
+        radius = 0
+    else:
+        # keep the chord between neighbouring nodes at or above the widest
+        # label, so the labels never overlap each other or the circle
+        sin_pi_n = _circle_cos_sin(2 * n, 1)[1]
+        need = max_label_w + max_half_w
+        radius = -(-need * _SCALE // (2 * sin_pi_n))
+        radius = max(radius, _GRAPH_BASE_RADIUS)
+    # labels reach the node boundary + gap + the label width from the
+    # center; the outward-bent control points reach about 1.35 R; the
+    # canvas covers both
+    pad = max(radius + max_half_w + 10 + max_label_w,
+              (27 * radius) // 20) + 16
+    cx = cy = pad
+    width = height = 2 * pad
+    parts = [_svg_open(width, height, title, desc)]
+    pos = {}
+    label_pos = {}
+    half_by_id = {}
+    for i, node in enumerate(out["nodes"]):
+        cos_v, sin_v = _circle_cos_sin(n, i)
+        x = cx + _scaled_to_int(radius * cos_v)
+        y = cy + _scaled_to_int(radius * sin_v)
+        pos[node["id"]] = (x, y)
+        half_by_id[node["id"]] = half_ws[i]
+        # distance from the node center to its shape boundary along the
+        # radial direction (support of the ellipse / rounded rect), plus a
+        # small gap, keeps the label just outside its own node
+        if node["kind"] == "folder":
+            dist = (half_ws[i] * abs(cos_v) +
+                    _GRAPH_NODE_HALF_H * abs(sin_v)) // _SCALE
+        else:
+            dist = isqrt((half_ws[i] * cos_v) ** 2 +
+                         (_GRAPH_NODE_HALF_H * sin_v) ** 2) // _SCALE
+        off = dist + 10
+        label_pos[node["id"]] = (
+            x + off * cos_v // _SCALE, y + off * sin_v // _SCALE,
+            "start" if cos_v > 350_000_000
+            else "end" if cos_v < -350_000_000 else "middle")
+    for e in out["edges"]:
+        x1, y1 = pos[e["from"]]
+        x2, y2 = pos[e["to"]]
+        forward = int(e["from"][1:]) < int(e["to"][1:])
+        mx, my = (x1 + x2) // 2, (y1 + y2) // 2
+        if forward:
+            tx, ty = cx, cy                      # bend toward the center
+        else:
+            tx, ty = 2 * mx - cx, 2 * my - cy    # bend away from the center
+        c1x = x1 + (tx - x1) * 35 // 100
+        c1y = y1 + (ty - y1) * 35 // 100
+        c2x = x2 + (tx - x2) * 35 // 100
+        c2y = y2 + (ty - y2) * 35 // 100
+        # stop the visible end just outside the target node shape
+        dx = x2 - c2x
+        dy = y2 - c2y
+        pull = half_by_id[e["to"]] + 9
+        length = max(1, isqrt(dx * dx + dy * dy))
+        end_x = x2 - dx * pull // length
+        end_y = y2 - dy * pull // length
+        parts.append(
+            f'  <path d="M{x1} {y1} C{c1x} {c1y} {c2x} {c2y} {end_x} '
+            f'{end_y}" fill="none" stroke="black" '
+            f'stroke-width="{1 + min(e["links"] - 1, 3)}" '
+            'marker-end="url(#arrow)"/>\n')
+    for i, node in enumerate(out["nodes"]):
+        x, y = pos[node["id"]]
+        parts.append(f'  <g id="{node["id"]}">\n')
+        parts.append(_svg_node_shape(node["kind"], x, y, half_ws[i]))
+        lx, ly, anchor = label_pos[node["id"]]
+        parts.append(
+            f'    <text x="{lx}" y="{ly + 4}" text-anchor="{anchor}" '
+            f'fill="black">{_svg_escape(node["path"])}</text>\n')
+        parts.append("  </g>\n")
+    parts.append("</svg>\n")
+    return "".join(parts)
+
+
+def _svg_tree(out, data):
+    """Left-to-right tree: leaves in rows, parents centered on children.
+
+    The structure (parent, depth) comes from the original paths, the label
+    text from the display paths (so `--no-names` keeps the layout)."""
+    title, desc = _TITLES["tree"]
+    nodes = data["nodes"]
+    labels = [n["path"] for n in out["nodes"]]
+    ids = [n["id"] for n in out["nodes"]]
+    if not nodes:
+        return _svg_open(40, 40, title, desc) + "</svg>\n"
+    children = {}
+    for n in nodes:
+        path = n["path"]
+        if path == ".":
+            parent = None
+        elif "/" in path:
+            parent = path.rsplit("/", 1)[0]
+        else:
+            parent = "."
+        children.setdefault(parent, []).append(n)
+    depth_of = {}
+    max_depth = 0
+    for n in nodes:
+        d = 0 if n["path"] == "." else 1 + n["path"].count("/")
+        depth_of[n["path"]] = d
+        max_depth = max(max_depth, d)
+    leaves = [n for n in nodes if not children.get(n["path"])]
+    y_centers = {}
+    for i, leaf in enumerate(leaves):
+        y_centers[leaf["path"]] = (_GRAPH_MARGIN + _GRAPH_NODE_HALF_H +
+                                   i * _GRAPH_ROW_H)
+    parent_y = {}
+    for n in reversed(nodes):
+        if n["path"] in y_centers:
+            continue
+        kids = children.get(n["path"], [])
+        if not kids:
+            continue
+        ys = [y_centers.get(k["path"], parent_y.get(k["path"]))
+              for k in kids]
+        ys = [y for y in ys if y is not None]
+        if ys:
+            parent_y[n["path"]] = (ys[0] + ys[-1]) // 2
+    col_w = {}
+    for n in nodes:
+        d = depth_of[n["path"]]
+        col_w[d] = max(col_w.get(d, 0),
+                       _width_units(n["path"]) * _GRAPH_CHAR_W +
+                       _GRAPH_LABEL_PAD)
+    col_x = {}
+    x = _GRAPH_MARGIN
+    for d in range(max_depth + 1):
+        col_x[d] = x
+        x += col_w[d] + _GRAPH_GAP_X
+    total_w = x - _GRAPH_GAP_X + _GRAPH_MARGIN
+    total_h = max(_GRAPH_MARGIN * 2 + max(len(leaves) - 1, 0) *
+                  _GRAPH_ROW_H + _GRAPH_NODE_H, 40)
+    parts = [_svg_open(total_w, total_h, title, desc)]
+    center = {}
+    for n in nodes:
+        d = depth_of[n["path"]]
+        cy = y_centers.get(n["path"], parent_y.get(
+            n["path"], _GRAPH_MARGIN + _GRAPH_NODE_HALF_H))
+        center[n["path"]] = (col_x[d] + col_w[d] // 2, cy)
+    for i, n in enumerate(nodes):
+        cx, cy = center[n["path"]]
+        parts.append(f'  <g id="{ids[i]}">\n')
+        parts.append(_svg_node_shape(n["kind"], cx, cy, col_w[
+            depth_of[n["path"]]] // 2))
+        parts.append(
+            f'    <text x="{cx}" y="{cy + 4}" text-anchor="middle" '
+            f'fill="black">{_svg_escape(labels[i])}</text>\n')
+        parts.append("  </g>\n")
+    for n in nodes:
+        kids = children.get(n["path"], [])
+        if not kids:
+            continue
+        d = depth_of[n["path"]]
+        right = col_x[d] + col_w[d]
+        _cx, py = center[n["path"]]
+        mid = right + _GRAPH_GAP_X // 2
+        for k in kids:
+            kd = depth_of[k["path"]]
+            kx, ky = center[k["path"]]
+            left = kx - col_w[kd] // 2
+            parts.append(
+                f'  <polyline points="{right},{py} {mid},{py} {mid},{ky} '
+                f'{left},{ky}" fill="none" stroke="black"/>\n')
+    parts.append("</svg>\n")
+    return "".join(parts)
+
+
+def graph_vault(path, *, view="links", fmt="svg", scope=None, depth=None,
+                max_nodes=GRAPH_MAX_NODES_DEFAULT, no_names=False,
+                include_hidden_dirs=False, out_path=None):
+    """Build the link graph of a vault (the same shape as the CLI).
+
+    Returns the contract dict; the rendered figure rides in `output_text`.
+    With `out_path`, the figure is written to that new file (an existing
+    file is never overwritten) and nothing is printed.
+    """
+    root = Path(path)
+    if not root.exists():
+        return _error_dict("graph", "input_not_found")
+    if not root.is_dir():
+        return _error_dict("graph", "not_a_directory")
+    if view not in GRAPH_VIEWS:
+        return _error_dict("graph", "invalid_option")
+    if fmt not in GRAPH_FORMATS:
+        return _error_dict("graph", "invalid_option")
+    if depth is None:
+        depth = 1
+    if not isinstance(depth, int) or isinstance(depth, bool) or depth < 1:
+        return _error_dict("graph", "invalid_option")
+    if view != "folders" and depth != 1:
+        return _error_dict("graph", "invalid_option")
+    if (not isinstance(max_nodes, int) or isinstance(max_nodes, bool)
+            or max_nodes < 1):
+        return _error_dict("graph", "invalid_option")
+    scope_segs = _scope_segments(scope)
+    if scope_segs is None:
+        return _error_dict("graph", "invalid_option")
+    if scope_segs:
+        scope_dir = root.joinpath(*scope_segs)
+        if not scope_dir.exists():
+            return _error_dict("graph", "input_not_found")
+        if not scope_dir.is_dir():
+            return _error_dict("graph", "not_a_directory")
+    if out_path is not None and Path(out_path).exists():
+        return _error_dict("graph", "output_exists")
+    vault = _load_vault(root, include_hidden_dirs=include_hidden_dirs)
+    data = _graph_data(vault, view, scope_segs, depth)
+    if data["totals"]["nodes"] > max_nodes:
+        return _error_dict("graph", "too_many_nodes")
+    out, _ids = _assign_ids(data, no_names)
+    if fmt == "json":
+        rendered = _dump_json(out).decode("utf-8")
+    elif fmt == "dot":
+        rendered = _graph_dot(out, data, view)
+    elif fmt == "mermaid":
+        rendered = _graph_mermaid(out, data, view)
+    elif view == "tree":
+        rendered = _svg_tree(out, data)
+    else:
+        rendered = _svg_circular(out, view)
+    if out_path is not None:
+        Path(out_path).write_bytes(rendered.encode("utf-8"))
+        out["output_text"] = ""
+    else:
+        out["output_text"] = rendered
+    return out
+
+
+def _check_destination(dest):
+    """None when the destination folder is acceptable, else the reason word."""
+    if dest == "":
+        return "bad_destination"
+    if dest == ".":
+        return None
+    if dest.startswith("/") or "\\" in dest:
+        return "bad_destination"
+    for seg in dest.split("/"):
+        if seg in ("", ".", ".."):
+            return "bad_destination"
+        if seg.split(".")[0].upper() in _WINDOWS_RESERVED:
+            return "bad_destination"
+    return None
+
+
+def _parse_rules(text):
+    """Parse the rules file text; returns (rules, error).
+
+    rules is a list of (line number, predicate word, argument, destination).
+    error is None or {"line": N, "reason": word} (the first defect wins).
+    """
+    rules = []
+    for lineno, raw in enumerate(text.split("\n"), 1):
+        line = raw.strip()
+        if line == "" or line.startswith("#"):
+            continue
+        if len(rules) >= MAX_RULE_LINES:
+            return rules, {"line": lineno, "reason": "too_many_rules"}
+        head, sep, dest = line.partition("=>")
+        if not sep:
+            return rules, {"line": lineno, "reason": "bad_syntax"}
+        pred = head.strip()
+        dest = dest.strip()
+        reason = _check_destination(dest)
+        if reason is not None:
+            return rules, {"line": lineno, "reason": reason}
+        word, colon, arg = pred.partition(":")
+        if not colon:
+            if pred in ("orphan", "any"):
+                rules.append((lineno, pred, "", dest))
+                continue
+            if pred in PLAN_PREDICATES:
+                return rules, {"line": lineno, "reason": "bad_syntax"}
+            return rules, {"line": lineno, "reason": "unknown_predicate"}
+        arg = arg.strip()
+        if word not in PLAN_PREDICATES or word in ("orphan", "any"):
+            return rules, {"line": lineno, "reason": "unknown_predicate"}
+        if word in ("name", "path"):
+            if not arg:
+                return rules, {"line": lineno, "reason": "bad_glob"}
+        elif word == "property":
+            key, eq, value = arg.partition("=")
+            if not eq or not key.strip():
+                return rules, {"line": lineno, "reason": "bad_syntax"}
+            arg = (key.strip(), value)
+        else:  # links-to / linked-from
+            if not arg:
+                return rules, {"line": lineno, "reason": "bad_syntax"}
+        rules.append((lineno, word, arg, dest))
+    return rules, None
+
+
+def _resolve_note_name(vault_index, name):
+    """The single note a wikilink-form NAME resolves to, or None."""
+    kind, path_part, _frag = _classify_link_target(name)
+    if kind != "note":
+        return None
+    path_part = _normalize_link_path(path_part, "")
+    if not path_part or _SCHEME_RE.match(path_part):
+        return None
+    if "/" in path_part:
+        hits = vault_index.resolve_note_target(path_part, "")
+    else:
+        hits = vault_index.resolve_note_basename(path_part)
+    if len(hits) == 1:
+        return hits[0]["rel"]
+    return None
+
+
+def _state_counts(states):
+    counts = {state: 0 for state in LINK_STATES}
+    for state in states:
+        counts[state] += 1
+    return counts
+
+
+def _vault_link_states(vault, moves):
+    """Resolve every link of the vault, with the given moves applied.
+
+    Returns one (state, target) pair per row of _resolved_rows, in the same
+    order; targets are the paths of the vault that was resolved (pre-move
+    for the before-run, post-move for the after-run).
+    """
+    index = _VaultIndex()
+    for note in vault["notes"]:
+        rel = moves.get(note["rel"], note["rel"])
+        index.notes.append({k: v for k, v in note.items() if k != "rel"} |
+                           {"rel": rel})
+    index.attachments = vault["attachments"]
+    index.block_ids = {}
+    for note in index.notes:
+        for bid in note["block_ids"]:
+            index.block_ids.setdefault(bid, []).append(note["rel"])
+    states = []
+    for note in vault["notes"]:
+        rel = moves.get(note["rel"], note["rel"])
+        for line_no, link_type, raw_target in note["links"]:
+            states.append(_resolve_one(link_type, raw_target, rel, index))
+    return states
+
+
+def _plan_rules(vault, rules, scope_segs, strict):
+    """Plan the placement of the in-scope notes; returns the contract dict."""
+    notes_in = [n for n in vault["notes"]
+                if _in_scope(n["rel"], scope_segs)]
+    rows = _resolved_rows(vault)
+    outgoing, incoming = _link_maps(_resolved_rows(vault))
+    outgoing_sets = {}
+    for src, _l, _lt, dst in _resolved_rows(vault):
+        outgoing_sets.setdefault(src, set()).add(dst)
+    rows = _all_link_rows(vault)
+
+    matchers = []
+    for lineno, word, arg, dest in rules:
+        if word == "name":
+            glob = _fold_key(arg)
+            matchers.append((lineno, dest, lambda n, g=glob:
+                             fnmatch.fnmatchcase(_fold_key(_note_name(
+                                 n["rel"])), g)))
+        elif word == "path":
+            glob = _fold_key(arg)
+            matchers.append((lineno, dest, lambda n, g=glob:
+                             fnmatch.fnmatchcase(_fold_key(n["rel"]), g)))
+        elif word == "property":
+            key, value = arg
+            matchers.append((lineno, dest, lambda n, k=_fold_key(key),
+                             v=_fold_key(value):
+                             n["dialect"] != "outline" and
+                             n["frontmatter"].get(k) == v))
+        elif word == "links-to":
+            target = _resolve_note_name(vault["index"], arg)
+            matchers.append((lineno, dest, lambda n, t=target:
+                             t is not None and
+                             t in outgoing_sets.get(n["rel"], ())))
+        elif word == "linked-from":
+            target = _resolve_note_name(vault["index"], arg)
+            matchers.append((lineno, dest, lambda n, t=target:
+                             t is not None and
+                             n["rel"] in outgoing_sets.get(t, ())))
+        elif word == "orphan":
+            matchers.append((lineno, dest, lambda n:
+                             incoming.get(n["rel"], 0) == 0))
+        else:  # any
+            matchers.append((lineno, dest, lambda n: True))
+
+    existing = {_fold_key(rel) for rel in vault["files"]}
+    taken = set()
+    plans = []
+    counts = {state: 0 for state in PLAN_STATES}
+    for note in notes_in:
+        dest = None
+        rule = None
+        for lineno, dest_rule, match in matchers:
+            if match(note):
+                dest = dest_rule
+                rule = lineno
+                break
+        if dest is None:
+            counts["unmatched"] += 1
+            continue
+        current = _note_folder(note["rel"])
+        if _fold_key(dest) == _fold_key(current):
+            counts["stay"] += 1
+            continue
+        base = note["rel"].rsplit("/", 1)[-1]
+        new_rel = base if dest == "." else dest + "/" + base
+        if _fold_key(new_rel) in existing or _fold_key(new_rel) in taken:
+            counts["blocked_collision"] += 1
+            plans.append({"path": note["rel"],
+                          "state": "blocked_collision",
+                          "destination": dest, "rule": rule})
+        else:
+            counts["move"] += 1
+            taken.add(_fold_key(new_rel))
+            plans.append({"path": note["rel"], "state": "move",
+                          "destination": dest, "rule": rule})
+    moves = {}
+    for plan in plans:
+        if plan["state"] == "move":
+            base = plan["path"].rsplit("/", 1)[-1]
+            dest = plan["destination"]
+            moves[plan["path"]] = base if dest == "." else dest + "/" + base
+    before = _vault_link_states(vault, {})
+    after = _vault_link_states(vault, moves)
+    transitions = {}
+    changed = []
+    for index, (src, line, lt, _raw) in enumerate(rows):
+        b_state, b_target = before[index]
+        a_state, a_target = after[index]
+        if b_state == a_state:
+            continue
+        key = f"{b_state}→{a_state}"
+        transitions[key] = transitions.get(key, 0) + 1
+        changed.append({"note": src, "line": line, "link_type": lt,
+                        "from": b_target, "to": a_target})
+    changed.sort(key=lambda r: (r["note"], r["line"], r["link_type"],
+                                r["from"] or "", r["to"] or ""))
+    exit_code = 0
+    if strict and (counts["move"] or counts["blocked_collision"]):
+        exit_code = 1
+    return {"notes_version": NOTES_VERSION, "command": "plan",
+            "mode": "rules", "exit_code": exit_code,
+            "totals": {"notes": len(notes_in), **counts},
+            "plans": plans, "links_before": _state_counts(
+                [s for s, _t in before]),
+            "links_after": _state_counts([s for s, _t in after]),
+            "transitions": transitions, "changed_links": changed}
+
+
+def _plan_order(vault, key, ref_text, scope_segs, reverse):
+    """Rank the in-scope notes per folder; returns the contract dict."""
+    notes_in = [n for n in vault["notes"]
+                if _in_scope(n["rel"], scope_segs)]
+    rows = _resolved_rows(vault)
+    outgoing, incoming = _link_maps(rows)
+    rank_by_rel = {}
+    unresolved = 0
+    if ref_text is not None:
+        position = 0
+        for raw in ref_text.split("\n"):
+            line = raw.strip()
+            if line == "":
+                continue
+            target = _resolve_note_name(vault["index"], line)
+            if target is None or target in rank_by_rel:
+                unresolved += 1
+                continue
+            position += 1
+            rank_by_rel[target] = position
+        unlisted = [n["rel"] for n in notes_in if n["rel"] not in rank_by_rel]
+        for rel in _fold_sorted(unlisted):
+            position += 1
+            rank_by_rel[rel] = position
+    folders = {}
+    for n in notes_in:
+        folders.setdefault(_note_folder(n["rel"]), []).append(n)
+    ordered = (["."] if "." in folders else []) + \
+        [f for f in _fold_sorted(folders) if f != "."]
+    out_folders = []
+    for folder in ordered:
+        members = folders[folder]
+        if ref_text is not None:
+            members = sorted(members, key=lambda n: (rank_by_rel[n["rel"]],
+                                                     _fold_key(n["rel"])))
+            values = None
+        else:
+            base = sorted(members, key=lambda n: _fold_key(n["rel"]))
+            if key == "name":
+                members = sorted(base, key=lambda n: _fold_key(
+                    _note_name(n["rel"])), reverse=reverse)
+            elif key == "links":
+                members = sorted(base, key=lambda n: outgoing.get(
+                    n["rel"], 0), reverse=not reverse)
+            elif key == "backlinks":
+                members = sorted(base, key=lambda n: incoming.get(
+                    n["rel"], 0), reverse=not reverse)
+            elif key == "heading":
+                heads = sorted([n for n in base if n["headings"]],
+                               key=lambda n: _fold_key(n["headings"][0]),
+                               reverse=reverse)
+                members = heads + [n for n in base if not n["headings"]]
+            else:  # size
+                members = sorted(base, key=lambda n: n["size"],
+                                 reverse=not reverse)
+            values = {
+                "name": lambda n: _note_name(n["rel"]),
+                "links": lambda n: outgoing.get(n["rel"], 0),
+                "backlinks": lambda n: incoming.get(n["rel"], 0),
+                "heading": lambda n: n["headings"][0] if n["headings"]
+                else None,
+                "size": lambda n: n["size"],
+            }[key]
+        notes_out = []
+        for i, m in enumerate(members, 1):
+            if ref_text is not None:
+                rank = rank_by_rel[m["rel"]]
+                value = None
+            else:
+                rank = i
+                value = values(m)
+            notes_out.append({"rank": rank, "path": m["rel"],
+                              "value": value})
+        out_folders.append({"folder": folder, "notes": notes_out})
+    return {"notes_version": NOTES_VERSION, "command": "plan",
+            "mode": "order",
+            "key": None if ref_text is not None else key,
+            "folders": out_folders, "unresolved_lines": unresolved,
+            "exit_code": 0}
+
+
+def _plan_text_rules(data):
+    lines = [
+        f"notes {data['totals']['notes']}",
+        f"move {data['totals']['move']}",
+        f"stay {data['totals']['stay']}",
+        f"unmatched {data['totals']['unmatched']}",
+        f"blocked_collision {data['totals']['blocked_collision']}",
+        "links_before " + " ".join(
+            f"{k}={data['links_before'][k]}" for k in LINK_STATES),
+        "links_after " + " ".join(
+            f"{k}={data['links_after'][k]}" for k in LINK_STATES),
+    ]
+    for b in LINK_STATES:
+        for a in LINK_STATES:
+            key = f"{b}→{a}"
+            if key in data["transitions"]:
+                lines.append(f"transitions {key}="
+                             f"{data['transitions'][key]}")
+    for plan in data["plans"]:
+        if plan["state"] == "move":
+            lines.append(f"move {plan['path']} -> {plan['destination']} "
+                         f"rule={plan['rule']}")
+    for plan in data["plans"]:
+        if plan["state"] == "blocked_collision":
+            lines.append(f"blocked_collision {plan['path']} -> "
+                         f"{plan['destination']} rule={plan['rule']}")
+    for row in data["changed_links"]:
+        lines.append(
+            f"changed {row['note']}:{row['line']} {row['link_type']} "
+            f"from={row['from'] or '-'} to={row['to'] or '-'}")
+    return "\n".join(lines) + "\n"
+
+
+def _plan_text_order(data):
+    lines = []
+    for folder in data["folders"]:
+        lines.append(f"folder {folder['folder']}")
+        for note in folder["notes"]:
+            if note["value"] is None:
+                if data["key"] is None:
+                    lines.append(f"  {note['rank']} {note['path']}")
+                else:
+                    lines.append(f"  {note['rank']} {note['path']} -")
+            else:
+                lines.append(f"  {note['rank']} {note['path']} "
+                             f"{note['value']}")
+    return "\n".join(lines) + "\n"
+
+
+def plan_vault(path, *, rules_text=None, order=None, order_file_text=None,
+               scope=None, reverse=False, strict=False,
+               include_hidden_dirs=False):
+    """Plan the placement or the order of the in-scope notes (the same shape
+    as the CLI). Nothing is moved and no file is written."""
+    root = Path(path)
+    if not root.exists():
+        return _error_dict("plan", "input_not_found")
+    if not root.is_dir():
+        return _error_dict("plan", "not_a_directory")
+    modes = [m for m, has in (("rules", rules_text is not None),
+                              ("order", order is not None),
+                              ("order-file", order_file_text is not None))
+             if has]
+    if len(modes) != 1:
+        return _error_dict("plan", "invalid_option")
+    if reverse and modes[0] != "order":
+        return _error_dict("plan", "invalid_option")
+    if strict and modes[0] != "rules":
+        return _error_dict("plan", "invalid_option")
+    scope_segs = _scope_segments(scope)
+    if scope_segs is None:
+        return _error_dict("plan", "invalid_option")
+    if scope_segs:
+        scope_dir = root.joinpath(*scope_segs)
+        if not scope_dir.exists():
+            return _error_dict("plan", "input_not_found")
+        if not scope_dir.is_dir():
+            return _error_dict("plan", "not_a_directory")
+    if modes[0] == "rules":
+        data, reason = _decode_policy(rules_text.encode("utf-8")
+                                      if isinstance(rules_text, str)
+                                      else rules_text)
+        if data is None:
+            return dict(_error_dict("plan", "unsupported_encoding"),
+                        **({"line": 0, "reason": "unsupported_encoding"}
+                           if False else {}))
+        rules, error = _parse_rules(data)
+        if error is not None:
+            result = _error_dict("plan", "invalid_rules")
+            result["line"] = error["line"]
+            result["reason"] = error["reason"]
+            return result
+        vault = _load_vault(root, include_hidden_dirs=include_hidden_dirs)
+        return _plan_rules(vault, rules, scope_segs, strict)
+    vault = _load_vault(root, include_hidden_dirs=include_hidden_dirs)
+    if modes[0] == "order":
+        if order not in PLAN_ORDER_KEYS:
+            return _error_dict("plan", "invalid_option")
+        return _plan_order(vault, order, None, scope_segs, reverse)
+    data, reason = _decode_policy(order_file_text.encode("utf-8")
+                                  if isinstance(order_file_text, str)
+                                  else order_file_text)
+    if data is None:
+        return _error_dict("plan", "unsupported_encoding")
+    return _plan_order(vault, None, data, scope_segs, False)
+
+
+def _emit_graph(data, fmt, out_used):
+    """Print the graph result (silent when -o wrote the file)."""
+    if data.get("error"):
+        if fmt == "json":
+            _write_out(_dump_json(data))
+        else:
+            _write_out((f"sieve-notes: error: {data['error']}\n"
+                        ).encode("utf-8"))
+        return
+    if not out_used:
+        _write_out(data["output_text"].encode("utf-8"))
+
+
+def _run_graph_command(rest):
+    view = None
+    fmt = None
+    out_path = None
+    scope = None
+    depth = None
+    max_nodes = None
+    no_names = False
+    include_hidden = False
+    cleaned = []
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a == "--view":
+            view = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 2
+        elif a == "--format":
+            fmt = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 2
+        elif a == "-o":
+            out_path = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 2
+        elif a == "--scope":
+            scope = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 2
+        elif a == "--depth":
+            depth = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 2
+        elif a == "--max-nodes":
+            max_nodes = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 2
+        elif a == "--no-names":
+            no_names = True
+            i += 1
+        elif a == "--include-hidden-dirs":
+            include_hidden = True
+            i += 1
+        elif a.startswith("-"):
+            i += 1
+        else:
+            cleaned.append(a)
+            i += 1
+    if "" in (view, fmt, depth, max_nodes, scope, out_path):
+        _emit_graph(_error_dict("graph", "invalid_option"), fmt or "svg",
+                    False)
+        return 2
+    if not cleaned:
+        _emit_graph(_error_dict("graph", "invalid_option"), fmt or "svg",
+                    False)
+        return 2
+    depth_val = 1
+    if depth is not None:
+        try:
+            depth_val = int(depth)
+        except ValueError:
+            _emit_graph(_error_dict("graph", "invalid_option"),
+                        fmt or "svg", False)
+            return 2
+    max_val = GRAPH_MAX_NODES_DEFAULT
+    if max_nodes is not None:
+        try:
+            max_val = int(max_nodes)
+        except ValueError:
+            _emit_graph(_error_dict("graph", "invalid_option"),
+                        fmt or "svg", False)
+            return 2
+    data = graph_vault(cleaned[0], view=view or "links", fmt=fmt or "svg",
+                       scope=scope, depth=depth_val, max_nodes=max_val,
+                       no_names=no_names,
+                       include_hidden_dirs=include_hidden, out_path=out_path)
+    _emit_graph(data, fmt or "svg", out_path is not None)
+    return data["exit_code"]
+
+
+def _emit_plan(data, fmt):
+    if data.get("error"):
+        if fmt == "json":
+            _write_out(_dump_json(data))
+        else:
+            line = f"sieve-notes: error: {data['error']}"
+            if data["error"] == "invalid_rules":
+                line += f" line={data['line']} reason={data['reason']}"
+            _write_out((line + "\n").encode("utf-8"))
+        return
+    if fmt == "json":
+        _write_out(_dump_json(data))
+    else:
+        text = _plan_text_rules(data) if data["mode"] == "rules" \
+            else _plan_text_order(data)
+        _write_out(text.encode("utf-8"))
+
+
+def _run_plan_command(rest, fmt):
+    rules = None
+    order = None
+    order_file = None
+    reverse = False
+    strict = False
+    scope = None
+    include_hidden = False
+    cleaned = []
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a == "--rules":
+            rules = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 2
+        elif a == "--order":
+            order = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 2
+        elif a == "--order-file":
+            order_file = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 2
+        elif a == "--scope":
+            scope = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 2
+        elif a == "--reverse":
+            reverse = True
+            i += 1
+        elif a == "--strict":
+            strict = True
+            i += 1
+        elif a == "--include-hidden-dirs":
+            include_hidden = True
+            i += 1
+        elif a.startswith("-"):
+            i += 1
+        else:
+            cleaned.append(a)
+            i += 1
+    if "" in (rules, order, order_file, scope) or not cleaned or \
+            fmt not in ("text", "json"):
+        _emit_plan(_error_dict("plan", "invalid_option"), fmt)
+        return 2
+    given = sum(1 for v in (rules, order, order_file) if v is not None)
+    if given != 1:
+        _emit_plan(_error_dict("plan", "invalid_option"), fmt)
+        return 2
+    rules_bytes = None
+    order_bytes = None
+    if rules is not None:
+        try:
+            rules_bytes = Path(rules).read_bytes()
+        except OSError:
+            _emit_plan(_error_dict("plan", "input_not_found"), fmt)
+            return 2
+    if order_file is not None:
+        try:
+            order_bytes = Path(order_file).read_bytes()
+        except OSError:
+            _emit_plan(_error_dict("plan", "input_not_found"), fmt)
+            return 2
+    data = plan_vault(cleaned[0], rules_text=rules_bytes, order=order,
+                      order_file_text=order_bytes, scope=scope,
+                      reverse=reverse, strict=strict,
+                      include_hidden_dirs=include_hidden)
+    _emit_plan(data, fmt)
+    return data["exit_code"]
+
+
 # ---------------------------------------------------------------- output and CLI
 
 
@@ -1855,7 +3163,7 @@ def main(argv=None) -> int:
         return v if v is not None else default
 
     fmt = opt_value(rest, "--format", "text")
-    if fmt not in ("text", "json"):
+    if cmd not in ("graph", "plan") and fmt not in ("text", "json"):
         data = _error_dict(cmd, "invalid_option")
         _emit(data, "json", None)
         return 2
@@ -1980,6 +3288,11 @@ def main(argv=None) -> int:
                             strict=strict)
         _emit(data, fmt, _convert_text)
         return data["exit_code"]
+
+    if cmd == "graph":
+        return _run_graph_command(rest)
+    if cmd == "plan":
+        return _run_plan_command(rest, fmt)
 
     _write_out(_dump_json(_error_dict(cmd, "invalid_option")))
     return 2

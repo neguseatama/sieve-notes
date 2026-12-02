@@ -77,14 +77,14 @@ jobs:
       - name: fresh venv install and self-check
         run: |
           python -m venv .fresh-venv
-          .fresh-venv/bin/python -m pip install --no-index dist/sieve_notes-0.2.0-py3-none-any.whl
+          .fresh-venv/bin/python -m pip install --no-index dist/sieve_notes-0.3.0-py3-none-any.whl
           .fresh-venv/bin/python -m sieve_notes --self-check
       - name: verify METADATA (no runtime deps)
         run: |
           python - <<'PY'
           import zipfile
-          with zipfile.ZipFile("dist/sieve_notes-0.2.0-py3-none-any.whl") as zf:
-              meta = zf.read("sieve_notes-0.2.0.dist-info/METADATA").decode("utf-8")
+          with zipfile.ZipFile("dist/sieve_notes-0.3.0-py3-none-any.whl") as zf:
+              meta = zf.read("sieve_notes-0.3.0.dist-info/METADATA").decode("utf-8")
           assert "Name: sieve-notes" in meta
           assert "Version: 0.2.0" in meta
           assert "License-Expression: MIT" in meta

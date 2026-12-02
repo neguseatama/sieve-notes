@@ -1,4 +1,5 @@
-"""Sieve Notes 0.2.0 — acceptance tests for observation, block trees and conversion.
+"""Sieve Notes 0.3.0 — acceptance tests for observation, block trees,
+conversion, and the graph and plan commands.
 
 Conventions:
     - Expected paths are built with as_posix() (OS independent).
@@ -7,6 +8,7 @@ Conventions:
     - Tests that depend on the disk (symbolic links, ...) skip when they cannot be created.
 """
 
+import hashlib
 import inspect
 import json
 import os
@@ -15,8 +17,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import unicodedata
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -25,6 +29,31 @@ sys.path.insert(0, str(REPO))
 import sieve_notes  # noqa: E402
 
 CLI = [sys.executable, str(REPO / "sieve_notes.py")]
+EX_VAULTS = REPO / "examples"
+
+# sha256 of the SVG files built from `examples/vault_wikilink` (measured on
+# the 0.3.0 tree; NT-T30 compares freshly built files against them).
+GOLDEN_SVG_LINKS = "eb5bac34e574cdeaeee5e9d081a37b23dab106b5afff72404d59d1c3da31aa72"
+GOLDEN_SVG_FOLDERS = "84170a30bcbb6a98b31e6f26e4ddc1c26a44504238ee2d83647b108eabb5a8dc"
+GOLDEN_SVG_TREE = "2177e5c93c2cbdf4cb96ac8a6aac3320455d3b80caaa1ed6270a0b9435bc1bba"
+
+
+def _tag(element):
+    """Local tag name of an XML element (namespace stripped)."""
+    return element.tag.rsplit("}", 1)[-1]
+
+
+def _parse_svg(text):
+    """Parse SVG text as XML (raises when it is not well formed)."""
+    return ET.fromstring(text)
+
+
+def write_vault_bytes(root, files):
+    """Write {relative path: bytes} in one go (for binary copies)."""
+    for rel_key, data in files.items():
+        p = root.joinpath(*rel_key.split("/"))
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
 
 
 def run_cli(args, env_extra=None, cwd=None):
@@ -876,7 +905,7 @@ class NT_T14_PackagingZeroDeps(unittest.TestCase):
                              if n.endswith(".dist-info/METADATA")][0]
                 meta = zf.read(meta_name).decode("utf-8")
             self.assertIn("Name: sieve-notes", meta)
-            self.assertIn("Version: 0.2.0", meta)
+            self.assertIn("Version: 0.3.0", meta)
             self.assertIn("License-Expression: MIT", meta)
             self.assertNotIn("Requires-Dist:", meta)
             with tempfile.TemporaryDirectory() as vd:
@@ -909,11 +938,11 @@ class NT_T15_VersionDocsPublicTextAndRelease(unittest.TestCase):
     """Version, README, docs, public text check and the structure of release.yml."""
 
     def test_version_pins_agree(self):
-        self.assertEqual(sieve_notes.__version__, "0.2.0")
+        self.assertEqual(sieve_notes.__version__, "0.3.0")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.2.0"', pyproject)
+        self.assertIn('version = "0.3.0"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.2.0]"))
+        self.assertTrue(changelog.startswith("## [0.3.0]"))
 
     def test_public_text_checker_clean_zero_findings(self):
         proc = subprocess.run(
@@ -984,15 +1013,15 @@ class NT_T15_VersionDocsPublicTextAndRelease(unittest.TestCase):
             root = Path(td)
             (root / "release-assets").mkdir()
             assets = root / "release-assets"
-            (assets / "sieve_notes-0.2.0-py3-none-any.whl").write_bytes(b"w")
-            (assets / "sieve_notes-0.2.0.tar.gz").write_bytes(b"s")
+            (assets / "sieve_notes-0.3.0-py3-none-any.whl").write_bytes(b"w")
+            (assets / "sieve_notes-0.3.0.tar.gz").write_bytes(b"s")
             (assets / "SHA256SUMS.txt").write_bytes(b"sums\n")
             proc = subprocess.run(
                 [sys.executable, str(tool),
                  "--assets-dir", str(assets)],
                 capture_output=True, encoding="utf-8")
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-            (assets / "sieve_notes-0.2.0-py3-none-any.whl").unlink()
+            (assets / "sieve_notes-0.3.0-py3-none-any.whl").unlink()
             proc = subprocess.run(
                 [sys.executable, str(tool),
                  "--assets-dir", str(assets)],
@@ -1003,7 +1032,7 @@ class NT_T15_VersionDocsPublicTextAndRelease(unittest.TestCase):
             root = Path(td)
             assets = root / "release-assets"
             assets.mkdir()
-            (assets / "sieve_notes-0.2.0.tar.gz").write_bytes(b"s")
+            (assets / "sieve_notes-0.3.0.tar.gz").write_bytes(b"s")
             proc = subprocess.run(
                 [sys.executable, str(tool),
                  "--assets-dir", str(assets)],
@@ -1024,22 +1053,22 @@ class NT_T15_VersionDocsPublicTextAndRelease(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             listing = Path(td) / "releases.json"
-            assets = [{"name": "sieve_notes-0.2.0-py3-none-any.whl"},
-                      {"name": "sieve_notes-0.2.0.tar.gz"},
+            assets = [{"name": "sieve_notes-0.3.0-py3-none-any.whl"},
+                      {"name": "sieve_notes-0.3.0.tar.gz"},
                       {"name": "SHA256SUMS.txt"}]
             listing.write_text(json.dumps(
-                [{"tag_name": "v0.2.0", "draft": True,
+                [{"tag_name": "v0.3.0", "draft": True,
                   "assets": assets}]), encoding="utf-8")
-            proc = run_check(listing, "v0.2.0")
+            proc = run_check(listing, "v0.3.0")
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             listing.write_text(json.dumps(
-                [{"tag_name": "v0.2.0", "draft": True,
+                [{"tag_name": "v0.3.0", "draft": True,
                   "assets": assets[1:]}]), encoding="utf-8")
-            self.assertEqual(run_check(listing, "v0.2.0").returncode, 1)
+            self.assertEqual(run_check(listing, "v0.3.0").returncode, 1)
             listing.write_text(json.dumps(
-                [{"tag_name": "v0.2.0", "draft": False,
+                [{"tag_name": "v0.3.0", "draft": False,
                   "assets": assets}]), encoding="utf-8")
-            self.assertEqual(run_check(listing, "v0.2.0").returncode, 1)
+            self.assertEqual(run_check(listing, "v0.3.0").returncode, 1)
             self.assertEqual(run_check(listing, "v9.9.9").returncode, 1)
 
 
@@ -1661,14 +1690,14 @@ class NT_T23_MathDoesNotAffectWordsOrStrict(unittest.TestCase):
 
 
 class NT_T24_VersionChangelogDocsMath(unittest.TestCase):
-    """Version 0.2.0 and the CHANGELOG section (3-5 user-facing items).
+    """Version 0.3.0 and the CHANGELOG section (3-5 user-facing items).
     The README and docs descriptions of math are pinned in the docs commit
     (the tests ride with the files they describe)."""
 
     def test_version_pins_agree(self):
-        self.assertEqual(sieve_notes.__version__, "0.2.0")
+        self.assertEqual(sieve_notes.__version__, "0.3.0")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.2.0"', pyproject)
+        self.assertIn('version = "0.3.0"', pyproject)
 
     def test_changelog_newest_section_has_three_to_five_items(self):
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
@@ -1676,7 +1705,7 @@ class NT_T24_VersionChangelogDocsMath(unittest.TestCase):
         items = [l for l in section.split("\n") if l.startswith("- ")]
         self.assertGreaterEqual(len(items), 3)
         self.assertLessEqual(len(items), 5)
-        self.assertIn("math_blocks", section)
+        self.assertIn("math_blocks", changelog)
 
     def test_readmes_describe_math_and_drop_tags(self):
         en = (REPO / "README.md").read_text(encoding="utf-8")
@@ -1685,8 +1714,8 @@ class NT_T24_VersionChangelogDocsMath(unittest.TestCase):
         self.assertNotIn("- Tags\n", en)
         self.assertIn("- 数式（インライン `$…$`、表示 `$$…$$`）", ja)
         self.assertNotIn("- タグ\n", ja)
-        self.assertEqual(en.count("# Sieve Notes v0.2.0"), 1)
-        self.assertEqual(ja.count("# Sieve Notes v0.2.0"), 1)
+        self.assertEqual(en.count("# Sieve Notes v0.3.0"), 1)
+        self.assertEqual(ja.count("# Sieve Notes v0.3.0"), 1)
 
     def test_docs_describe_math_and_drop_tags(self):
         formats = (REPO / "docs" / "formats.md").read_text(encoding="utf-8")
@@ -1823,6 +1852,1174 @@ class NT_T26_WorkflowTestsSkipOnSdist(unittest.TestCase):
             self.assertIsNotNone(m, proc.stderr[-500:])
             self.assertGreaterEqual(int(m.group(1)), 3)
 
+
+# --------------------------------------------------------------- 0.3.0: graph and plan
+
+
+class NT_T27_GraphTreeView(unittest.TestCase):
+    """`graph --view tree`: nodes, containment edges, order (folders first)
+    and the identifiers shared across the formats."""
+
+    def test_tree_json_skeleton(self):
+        proc, data = jrun(["graph", str(EX_VAULTS / "vault_wikilink"),
+                           "--view", "tree", "--format", "json"])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(data["notes_version"], 1)
+        self.assertEqual(data["command"], "graph")
+        self.assertEqual(data["view"], "tree")
+        nodes = data["nodes"]
+        # pre-order DFS: root folder, its folders (then notes) recursed in order
+        self.assertEqual([n["id"] for n in nodes],
+                         ["n1", "n2", "n3", "n4", "n5", "n6"])
+        self.assertEqual([n["path"] for n in nodes],
+                         [".", "daily", "daily/2026-11-28.md", "ideas",
+                          "ideas/plan.md", "index.md"])
+        self.assertEqual([n["kind"] for n in nodes],
+                         ["folder", "folder", "note", "folder", "note",
+                          "note"])
+        edges = data["edges"]
+        self.assertEqual([(e["from"], e["to"], e["links"]) for e in edges],
+                         [("n1", "n2", 1), ("n2", "n3", 1), ("n1", "n4", 1),
+                          ("n4", "n5", 1), ("n1", "n6", 1)])
+        self.assertEqual(data["totals"],
+                         {"nodes": 6, "edges": 5, "links_outside_scope": 0})
+
+    def test_tree_dot_mermaid_skeleton(self):
+        vault = str(EX_VAULTS / "vault_wikilink")
+        dot = run_cli(["graph", vault, "--view", "tree", "--format", "dot"])
+        self.assertEqual(dot.returncode, 0, dot.stdout)
+        self.assertIn("digraph sieve_notes {", dot.stdout)
+        self.assertIn('"n1" [label="."];', dot.stdout)
+        self.assertIn('"n2" -> "n3";', dot.stdout)
+        self.assertNotIn("subgraph", dot.stdout)
+        mer = run_cli(["graph", vault, "--view", "tree",
+                       "--format", "mermaid"])
+        self.assertEqual(mer.returncode, 0, mer.stdout)
+        self.assertTrue(mer.stdout.startswith("flowchart LR\n"), mer.stdout)
+        self.assertIn('n1["."]', mer.stdout)
+        self.assertIn("n2 --> n3", mer.stdout)
+        self.assertNotIn("subgraph", mer.stdout)
+
+    def test_tree_svg_parses_and_has_title(self):
+        svg = run_cli(["graph", str(EX_VAULTS / "vault_wikilink"),
+                       "--view", "tree", "--format", "svg"])
+        self.assertEqual(svg.returncode, 0, svg.stdout)
+        root = _parse_svg(svg.stdout)
+        titles = [e.text for e in root.iter() if _tag(e) == "title"]
+        self.assertTrue(titles and titles[0], "svg carries a <title>")
+
+
+class NT_T28_GraphLinksView(unittest.TestCase):
+    """`graph --view links`: only resolved note-to-note links are edges.
+
+    Broken, ambiguous, attachment and self links are not edges. Same-direction
+    pairs are merged with a link count; `examples/vault_wikilink` has 4 edges
+    and `index -> ideas/plan` carries 3."""
+
+    def test_links_json(self):
+        proc, data = jrun(["graph", str(EX_VAULTS / "vault_wikilink"),
+                           "--view", "links", "--format", "json"])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(data["view"], "links")
+        self.assertEqual([(n["id"], n["path"], n["kind"]) for n in data["nodes"]],
+                         [("n1", "daily/2026-11-28.md", "note"),
+                          ("n2", "ideas/plan.md", "note"),
+                          ("n3", "index.md", "note")])
+        self.assertEqual([(e["from"], e["to"], e["links"]) for e in data["edges"]],
+                         [("n1", "n3", 1), ("n2", "n3", 1),
+                          ("n3", "n1", 1), ("n3", "n2", 3)])
+        self.assertEqual(data["totals"],
+                         {"nodes": 3, "edges": 4, "links_outside_scope": 0})
+
+    def test_self_broken_ambiguous_and_attachments_are_not_edges(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_vault(root, {
+                "a.md": ("# a\n[[a]]\n[[ghost]]\n[[x]]\n[[x|alias]]\n"
+                         "![[fig.png]]\n[b](fig.png)\n[[other]]\n"
+                         "[[two#no-such-heading]]\n"),
+                "x.md": "# x\n",
+                "sub/x.md": "# x\n",
+                "other.md": "[[a]]\n[[a]]\n",
+                "two.md": "# x\n",
+            })
+            (root / "fig.png").write_bytes(b"png")
+            proc, data = jrun(["graph", td, "--view", "links",
+                               "--format", "json"])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            paths = {n["id"]: n["path"] for n in data["nodes"]}
+            self.assertEqual(set(paths.values()),
+                             {"a.md", "other.md", "sub/x.md", "x.md",
+                              "two.md"})
+            got = sorted((paths[e["from"]], paths[e["to"]], e["links"])
+                         for e in data["edges"])
+            self.assertEqual(got, [("a.md", "other.md", 1),
+                                   ("other.md", "a.md", 2)])
+            # a.md -> a.md (self), a.md -> ghost (broken), a.md -> the two
+            # notes named x (ambiguous), a.md -> fig.png (attachments) are
+            # all left out of the edges
+
+    def test_mixed_and_outline_vaults(self):
+        proc, data = jrun(["graph", str(EX_VAULTS / "vault_mixed"),
+                           "--view", "links", "--format", "json"])
+        self.assertEqual(data["totals"]["edges"], 2)
+        self.assertEqual(data["totals"]["nodes"], 2)
+        proc, data = jrun(["graph", str(EX_VAULTS / "vault_outline"),
+                           "--view", "links", "--format", "json"])
+        self.assertEqual(data["totals"]["edges"], 0)
+        self.assertEqual(data["totals"]["nodes"], 2)
+
+
+class NT_T29_GraphFoldersView(unittest.TestCase):
+    """`graph --view folders`: --depth rounding, folder-to-folder counts and
+    internal_links (same-folder links are not edges)."""
+
+    def test_folders_depth_one(self):
+        proc, data = jrun(["graph", str(EX_VAULTS / "vault_wikilink"),
+                           "--view", "folders", "--format", "json"])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(data["view"], "folders")
+        self.assertEqual([(n["id"], n["path"], n["kind"]) for n in data["nodes"]],
+                         [("n1", ".", "folder"), ("n2", "daily", "folder"),
+                          ("n3", "ideas", "folder")])
+        for n in data["nodes"]:
+            self.assertEqual(n["internal_links"], 0)
+        self.assertEqual([(e["from"], e["to"], e["links"]) for e in data["edges"]],
+                         [("n1", "n2", 1), ("n1", "n3", 3),
+                          ("n2", "n1", 1), ("n3", "n1", 1)])
+        self.assertEqual(data["totals"],
+                         {"nodes": 3, "edges": 4, "links_outside_scope": 0})
+
+    def test_depth_rounding_and_internal_links(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_vault(root, {
+                "a/x/one.md": "# one\n[[a/x/two]]\n[[a/x/two]]\n",
+                "a/x/two.md": "# two\n[[one]]\n",
+                "a/y/three.md": "# three\n[[two]]\n",
+                "top.md": "# top\n[[three]]\n",
+            })
+            # depth 2: a/x and a/y stay separate; the a/x links stay internal
+            proc, data = jrun(["graph", td, "--view", "folders",
+                               "--format", "json", "--depth", "2"])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertEqual([n["path"] for n in data["nodes"]],
+                             [".", "a/x", "a/y"])
+            by_id = {n["id"]: n for n in data["nodes"]}
+            self.assertEqual(by_id["n2"]["internal_links"], 3)
+            edges = {(e["from"], e["to"]): e["links"] for e in data["edges"]}
+            self.assertEqual(edges, {("n1", "n3"): 1, ("n3", "n2"): 1})
+            # depth 1: both fold into a; three -> two becomes internal too
+            proc, data = jrun(["graph", td, "--view", "folders",
+                               "--format", "json", "--depth", "1"])
+            self.assertEqual([n["path"] for n in data["nodes"]],
+                             [".", "a"])
+            by_id = {n["id"]: n for n in data["nodes"]}
+            self.assertEqual(by_id["n2"]["internal_links"], 4)
+            edges = {(e["from"], e["to"]): e["links"] for e in data["edges"]}
+            self.assertEqual(edges, {("n1", "n2"): 1})
+
+
+class NT_T30_GraphDeterminism(unittest.TestCase):
+    """Same input, same bytes: creation order does not matter for the
+    4 formats x 3 views, and the SVG built from `examples/vault_wikilink`
+    matches the pinned golden bytes."""
+
+    def test_creation_order_does_not_change_bytes(self):
+        src = EX_VAULTS / "vault_wikilink"
+        files = {}
+        for p in sorted(src.rglob("*")):
+            if p.is_file():
+                files[p.relative_to(src).as_posix()] = p.read_bytes()
+        with tempfile.TemporaryDirectory() as ta, \
+                tempfile.TemporaryDirectory() as tb:
+            ra, rb = Path(ta), Path(tb)
+            for rel, data in files.items():
+                write_vault_bytes(ra, {rel: data})
+            for rel in reversed(list(files)):
+                write_vault_bytes(rb, {rel: files[rel]})
+            for view in ("links", "folders", "tree"):
+                for fmt in ("svg", "dot", "mermaid", "json"):
+                    args = ["graph", "--view", view, "--format", fmt]
+                    first = run_cli(args + [ta])
+                    second = run_cli(args + [rb])
+                    self.assertEqual(first.returncode, 0,
+                                     first.stdout + first.stderr)
+                    self.assertEqual(first.stdout.encode("utf-8"),
+                                     second.stdout.encode("utf-8"),
+                                     f"{view}/{fmt}")
+
+    def test_svg_golden_from_examples(self):
+        with tempfile.TemporaryDirectory() as td:
+            copy = Path(td) / "vault_wikilink"
+            shutil.copytree(EX_VAULTS / "vault_wikilink", copy)
+            for view, golden in (("links", GOLDEN_SVG_LINKS),
+                                 ("folders", GOLDEN_SVG_FOLDERS),
+                                 ("tree", GOLDEN_SVG_TREE)):
+                out = Path(td) / f"{view}.svg"
+                proc = run_cli(["graph", str(copy), "--view", view,
+                                "--format", "svg", "-o", str(out)])
+                self.assertEqual(proc.returncode, 0, proc.stdout)
+                digest = hashlib.sha256(out.read_bytes()).hexdigest()
+                self.assertEqual(digest, golden, view)
+
+
+class NT_T31_GraphSvgSafety(unittest.TestCase):
+    """The SVG is a static picture: XML-parseable, no scripts or external
+    references, names escaped, no time, no absolute path, coordinates inside
+    the viewBox."""
+
+    def test_svg_is_static_and_escaped(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            try:
+                write_vault(root, {
+                    'w"ird & <strange>.md': "# q\n[[plain]]\n",
+                    "plain.md": "[[w\"ird & <strange>]]\n",
+                })
+            except OSError:
+                self.skipTest("filesystem does not allow these names")
+            for view in ("links", "folders", "tree"):
+                out = run_cli(["graph", td, "--view", view,
+                               "--format", "svg"])
+                self.assertEqual(out.returncode, 0, out.stdout)
+                text = out.stdout
+                root_xml = _parse_svg(text)
+                tags = {_tag(e) for e in root_xml.iter()}
+                self.assertNotIn("script", tags, view)
+                self.assertNotIn("foreignObject", tags, view)
+                self.assertNotIn("style", tags, view)
+                self.assertNotIn("image", tags, view)
+                self.assertNotIn("use", tags, view)
+                for needle in ("href", "xlink", "<script", "<foreignObject",
+                               "javascript:"):
+                    self.assertNotIn(needle, text, view)
+                self.assertIsNone(re.search(r"url\((?!#)", text),
+                                  f"{view}: external url(")
+                self.assertNotIn(str(root), text, "no absolute path")
+                if view != "folders":
+                    self.assertIn("&quot;", text, "quotes are escaped")
+                    self.assertIn("&amp;", text, "ampersands are escaped")
+                titles = [e.text for e in root_xml.iter() if _tag(e) == "title"]
+                descs = [e.text for e in root_xml.iter() if _tag(e) == "desc"]
+                self.assertTrue(titles and titles[0], view)
+                self.assertTrue(descs and descs[0], view)
+
+    def test_svg_coordinates_stay_inside_the_viewbox(self):
+        with tempfile.TemporaryDirectory() as td:
+            copy = Path(td) / "v"
+            shutil.copytree(EX_VAULTS / "vault_wikilink", copy)
+            for view in ("links", "folders", "tree"):
+                out = run_cli(["graph", str(copy), "--view", view,
+                               "--format", "svg"])
+                self.assertEqual(out.returncode, 0, out.stdout)
+                root_xml = _parse_svg(out.stdout)
+                vb = root_xml.get("viewBox").split()
+                self.assertEqual(len(vb), 4, view)
+                x0, y0, w, h = (float(v) for v in vb)
+                nums = []
+                for e in root_xml.iter():
+                    tag = _tag(e)
+                    if tag in ("circle", "ellipse", "rect", "text", "path",
+                               "line", "polyline"):
+                        for key in ("cx", "cy", "x", "y", "rx", "ry", "width",
+                                    "height", "x1", "y1", "x2", "y2"):
+                            v = e.get(key)
+                            if v is not None:
+                                nums.append(float(v))
+                        if "d" in e.attrib:
+                            nums.extend(
+                                float(s) for s in
+                                re.findall(r"-?\d+(?:\.\d+)?", e.get("d")))
+                        if "points" in e.attrib:
+                            nums.extend(
+                                float(s) for s in
+                                re.findall(r"-?\d+(?:\.\d+)?",
+                                           e.get("points")))
+                self.assertTrue(nums, view)
+                low, high = min(x0, y0), max(x0 + w, y0 + h)
+                for v in nums:
+                    self.assertGreaterEqual(v, low - 0.5, f"{view} {v}")
+                    self.assertLessEqual(v, high + 0.5, f"{view} {v}")
+
+    def test_svg_has_no_time_or_randomness(self):
+        with tempfile.TemporaryDirectory() as td:
+            copy = Path(td) / "v"
+            shutil.copytree(EX_VAULTS / "vault_wikilink", copy)
+            first = run_cli(["graph", str(copy), "--format", "svg"])
+            time.sleep(1)
+            second = run_cli(["graph", str(copy), "--format", "svg"])
+            self.assertEqual(first.stdout.encode("utf-8"),
+                             second.stdout.encode("utf-8"))
+            self.assertNotIn("2026-", first.stdout.replace("2026-11-28", ""))
+
+
+class NT_T32_GraphDotMermaidEscaping(unittest.TestCase):
+    """DOT and Mermaid escape the dangerous characters; the identifiers
+    n1, n2, ... are the same across the formats."""
+
+    def setUp(self):
+        self.td = None
+        try:
+            td = tempfile.TemporaryDirectory()
+            root = Path(td.name)
+            write_vault(root, {"a.md": "[[日本語 ノート]]\n"})
+            for name in ('w"ird.md', "back\\slash.md", "brack]et.md",
+                         "pipe|line.md", "日本語 ノート.md"):
+                (root / name).write_bytes("# t\n".encode("utf-8"))
+            self.td = td
+        except OSError:
+            if td is not None:
+                td.cleanup()
+
+    def tearDown(self):
+        if self.td is not None:
+            self.td.cleanup()
+
+    def test_names_escape_in_dot_and_mermaid(self):
+        if self.td is None:
+            self.skipTest("filesystem does not allow these names")
+        dot = run_cli(["graph", self.td.name, "--format", "dot"])
+        self.assertEqual(dot.returncode, 0, dot.stdout)
+        self.assertIn('label="back\\\\slash.md"', dot.stdout)
+        self.assertIn('label="w\\"ird.md"', dot.stdout)
+        self.assertIn('label="brack]et.md"', dot.stdout)
+        self.assertIn('label="pipe|line.md"', dot.stdout)
+        self.assertIn('label="日本語 ノート.md"', dot.stdout)
+        mer = run_cli(["graph", self.td.name, "--format", "mermaid"])
+        self.assertEqual(mer.returncode, 0, mer.stdout)
+        self.assertIn("n2[\"back#92;slash.md\"]", mer.stdout)
+        self.assertIn("n5[\"w#quot;ird.md\"]", mer.stdout)
+        self.assertIn("n3[\"brack#93;et.md\"]", mer.stdout)
+        self.assertIn("n4[\"pipe#124;line.md\"]", mer.stdout)
+        self.assertIn("n6[\"日本語 ノート.md\"]", mer.stdout)
+
+    def test_identifiers_are_shared_across_formats(self):
+        if self.td is None:
+            self.skipTest("filesystem does not allow these names")
+        proc, data = jrun(["graph", self.td.name, "--format", "json"])
+        json_ids = [n["id"] for n in data["nodes"]]
+        dot = run_cli(["graph", self.td.name, "--format", "dot"]).stdout
+        mer = run_cli(["graph", self.td.name, "--format", "mermaid"]).stdout
+        svg = run_cli(["graph", self.td.name, "--format", "svg"]).stdout
+        for i, nid in enumerate(json_ids, 1):
+            self.assertEqual(nid, f"n{i}")
+            self.assertIn(f'"{nid}" [label=', dot)
+            self.assertIn(f'{nid}["', mer)
+            self.assertIn(f'id="{nid}"', svg)
+
+
+class NT_T33_GraphLimitsAndErrors(unittest.TestCase):
+    """too_many_nodes, --scope errors, invalid_option, output_exists and
+    --no-names (4 formats). Nothing is written on an error."""
+
+    def _five_notes(self, root):
+        write_vault(root, {f"n{i}.md": f"# n{i}\n" for i in range(1, 6)})
+
+    def test_too_many_nodes(self):
+        with tempfile.TemporaryDirectory() as td:
+            self._five_notes(Path(td))
+            for view in ("links", "tree"):
+                proc = run_cli(["graph", td, "--view", view,
+                                "--max-nodes", "3", "--format", "json"])
+                self.assertEqual(proc.returncode, 2, proc.stdout)
+                self.assertIn("too_many_nodes", proc.stdout)
+                self.assertIn("exit_code\": 2", proc.stdout)
+            # exactly at the limit is fine (tree has 6 nodes: root + 5 notes)
+            proc = run_cli(["graph", td, "--view", "tree",
+                            "--max-nodes", "6", "--format", "json"])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            # with -o nothing is written on the error
+            out = Path(td) / "never.svg"
+            proc = run_cli(["graph", td, "--max-nodes", "3",
+                            "-o", str(out)])
+            self.assertEqual(proc.returncode, 2)
+            self.assertFalse(out.exists())
+
+    def test_scope_errors_and_counting(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_vault(root, {
+                "sub/one.md": "# one\n[[two]]\n",
+                "sub/two.md": "# two\n",
+                "three.md": "[[one]]\n",
+            })
+            proc = run_cli(["graph", td, "--scope", "../outside"])
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("invalid_option", proc.stdout)
+            proc = run_cli(["graph", td, "--scope", "/abs"])
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("invalid_option", proc.stdout)
+            proc = run_cli(["graph", td, "--scope", "missing"])
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("input_not_found", proc.stdout)
+            proc = run_cli(["graph", td, "--scope", "sub/one.md"])
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("not_a_directory", proc.stdout)
+            proc, data = jrun(["graph", td, "--scope", "sub",
+                               "--format", "json"])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertEqual([n["path"] for n in data["nodes"]],
+                             ["sub/one.md", "sub/two.md"])
+            self.assertEqual(data["totals"]["links_outside_scope"], 1)
+            self.assertEqual(data["totals"]["edges"], 1)
+
+    def test_invalid_options(self):
+        with tempfile.TemporaryDirectory() as td:
+            self._five_notes(Path(td))
+            for args in (["graph", td, "--view", "matrix"],
+                         ["graph", td, "--format", "text"],
+                         ["graph", td, "--format", "png"],
+                         ["graph", td, "--depth", "abc"],
+                         ["graph", td, "--depth", "0"],
+                         ["graph", td, "--max-nodes", "0"],
+                         ["graph", td, "--max-nodes", "abc"],
+                         ["graph", td, "--view", "links", "--depth", "2"],
+                         ["graph", td, "--view", "tree", "--depth", "2"],
+                         ["graph", "--view", "links"],
+                         ["graph", td, "-o"],
+                         ["graph", td, "--format"]):
+                proc = run_cli(args)
+                self.assertEqual(proc.returncode, 2, args)
+                self.assertIn("invalid_option", proc.stdout)
+
+    def test_output_exists(self):
+        with tempfile.TemporaryDirectory() as td:
+            self._five_notes(Path(td))
+            out = Path(td) / "out.svg"
+            out.write_bytes(b"OLD")
+            proc = run_cli(["graph", td, "-o", str(out)])
+            self.assertEqual(proc.returncode, 2, proc.stdout)
+            self.assertIn("output_exists", proc.stdout)
+            self.assertEqual(out.read_bytes(), b"OLD")
+            # a fresh path writes exactly that file and prints nothing
+            fresh = Path(td) / "fresh.svg"
+            proc = run_cli(["graph", td, "-o", str(fresh)])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertEqual(proc.stdout, "")
+            self.assertTrue(fresh.exists())
+            self.assertIn(b"<svg", fresh.read_bytes())
+
+    def test_no_names_omits_every_name(self):
+        with tempfile.TemporaryDirectory() as td:
+            copy = Path(td) / "v"
+            shutil.copytree(EX_VAULTS / "vault_wikilink", copy)
+            for view in ("links", "folders", "tree"):
+                for fmt in ("svg", "dot", "mermaid", "json"):
+                    out = run_cli(["graph", str(copy), "--view", view,
+                                   "--format", fmt, "--no-names"])
+                    self.assertEqual(out.returncode, 0, out.stdout)
+                    self.assertNotIn(b".md", out.stdout.encode("utf-8"),
+                                     f"{view}/{fmt}")
+                    if fmt == "json":
+                        data = json.loads(out.stdout)
+                        for n in data["nodes"]:
+                            self.assertEqual(n["path"], n["id"])
+
+
+class NT_T34_PlanRulesGrammar(unittest.TestCase):
+    """The seven predicates (match and no-match), first matching rule wins,
+    comments and blank lines, error line numbers and the five reason words,
+    and the destination validation."""
+
+    def _plan_json(self, root, rules_text):
+        rules = Path(root) / "rules.txt"
+        rules.write_text(rules_text, encoding="utf-8")
+        return jrun(["plan", str(root), "--rules", str(rules),
+                     "--format", "json"])
+
+    def test_predicate_name_and_path(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_vault(root, {"daily/a.md": "# a\n", "b.md": "# b\n"})
+            # name matches the last path component without the extension
+            proc, data = self._plan_json(root, "name:a => x\n")
+            self.assertEqual(data["totals"],
+                             {"notes": 2, "move": 1, "stay": 0,
+                              "unmatched": 1, "blocked_collision": 0})
+            self.assertEqual(data["plans"][0]["path"], "daily/a.md")
+            # name is case-insensitive and never matches a folder name
+            proc, data = self._plan_json(root, "name:A => x\n")
+            self.assertEqual(data["totals"]["move"], 1)
+            proc, data = self._plan_json(root, "name:b => x\n")
+            self.assertEqual(data["totals"]["move"], 1)
+            proc, data = self._plan_json(root, "name:daily => x\n")
+            self.assertEqual(data["totals"]["move"], 0)
+            # path globs match with / separators and the extension; * spans /
+            proc, data = self._plan_json(root, "path:daily/* => x\n")
+            self.assertEqual(data["totals"]["move"], 1)
+            proc, data = self._plan_json(root, "path:daily/a.md => x\n")
+            self.assertEqual(data["totals"]["move"], 1)
+            proc, data = self._plan_json(root, "path:daily* => x\n")
+            self.assertEqual(data["totals"]["move"], 1)
+            proc, data = self._plan_json(root, "path:DAILY/* => x\n")
+            self.assertEqual(data["totals"]["move"], 1)
+            proc, data = self._plan_json(root, "path:a => x\n")
+            self.assertEqual(data["totals"]["move"], 0)
+
+    def test_predicate_property(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_vault(root, {
+                "book.md": "---\ntype: book\nstatus:\ntags:\n- one\n---\n# b\n",
+                "quoted.md": "---\ntype: \"Book\"\n---\n# q\n",
+                "outline.md": "- 項目\n  type:: book\n",
+                "plain.md": "# p\n",
+            })
+            proc, data = self._plan_json(root, "property:type=book => x\n")
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            moved = sorted(p["path"] for p in data["plans"])
+            self.assertEqual(moved, ["book.md", "quoted.md"])
+            # the list value and the empty value are "no value"
+            proc, data = self._plan_json(root, "property:tags=one => x\n")
+            self.assertEqual(data["totals"]["move"], 0)
+            proc, data = self._plan_json(root, "property:status= => x\n")
+            self.assertEqual(data["totals"]["move"], 0)
+            # outline-form notes never match
+            proc, data = self._plan_json(root, "property:type=book => x\n")
+            self.assertNotIn("outline.md",
+                             [p["path"] for p in data["plans"]])
+
+    def test_predicate_links_to_linked_from_orphan_any(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_vault(root, {
+                "i.md": "# i\n",
+                "s.md": "[[i]]\n",
+                "t.md": "# t\n",
+            })
+            proc, data = self._plan_json(root, "links-to:i => x\n")
+            self.assertEqual([p["path"] for p in data["plans"]], ["s.md"])
+            proc, data = self._plan_json(root, "linked-from:s => x\n")
+            self.assertEqual([p["path"] for p in data["plans"]], ["i.md"])
+            # an unknown name matches nothing (no rule error)
+            proc, data = self._plan_json(root, "links-to:ghost => x\n")
+            self.assertEqual(proc.returncode, 0)
+            self.assertEqual(data["totals"]["move"], 0)
+            proc, data = self._plan_json(root, "orphan => x\n")
+            # s.md has no incoming links either, so both are orphans
+            self.assertEqual([p["path"] for p in data["plans"]],
+                             ["s.md", "t.md"])
+            proc, data = self._plan_json(root, "any => x\n")
+            self.assertEqual(data["totals"]["move"], 3)
+
+    def test_first_matching_rule_wins_and_comments_are_ignored(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_vault(root, {"a.md": "# a\n", "b.md": "# b\n"})
+            rules = ("# a comment\n"
+                     "\n"
+                     "   # an indented comment\n"
+                     "name:a => first\n"
+                     "any => second\n")
+            proc, data = self._plan_json(root, rules)
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            dests = {p["path"]: p["destination"] for p in data["plans"]}
+            self.assertEqual(dests, {"a.md": "first", "b.md": "second"})
+            self.assertEqual(data["plans"][0]["rule"], 4)
+            self.assertEqual(data["plans"][1]["rule"], 5)
+
+    def test_stay_is_reported_as_a_count_only(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_vault(root, {"inbox/a.md": "# a\n", "b.md": "# b\n"})
+            proc, data = self._plan_json(root, "name:a => inbox\n"
+                                         "any => inbox\n")
+            self.assertEqual(data["totals"],
+                             {"notes": 2, "move": 1, "stay": 1,
+                              "unmatched": 0, "blocked_collision": 0})
+            self.assertEqual([p["path"] for p in data["plans"]], ["b.md"])
+
+    def test_rule_errors_carry_line_and_reason(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_vault(root, {"a.md": "# a\n"})
+            rules = Path(td) / "rules.txt"
+            cases = [
+                ("no arrow here\n", 1, "bad_syntax"),
+                ("weird:thing => x\n", 1, "unknown_predicate"),
+                ("name: => x\n", 1, "bad_glob"),
+                ("property:novalue => x\n", 1, "bad_syntax"),
+                ("name:a => /abs\n", 1, "bad_destination"),
+                ("name:a => a/../b\n", 1, "bad_destination"),
+                ("name:a => a\\b\n", 1, "bad_destination"),
+                ("name:a => \n", 1, "bad_destination"),
+                ("name:a => CON\n", 1, "bad_destination"),
+                ("name:a => sub/com1.md\n", 1, "bad_destination"),
+                ("\n\n\nweird:thing => x\n", 4, "unknown_predicate"),
+                ("name:a => ok\n" * 200 + "name:a => ok\n",
+                 201, "too_many_rules"),
+            ]
+            for text, line, reason in cases:
+                rules.write_text(text, encoding="utf-8")
+                proc = run_cli(["plan", td, "--rules", str(rules),
+                                "--format", "json"])
+                self.assertEqual(proc.returncode, 2, text)
+                data = json.loads(proc.stdout)
+                self.assertEqual(data["error"], "invalid_rules", text)
+                self.assertEqual(data["line"], line, text)
+                self.assertEqual(data["reason"], reason, text)
+            proc = run_cli(["plan", td, "--rules",
+                            str(Path(td) / "missing.txt")])
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("input_not_found", proc.stdout)
+
+    def test_rules_file_decoding(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_vault(root, {"a.md": "# a\n"})
+            rules = Path(td) / "rules.txt"
+            rules.write_bytes("name:a => x\n".encode("utf-8-sig"))
+            proc, data = jrun(["plan", str(root), "--rules", str(rules),
+                               "--format", "json"])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertEqual(data["totals"]["move"], 1)
+            rules.write_bytes(b"\xff\xfename:a => x\n")
+            proc = run_cli(["plan", td, "--rules", str(rules)])
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("unsupported_encoding", proc.stdout)
+
+
+class NT_T35_PlanStatesAndCollisions(unittest.TestCase):
+    """The four state words, the conservative collision rule (existing files,
+    attachments, files that will move away, earlier moves, case folding,
+    processing order) and the --strict exit code."""
+
+    def _plan(self, root, rules_text, extra=None):
+        rules = Path(root) / "rules.txt"
+        rules.write_text(rules_text, encoding="utf-8")
+        return jrun(["plan", str(root), "--rules", str(rules),
+                     "--format", "json"] + (extra or []))
+
+    def test_blocked_by_an_existing_note(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_vault(root, {"a/plan.md": "# a\n",
+                               "inbox/plan.md": "# b\n"})
+            proc, data = self._plan(root, "name:plan => inbox\n")
+            # inbox/plan.md matches too and its destination equals its own
+            # folder, so it stays; a/plan.md is blocked by the existing file
+            self.assertEqual(data["totals"],
+                             {"notes": 2, "move": 0, "stay": 1,
+                              "unmatched": 0, "blocked_collision": 1})
+            self.assertEqual([p["path"] for p in data["plans"]],
+                             ["a/plan.md"])
+
+    def test_blocked_by_an_attachment_and_by_case_folding(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_vault(root, {"a/plan.md": "# a\n"})
+            (root / "media").mkdir()
+            (root / "media" / "PLAN.md").write_bytes(b"x")  # an attachment
+            proc, data = self._plan(root, "name:plan => media\n")
+            self.assertEqual(data["totals"]["blocked_collision"], 1)
+            self.assertEqual(data["totals"]["move"], 0)
+
+    def test_blocked_by_an_earlier_move_and_order_is_path_ascending(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_vault(root, {"b/plan.md": "# b\n",
+                               "a/plan.md": "# a\n"})
+            proc, data = self._plan(root, "name:plan => inbox\n")
+            self.assertEqual(data["totals"],
+                             {"notes": 2, "move": 1, "stay": 0,
+                              "unmatched": 0, "blocked_collision": 1})
+            # a/plan.md comes first and takes inbox/plan.md
+            self.assertEqual(data["plans"][0]["path"], "a/plan.md")
+            self.assertEqual(data["plans"][0]["state"], "move")
+            self.assertEqual(data["plans"][1]["path"], "b/plan.md")
+            self.assertEqual(data["plans"][1]["state"], "blocked_collision")
+
+    def test_a_file_that_will_move_away_still_blocks(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_vault(root, {"a/plan.md": "# a\n",
+                               "inbox/plan.md": "# b\n",
+                               "elsewhere/x.md": "# x\n"})
+            rules = "path:inbox/* => elsewhere\nname:plan => inbox\n"
+            proc, data = self._plan(root, rules)
+            # a/plan.md is processed before inbox/plan.md moves away
+            by_path = {p["path"]: p["state"] for p in data["plans"]}
+            self.assertEqual(by_path["a/plan.md"], "blocked_collision")
+            self.assertEqual(by_path["inbox/plan.md"], "move")
+
+    def test_strict_exit_code(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_vault(root, {"a/plan.md": "# a\n", "b.md": "# b\n"})
+            rules = Path(root) / "rules.txt"
+            rules.write_text("name:plan => inbox\n", encoding="utf-8")
+            proc = run_cli(["plan", str(root), "--rules", str(rules),
+                            "--strict"])
+            self.assertEqual(proc.returncode, 1, proc.stdout)
+            rules.write_text("name:plan => a\n", encoding="utf-8")
+            proc = run_cli(["plan", str(root), "--rules", str(rules),
+                            "--strict"])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            rules.write_text("nothing:matches => inbox\n", encoding="utf-8")
+            proc = run_cli(["plan", str(root), "--rules", str(rules),
+                            "--strict"])
+            self.assertEqual(proc.returncode, 2, proc.stdout)
+
+
+class NT_T36_PlanLinksAfterTheMove(unittest.TestCase):
+    """Re-resolving every link after the planned moves: name-only wikilinks
+    stay resolved, path links and Markdown path links break, two equal names
+    become ambiguous, relative links follow the moved note."""
+
+    def _plan(self, root, rules_text):
+        rules = Path(root) / "rules.txt"
+        rules.write_text(rules_text, encoding="utf-8")
+        return jrun(["plan", str(root), "--rules", str(rules),
+                     "--format", "json"])
+
+    def test_design_measure_on_vault_wikilink(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "vault_wikilink"
+            shutil.copytree(EX_VAULTS / "vault_wikilink", root)
+            proc, data = self._plan(
+                root,
+                "path:daily/*            => journal\n"
+                "name:plan               => projects\n")
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertEqual(data["mode"], "rules")
+            self.assertEqual(data["totals"],
+                             {"notes": 3, "move": 2, "stay": 0,
+                              "unmatched": 1, "blocked_collision": 0})
+            self.assertEqual(data["links_before"],
+                             {"resolved": 8, "broken": 1, "ambiguous": 0,
+                              "fragment_missing": 0})
+            self.assertEqual(data["links_after"],
+                             {"resolved": 4, "broken": 5, "ambiguous": 0,
+                              "fragment_missing": 0})
+            self.assertEqual(data["transitions"], {"resolved→broken": 4})
+            got = [(r["note"], r["line"], r["link_type"], r["from"], r["to"])
+                   for r in data["changed_links"]]
+            self.assertEqual(got, [
+                ("index.md", 3, "wikilink", "daily/2026-11-28.md", None),
+                ("index.md", 4, "wikilink", "ideas/plan.md", None),
+                ("index.md", 5, "wikilink", "ideas/plan.md", None),
+                ("index.md", 8, "markdown_link", "ideas/plan.md", None),
+            ])
+            self.assertEqual([(p["path"], p["state"], p["destination"],
+                               p["rule"]) for p in data["plans"]],
+                             [("daily/2026-11-28.md", "move", "journal", 1),
+                              ("ideas/plan.md", "move", "projects", 2)])
+
+    def test_text_output_of_the_design_measure(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "vault_wikilink"
+            shutil.copytree(EX_VAULTS / "vault_wikilink", root)
+            rules = Path(td) / "rules.txt"
+            rules.write_text("path:daily/*            => journal\n"
+                             "name:plan               => projects\n",
+                             encoding="utf-8")
+            proc = run_cli(["plan", str(root), "--rules", str(rules)])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertEqual(proc.stdout, (
+                "notes 3\n"
+                "move 2\n"
+                "stay 0\n"
+                "unmatched 1\n"
+                "blocked_collision 0\n"
+                "links_before resolved=8 broken=1 ambiguous=0 "
+                "fragment_missing=0\n"
+                "links_after resolved=4 broken=5 ambiguous=0 "
+                "fragment_missing=0\n"
+                "transitions resolved→broken=4\n"
+                "move daily/2026-11-28.md -> journal rule=1\n"
+                "move ideas/plan.md -> projects rule=2\n"
+                "changed index.md:3 wikilink "
+                "from=daily/2026-11-28.md to=-\n"
+                "changed index.md:4 wikilink "
+                "from=ideas/plan.md to=-\n"
+                "changed index.md:5 wikilink "
+                "from=ideas/plan.md to=-\n"
+                "changed index.md:8 markdown_link "
+                "from=ideas/plan.md to=-\n"))
+
+    def test_name_only_links_stay_resolved_and_path_links_break(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_vault(root, {
+                "a.md": "[[b]]\n[t](sub/b.md)\n",
+                "sub/b.md": "# b\n",
+            })
+            proc, data = self._plan(root, "path:sub/* => other\n")
+            self.assertEqual(data["links_before"]["resolved"], 2)
+            self.assertEqual(data["links_after"],
+                             {"resolved": 1, "broken": 1, "ambiguous": 0,
+                              "fragment_missing": 0})
+            self.assertEqual(data["changed_links"],
+                             [{"note": "a.md", "line": 2,
+                               "link_type": "markdown_link",
+                               "from": "sub/b.md", "to": None}])
+            self.assertEqual(data["transitions"], {"resolved→broken": 1})
+
+    def test_a_move_can_make_a_name_ambiguous(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_vault(root, {
+                "a/t/n.md": "# deep\n",
+                "q/n.md": "# q\n",
+                "p.md": "[[t/n]]\n",
+            })
+            # moving q/n.md into b/t/ creates a second note whose path ends
+            # with /t/n, so the suffix resolution of [[t/n]] becomes ambiguous
+            proc, data = self._plan(root, "path:q/* => b/t\n")
+            self.assertEqual(data["links_before"]["resolved"], 1)
+            self.assertEqual(data["links_after"]["ambiguous"], 1)
+            self.assertEqual(data["changed_links"],
+                             [{"note": "p.md", "line": 1,
+                               "link_type": "wikilink",
+                               "from": "a/t/n.md", "to": None}])
+            self.assertEqual(data["transitions"], {"resolved→ambiguous": 1})
+
+    def test_relative_links_follow_the_moved_note(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_vault(root, {
+                "m/source.md": "[o](./o.md)\n",
+                "m/o.md": "# o\n",
+            })
+            # only source.md moves; its relative link then points into n/
+            proc, data = self._plan(root, "name:source => n\n")
+            self.assertEqual(data["links_before"]["resolved"], 1)
+            self.assertEqual(data["links_after"]["broken"], 1)
+            self.assertEqual(data["changed_links"],
+                             [{"note": "m/source.md", "line": 1,
+                               "link_type": "markdown_link",
+                               "from": "m/o.md", "to": None}])
+
+    def test_a_move_can_repair_a_broken_link(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_vault(root, {
+                "p.md": "[t](other/plan.md)\n",
+                "plan.md": "# plan\n",
+            })
+            proc, data = self._plan(root, "name:plan => other\n")
+            self.assertEqual(data["links_before"]["broken"], 1)
+            self.assertEqual(data["links_after"]["resolved"], 1)
+            self.assertEqual(data["changed_links"],
+                             [{"note": "p.md", "line": 1,
+                               "link_type": "markdown_link",
+                               "from": None, "to": "other/plan.md"}])
+            self.assertEqual(data["transitions"], {"broken→resolved": 1})
+
+
+class NT_T37_PlanOrderKeys(unittest.TestCase):
+    """The five order keys (value, direction, tie order, --reverse), notes
+    without a heading stay last, --order-file ranks and unresolved_lines."""
+
+    VAULT_FILES = {
+        "a.md": "# A\n[[b]] [[c]]\n",          # links 2, backlinks 1, 16 B
+        "c.md": "# C\n[[b]]\n[[b]]\n[[b]]\n",  # links 3, backlinks 1, 22 B
+        "f/b.md": "# B\n[[a]]\n",              # links 1, backlinks 4, 10 B
+        "f/d.md": "plain text\n",              # no heading, 11 B
+    }
+
+    def _vault(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_vault(root, self.VAULT_FILES)
+            yield root
+
+    def _order(self, root, args):
+        return jrun(["plan", str(root)] + args + ["--format", "json"])
+
+    def _ranks(self, data):
+        return {f["folder"]: [(n["rank"], n["path"], n["value"])
+                              for n in f["notes"]] for f in data["folders"]}
+
+    def test_key_name_and_links(self):
+        for root in self._vault():
+            proc, data = self._order(root, ["--order", "name"])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertEqual(data["key"], "name")
+            self.assertEqual(self._ranks(data), {
+                ".": [(1, "a.md", "a"), (2, "c.md", "c")],
+                "f": [(1, "f/b.md", "b"), (2, "f/d.md", "d")]})
+            proc, data = self._order(root, ["--order", "links"])
+            self.assertEqual(self._ranks(data), {
+                ".": [(1, "c.md", 3), (2, "a.md", 2)],
+                "f": [(1, "f/b.md", 1), (2, "f/d.md", 0)]})
+            proc, data = self._order(root, ["--order", "links",
+                                            "--reverse"])
+            self.assertEqual(self._ranks(data), {
+                ".": [(1, "a.md", 2), (2, "c.md", 3)],
+                "f": [(1, "f/d.md", 0), (2, "f/b.md", 1)]})
+
+    def test_key_backlinks_heading_size(self):
+        for root in self._vault():
+            proc, data = self._order(root, ["--order", "backlinks"])
+            # a.md and c.md tie at 1 -> name order, not reversed by direction
+            self.assertEqual(self._ranks(data), {
+                ".": [(1, "a.md", 1), (2, "c.md", 1)],
+                "f": [(1, "f/b.md", 4), (2, "f/d.md", 0)]})
+            proc, data = self._order(root, ["--order", "backlinks",
+                                            "--reverse"])
+            self.assertEqual(self._ranks(data), {
+                ".": [(1, "a.md", 1), (2, "c.md", 1)],
+                "f": [(1, "f/d.md", 0), (2, "f/b.md", 4)]})
+            proc, data = self._order(root, ["--order", "heading"])
+            self.assertEqual(self._ranks(data), {
+                ".": [(1, "a.md", "A"), (2, "c.md", "C")],
+                "f": [(1, "f/b.md", "B"), (2, "f/d.md", None)]})
+            proc, data = self._order(root, ["--order", "heading",
+                                            "--reverse"])
+            self.assertEqual(self._ranks(data), {
+                ".": [(1, "c.md", "C"), (2, "a.md", "A")],
+                "f": [(1, "f/b.md", "B"), (2, "f/d.md", None)]})
+            proc, data = self._order(root, ["--order", "size"])
+            self.assertEqual(self._ranks(data), {
+                ".": [(1, "c.md", 22), (2, "a.md", 16)],
+                "f": [(1, "f/d.md", 11), (2, "f/b.md", 10)]})
+
+    def test_order_file_ranks_and_unresolved_lines(self):
+        for root in self._vault():
+            ref = Path(root).with_name("ref.txt")
+            ref.write_text("c.md\n\na.md\nmissing-note\nb.md\nb.md\n",
+                           encoding="utf-8")
+            proc, data = self._order(root, ["--order-file", str(ref)])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertEqual(data["key"], None)
+            self.assertEqual(data["unresolved_lines"], 2)
+            self.assertEqual(self._ranks(data), {
+                ".": [(1, "c.md", None), (2, "a.md", None)],
+                "f": [(3, "f/b.md", None), (4, "f/d.md", None)]})
+            proc = run_cli(["plan", str(root), "--order-file", str(ref),
+                            "--reverse"])
+            self.assertEqual(proc.returncode, 2, proc.stdout)
+            self.assertIn("invalid_option", proc.stdout)
+
+    def test_order_errors(self):
+        for root in self._vault():
+            proc = run_cli(["plan", str(root), "--order", "mtime"])
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("invalid_option", proc.stdout)
+            proc = run_cli(["plan", str(root)])
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("invalid_option", proc.stdout)
+            proc = run_cli(["plan", str(root), "--order", "name",
+                            "--order-file", "x.txt"])
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("invalid_option", proc.stdout)
+            proc = run_cli(["plan", str(root), "--order", "name",
+                            "--strict"])
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("invalid_option", proc.stdout)
+            ref = Path(root) / "ref.txt"
+            ref.write_text("a.md\n", encoding="utf-8")
+            proc = run_cli(["plan", str(root), "--order-file", "missing.txt"])
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("input_not_found", proc.stdout)
+
+    def test_text_output(self):
+        for root in self._vault():
+            proc = run_cli(["plan", str(root), "--order", "name"])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertEqual(proc.stdout, (
+                "folder .\n"
+                "  1 a.md a\n"
+                "  2 c.md c\n"
+                "folder f\n"
+                "  1 f/b.md b\n"
+                "  2 f/d.md d\n"))
+
+
+class NT_T38_PlansNeverTouchTheVault(unittest.TestCase):
+    """`graph` (without -o) and `plan` leave every file byte-identical;
+    `-o` writes exactly the one named file."""
+
+    def _snapshot(self, root):
+        root = Path(root)
+        out = {}
+        for p in sorted(root.rglob("*")):
+            if p.is_file():
+                out[p.relative_to(root).as_posix()] = p.read_bytes()
+        return out
+
+    def test_graph_and_plan_do_not_modify_the_vault(self):
+        with tempfile.TemporaryDirectory() as td:
+            copy = Path(td) / "v"
+            shutil.copytree(EX_VAULTS / "vault_wikilink", copy)
+            before = self._snapshot(copy)
+            for view in ("links", "folders", "tree"):
+                for fmt in ("svg", "dot", "mermaid", "json"):
+                    proc = run_cli(["graph", str(copy), "--view", view,
+                                    "--format", fmt])
+                    self.assertEqual(proc.returncode, 0, proc.stdout)
+            rules = Path(td) / "rules.txt"
+            rules.write_text("path:daily/* => journal\nname:plan => projects\n"
+                             "orphan => inbox\n", encoding="utf-8")
+            for args in (["plan", str(copy), "--rules", str(rules)],
+                         ["plan", str(copy), "--order", "links"],
+                         ["plan", str(copy), "--order", "name"],
+                         ["plan", str(copy), "--order-file", str(rules)]):
+                proc = run_cli(args + ["--format", "json"])
+                self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertEqual(self._snapshot(copy), before)
+
+    def test_o_writes_exactly_one_file(self):
+        with tempfile.TemporaryDirectory() as td:
+            copy = Path(td) / "v"
+            shutil.copytree(EX_VAULTS / "vault_wikilink", copy)
+            before = self._snapshot(copy)
+            out = copy / "figure.svg"
+            proc = run_cli(["graph", str(copy), "-o", str(out)])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            after = self._snapshot(copy)
+            added = set(after) - set(before)
+            self.assertEqual(added, {"figure.svg"})
+            stdout_plain = run_cli(["graph", str(copy),
+                                    "--format", "svg"]).stdout
+            self.assertEqual(after["figure.svg"],
+                             stdout_plain.encode("utf-8"))
+            del after["figure.svg"]
+            self.assertEqual(after, before)
+
+
+class NT_T39_ExistingOutputsUnchanged(unittest.TestCase):
+    """`index`, `blocks` and `convert` still emit the 0.2.0 bytes (sha256
+    prefixes measured on the 0.2.0 tree)."""
+
+    HASHES = {
+        "index vault_wikilink json": "71d9cd4740c65369",
+        "index vault_wikilink text": "0e76dc599a87d7d3",
+        "index vault_mixed json": "09ea4d2cf9f6cc34",
+        "index vault_mixed text": "5c54710282a73f06",
+        "index vault_outline json": "5d78244eb829a43c",
+        "index vault_outline text": "21857370dfc9da66",
+        "blocks vault_wikilink/index.md json": "9e720ebbbac2e085",
+        "blocks vault_wikilink/daily/2026-11-28.md json": "71f7b86b86700f27",
+        "blocks vault_wikilink/ideas/plan.md json": "856402927b6ba3aa",
+        "blocks vault_mixed/meeting.md json": "c0f9775d0209a555",
+        "blocks vault_outline/meeting.md json": "91e218535d428c02",
+        "blocks vault_outline/reading.md json": "09a797cc00b633c3",
+    }
+
+    def test_index_and_blocks_hashes(self):
+        for key, digest in self.HASHES.items():
+            kind, target, fmt = key.split(" ")
+            proc = run_cli([kind, str(EX_VAULTS / target),
+                            "--format", fmt])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            got = hashlib.sha256(proc.stdout.encode("utf-8")).hexdigest()[:16]
+            self.assertEqual(got, digest, key)
+
+    def test_convert_hashes(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "index-outline.md"
+            proc = run_cli(["convert",
+                            str(EX_VAULTS / "vault_wikilink/index.md"),
+                            "--to", "outline", "-o", str(out),
+                            "--format", "json"])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertEqual(hashlib.sha256(
+                proc.stdout.encode("utf-8")).hexdigest()[:16],
+                "2bdff9a4692b89b4")
+            self.assertEqual(hashlib.sha256(
+                out.read_bytes()).hexdigest()[:16], "1186ebf002c55366")
+            out2 = Path(td) / "meeting-document.md"
+            proc = run_cli(["convert",
+                            str(EX_VAULTS / "vault_outline/meeting.md"),
+                            "--to", "document", "-o", str(out2),
+                            "--format", "json"])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertEqual(hashlib.sha256(
+                proc.stdout.encode("utf-8")).hexdigest()[:16],
+                "a11002829b17afd5")
+            self.assertEqual(hashlib.sha256(
+                out2.read_bytes()).hexdigest()[:16], "1c2f53e6ca548dc4")
+
+
+class NT_T40_VersionDocsVocabularyAndReadme(unittest.TestCase):
+    """Version 0.3.0, the CHANGELOG section, the docs and README carry the
+    new commands and words, the examples match the real output and the
+    vocabulary document agrees with the implementation."""
+
+    def test_version_pins_agree(self):
+        self.assertEqual(sieve_notes.__version__, "0.3.0")
+        pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertIn('version = "0.3.0"', pyproject)
+        changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
+        self.assertTrue(changelog.startswith("## [0.3.0]"))
+
+    def test_closed_word_lists_in_the_implementation(self):
+        self.assertEqual(sieve_notes.GRAPH_VIEWS, ("links", "folders", "tree"))
+        self.assertEqual(sieve_notes.GRAPH_FORMATS,
+                         ("svg", "dot", "mermaid", "json"))
+        self.assertEqual(sieve_notes.NODE_KINDS, ("note", "folder"))
+        self.assertEqual(sieve_notes.PLAN_PREDICATES,
+                         ("name", "path", "property", "links-to",
+                          "linked-from", "orphan", "any"))
+        self.assertEqual(sieve_notes.PLAN_ORDER_KEYS,
+                         ("name", "links", "backlinks", "heading", "size"))
+        self.assertEqual(sieve_notes.PLAN_STATES,
+                         ("move", "stay", "unmatched", "blocked_collision"))
+        self.assertEqual(sieve_notes.RULE_ERROR_REASONS,
+                         ("bad_syntax", "unknown_predicate", "bad_glob",
+                          "bad_destination", "too_many_rules"))
+
+    def test_changelog_section(self):
+        changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
+        section = changelog.split("\n## [", 1)[0]
+        items = [l for l in section.split("\n") if l.startswith("- ")]
+        self.assertTrue(3 <= len(items) <= 5)
+        self.assertIn("`graph`", section)
+        self.assertIn("`plan`", section)
+        lowered = section.lower()
+        for word in ("unittest", "mbox", " ci ", "release.yml"):
+            self.assertNotIn(word, lowered)
+
+    def test_vocabulary_document_matches_the_implementation(self):
+        vocab = (REPO / "docs" / "vocabulary.md").read_text(encoding="utf-8")
+        for word in ("links", "folders", "tree", "svg", "dot", "mermaid",
+                     "note", "folder", "internal_links", "links_outside_scope",
+                     "links-to", "linked-from", "orphan", "any",
+                     "backlinks", "heading", "size", "move", "stay",
+                     "unmatched", "blocked_collision", "too_many_nodes",
+                     "invalid_rules", "bad_syntax", "unknown_predicate",
+                     "bad_glob", "bad_destination", "too_many_rules"):
+            self.assertIn(f"`{word}`", vocab)
+
+    def test_docs_carry_the_new_commands(self):
+        gdoc = (REPO / "docs" / "graph.md").read_text(encoding="utf-8")
+        self.assertIn("graph PATH", gdoc)
+        self.assertIn("--view links|folders|tree", gdoc)
+        self.assertIn("--format svg|dot|mermaid|json", gdoc)
+        self.assertIn("too_many_nodes", gdoc)
+        self.assertIn("internal_links", gdoc)
+        pdoc = (REPO / "docs" / "plan.md").read_text(encoding="utf-8")
+        self.assertIn("plan PATH", pdoc)
+        self.assertIn("links-to", pdoc)
+        self.assertIn("blocked_collision", pdoc)
+        self.assertIn("unresolved_lines", pdoc)
+
+    def test_readme_example_outputs_match_the_real_output(self):
+        en = (REPO / "README.md").read_text(encoding="utf-8")
+        ja = (REPO / "README.ja.md").read_text(encoding="utf-8")
+        self.assertEqual(en.count("# Sieve Notes v0.3.0"), 1)
+        self.assertEqual(ja.count("# Sieve Notes v0.3.0"), 1)
+        for text in (en, ja):
+            self.assertIn("sieve-notes graph", text)
+            self.assertIn("sieve-notes plan", text)
+            self.assertIn("examples/graph-links.svg", text)
+            self.assertIn("path:daily/*", text)
+        graph_json = run_cli(["graph", str(EX_VAULTS / "vault_wikilink"),
+                              "--view", "links", "--format", "json"]).stdout
+        self.assertIn(graph_json.strip(), en)
+        self.assertIn(graph_json.strip(), ja)
+
+    def test_svg_example_file_is_present_and_valid(self):
+        example = REPO / "examples" / "graph-links.svg"
+        self.assertTrue(example.exists())
+        root = _parse_svg(example.read_text(encoding="utf-8"))
+        self.assertEqual(root.get("viewBox").count(" "), 3)
+        shapes = [e for e in root.iter()
+                  if _tag(e) in ("ellipse", "rect")]
+        self.assertGreaterEqual(len(shapes), 3)
 
 if __name__ == "__main__":
     unittest.main()

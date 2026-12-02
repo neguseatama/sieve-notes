@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.2.0 are limited to the
+The words that appear in the output of Sieve Notes 0.3.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -103,6 +103,34 @@ those four. The number of excluded folders is reported as `excluded_dirs`
 - Structures whose shape changes (exactly three words):
   `list_became_paragraphs`, `ordered_list_became_bullets`, `lists_merged`.
 
+## Graph words
+
+- Views (exactly three): `links`, `folders`, `tree`.
+- Formats (exactly four): `svg`, `dot`, `mermaid`, `json`.
+- Node kinds (exactly two): `note`, `folder`.
+
+The `graph` JSON carries `view`, `nodes` (`id`, `path`, `kind`, and
+`internal_links` in the `folders` view), `edges` (`from`, `to`, `links`) and
+`totals` (`nodes`, `edges`, `links_outside_scope`). The node identifiers are
+`n1`, `n2`, ... in node order, shared by all formats; with `--no-names` the
+`path` value is the identifier. See `docs/graph.md`.
+
+## Plan words
+
+- Predicates of the rules file (exactly seven): `name`, `path`, `property`,
+  `links-to`, `linked-from`, `orphan`, `any`.
+- Order keys (exactly five): `name`, `links`, `backlinks`, `heading`, `size`.
+- State words (exactly four): `move`, `stay`, `unmatched`,
+  `blocked_collision`.
+- Reasons of a rule defect (exactly five): `bad_syntax`,
+  `unknown_predicate`, `bad_glob`, `bad_destination`, `too_many_rules`.
+
+The `plan` JSON carries `mode` (`rules` or `order`), and for `rules` the
+`totals`, `plans`, `links_before`, `links_after`, `transitions` (pairs of
+link-state words joined by `→`) and `changed_links` (`note`, `line`,
+`link_type`, `from`, `to`). For `order` it carries `key`, `folders` and
+`unresolved_lines`. See `docs/plan.md`.
+
 ## Exit codes
 
 - `index`: 0 = ran / 1 = with `--strict`, at least one of `broken`,
@@ -110,6 +138,9 @@ those four. The number of excluded folders is reported as `excluded_dirs`
 - `blocks`: **0 = ran / 2 = cannot run** (1 is not used).
 - `convert`: 0 = converted / 1 = with `--strict`, something was kept or
   changed shape / 2 = cannot run.
+- `graph`: **0 = emitted / 2 = cannot run** (1 is not used).
+- `plan`: 0 = printed / 1 = with `--strict` and `--rules`, at least one
+  `move` or `blocked_collision` / 2 = cannot run.
 
 ## Output contract (`notes_version: 1`)
 
@@ -128,3 +159,12 @@ those four. The number of excluded folders is reported as `excluded_dirs`
 - List of broken links: the note's relative path, line number, link kind and
   state word. Link target names are shown by default (intended for local
   use); `--no-names` omits the name field.
+- The public functions `graph_vault(path, ...)` and `plan_vault(path, ...)`
+  return a dict in the same shape as the CLI (`graph_vault` additionally
+  returns `output_text`, the rendered figure).
+- `graph` never writes a file without `-o`; with `-o` it writes exactly the
+  one named new file. `plan` never writes a file and never moves one.
+- Error words added in 0.3.0: `too_many_nodes` (the node count exceeds
+  `--max-nodes`) and `invalid_rules` (a defective rules line; the error
+  carries `line` and `reason`). The existing `input_not_found`,
+  `not_a_directory`, `invalid_option` and `output_exists` are reused.
