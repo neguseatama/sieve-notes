@@ -1,3 +1,12 @@
+## [0.3.0] - 2026-12-02
+
+### Added
+
+- `graph` draws the link graph of a vault: the `links` view (resolved note-to-note links, merged per direction with a link count), the `folders` view (aggregated per folder, `--depth`) and the `tree` view (folders and notes), each emitted as `svg`, `dot`, `mermaid` or `json`. The same input always produces the same bytes.
+- The `graph` SVG is a static picture: no scripts, no external references, no absolute paths, black on white, with `<title>` and `<desc>`. `--no-names` replaces every display name by the shared node identifiers (`n1`, `n2`, ...).
+- `plan` prints a placement plan from a small rules file (`--rules FILE`) (one rule per line, seven predicates, first match wins) and reports how every link of the vault would resolve after the planned moves (counts before and after, the changed links, and the state transitions). It only plans: nothing is moved, renamed or written.
+- `plan` also ranks the notes of each folder: `--order KEY` (five keys) or a reference order (`--order-file FILE`); `--reverse` flips the direction.
+
 ## [0.2.0] - 2026-12-01
 
 ### Added
