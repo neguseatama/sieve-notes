@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.1.0 are limited to the
+The words that appear in the output of Sieve Notes 0.2.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -11,7 +11,8 @@ closed lists below. No other word is emitted.
 - `block_ref` — the `((id))` form
 
 External URLs are not counted. Links inside code blocks and inline code are
-not counted. The form `![alt](image.png)` is counted as `markdown_link`; the
+not counted. Links inside math ranges are not counted either (see Math
+below). The form `![alt](image.png)` is counted as `markdown_link`; the
 word `embed` is reserved for `![[…]]`.
 
 ## Link states
@@ -23,11 +24,45 @@ word `embed` is reserved for `![[…]]`.
 
 ## Block kinds
 
-`heading`, `paragraph`, `list_item`, `code`, `quote`, `callout`, `table`,
-`html`, `rule`, `frontmatter`, `comment`, `properties`.
+`heading`, `paragraph`, `list_item`, `code`, `math`, `quote`, `callout`,
+`table`, `html`, `rule`, `frontmatter`, `comment`, `properties`.
 
 Each block has a kind, a depth and a line range (1-based, both ends
 inclusive). Note bodies are never emitted.
+
+## Math
+
+Math is observed as ranges and counts only. Formulas are never interpreted,
+rendered or emitted.
+
+- Display math `$$…$$` is the block kind `math` when the opening `$$` stands
+  at the start of a line (up to three spaces of indentation), the same place
+  a fenced code block can start. One line that opens and closes (`$$ x $$`,
+  also the adjacent form `$$$$`) is one `math` block. A multi-line range
+  runs to the next line that contains `$$`; blank lines may be inside and
+  belong to the range. Like a fenced code block, an opening `$$` that
+  actually closes splits the paragraph it would continue: the paragraph
+  ends on the line before, and the `math` block starts on that line.
+- A `$$…$$` pair in the middle of a line does not split anything; it counts
+  as one inline math range.
+- An unclosed `$$` is not math and does not split: the lines stay what they
+  were (a paragraph).
+- Display math inside a quote (`> $$…`) is not a `math` block. Inside
+  outline items, a `$$` item holds its range in the item (like code); no
+  `math` row is emitted for it, but it is counted in `math_blocks`.
+- Inline math `$…$` lives inside one line: the character after the opening
+  `$` is not a blank, the character before the closing `$` is not a blank,
+  and the character after the closing `$` is not a digit. A `$` with `\`
+  right before it is a character. A `$$…$$` pair on one line that is not at
+  a block position (mid-paragraph, in a quote, table or heading) counts as
+  one inline math range.
+- `$` and `$$` inside code blocks and inline code never start math. In a
+  table row the cells are split on `|`, so math never spans a cell boundary.
+- Links (all kinds), comments and block references inside math are not
+counted. Math outside code is protected as one range; its body is never
+emitted.
+- `index` reports `math_blocks` (display math ranges) and `math_inline`
+(inline math ranges) for the whole vault and for each note, as counts.
 
 ## Dialects
 
@@ -86,7 +121,9 @@ those four. The number of excluded folders is reported as `excluded_dirs`
 - No absolute path appears in the output. Paths are relative to the given
   folder (POSIX form, `/` separated).
 - Per-note fields of `index`: relative path, link counts (by state), counts by
-  kind, backlink count, number of folded blocks, number of comments.
+  kind, backlink count, number of folded blocks, number of comments, number
+  of display math ranges (`math_blocks`) and of inline math ranges
+  (`math_inline`).
   Contents are never emitted, only counts.
 - List of broken links: the note's relative path, line number, link kind and
   state word. Link target names are shown by default (intended for local

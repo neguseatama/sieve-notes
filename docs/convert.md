@@ -21,8 +21,8 @@ output file is never overwritten (exit code 2, `output_exists`).
   continuation lines under the item).
 - A list item becomes a child item of the preceding paragraph (or heading).
   Nesting is kept as item nesting.
-- Code, tables, quotes and HTML are placed as they are inside one item
-  (continuation lines are indented).
+- Code, math, tables, quotes and HTML are placed as they are inside one item
+  (continuation lines are indented; blank lines inside math are kept).
 - An ordered item (`1.` / `1)`) loses its number, becomes a plain item, and
   is counted in `ordered_list_became_bullets`.
 - A list directly under a heading (or the root) becomes a paragraph when
@@ -38,8 +38,10 @@ output file is never overwritten (exit code 2, `output_exists`).
 - An item with children becomes a paragraph followed by a list of the children.
 - An item without children becomes a paragraph.
 - Deep nesting becomes nested lists (two-space indentation, canonical form).
-- When the content of an item starts with a fence, quote, table, comment or
-  HTML marker, it is restored as a block of literal text.
+- When the content of an item starts with a fence, `$$`, quote, table,
+  comment or HTML marker, it is restored as a block of literal text. A math
+  range inside an item is restored as its own block of literal lines, so
+  that the round trip stays a fixed point.
 - Continuation lines are restored by stripping the item's depth + 1 levels
   of indentation.
 - Raw root lines (kept lines) are preserved in place, with consecutive ones
@@ -70,8 +72,8 @@ placed inside an item in the same form as a quote (the text does not change).
 
 - **P1**: A canonical document (LF line endings, ATX headings, `-` lists, one
   blank line between blocks) made only of headings, paragraphs, nested lists
-  with an introductory paragraph, code, tables and quotes is byte-identical
-  after document → outline → document.
+  with an introductory paragraph, code, math, tables and quotes is
+  byte-identical after document → outline → document.
 - **P2**: For any input, every round trip after the first matches the
   output of the first (a fixed point).
 - A structure whose shape changes on a round trip is never changed silently;

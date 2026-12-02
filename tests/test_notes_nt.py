@@ -1678,6 +1678,30 @@ class NT_T24_VersionChangelogDocsMath(unittest.TestCase):
         self.assertLessEqual(len(items), 5)
         self.assertIn("math_blocks", section)
 
+    def test_readmes_describe_math_and_drop_tags(self):
+        en = (REPO / "README.md").read_text(encoding="utf-8")
+        ja = (REPO / "README.ja.md").read_text(encoding="utf-8")
+        self.assertIn("- Math (inline `$…$`, display `$$…$$`)", en)
+        self.assertNotIn("- Tags\n", en)
+        self.assertIn("- 数式（インライン `$…$`、表示 `$$…$$`）", ja)
+        self.assertNotIn("- タグ\n", ja)
+        self.assertEqual(en.count("# Sieve Notes v0.2.0"), 1)
+        self.assertEqual(ja.count("# Sieve Notes v0.2.0"), 1)
+
+    def test_docs_describe_math_and_drop_tags(self):
+        formats = (REPO / "docs" / "formats.md").read_text(encoding="utf-8")
+        self.assertIn("Math (inline `$…$`, display `$$…$$`)", formats)
+        self.assertNotIn("| Tags ", formats)
+        self.assertNotIn("https://obsidian.md/help/tags", formats)
+        self.assertTrue(formats.rstrip().endswith(
+            "This project is not affiliated with or endorsed by them."))
+        vocab = (REPO / "docs" / "vocabulary.md").read_text(encoding="utf-8")
+        self.assertIn("`math`", vocab)
+        self.assertIn("math_blocks", vocab)
+        self.assertIn("math_inline", vocab)
+        convert_doc = (REPO / "docs" / "convert.md").read_text(encoding="utf-8")
+        self.assertIn("math", convert_doc.lower())
+
 
 @unittest.skipUnless((REPO / ".github" / "workflows").is_dir(), NO_WORKFLOWS)
 class NT_T25_ReleaseWorkflowStructure(unittest.TestCase):
