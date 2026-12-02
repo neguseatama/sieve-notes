@@ -1,4 +1,4 @@
-# Sieve Notes v0.1.0
+# Sieve Notes v0.2.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -22,7 +22,9 @@ link_states resolved=5 broken=1 ambiguous=0 fragment_missing=1
 orphan_notes 1
 excluded_dirs 2
 skipped symlink_skipped=0 too_large=0 unreadable=0 unsupported_encoding=0 file_limit=0
-note a.md resolved=2 broken=1 ambiguous=0 fragment_missing=0 backlinks=1 collapsed=1 comments=2
+math_blocks 2
+math_inline 3
+note a.md resolved=2 broken=1 ambiguous=0 fragment_missing=0 backlinks=1 collapsed=1 comments=2 math_blocks=1 math_inline=2
 broken a.md:7 wikilink broken ghost
 ```
 
@@ -35,7 +37,8 @@ dialect document
 block frontmatter depth=0 lines=1-3
 block heading depth=0 lines=4-4
 block paragraph depth=1 lines=6-7
-block list_item depth=2 lines=9-9
+block math depth=1 lines=9-12
+block list_item depth=2 lines=14-14
 ...
 ```
 
@@ -79,9 +82,9 @@ Python からは `index_vault` / `block_tree` / `convert_text` の
 - Markdown 形式の相対パスのリンク
 - ブロックの参照（`((id))` の形）
 - コメント（`%%…%%` と HTML コメント）
+- 数式（インライン `$…$`、表示 `$$…$$`）— 範囲と件数を観測します（本文は出しません）
 - プロパティ（frontmatter と `key:: value` の行）
 - コールアウト（折りたたみ `> [!x]-` を含む）
-- タグ
 - ファイルの置き場所とフォルダの構成（既定の除外:
   `.obsidian/`・`.trash/`・`logseq/`・`.git/`）
 - 字下げの文字（タブまたは空白 2 個を 1 段として扱います）

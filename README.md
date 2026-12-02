@@ -1,4 +1,4 @@
-# Sieve Notes v0.1.0
+# Sieve Notes v0.2.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -25,7 +25,9 @@ link_states resolved=5 broken=1 ambiguous=0 fragment_missing=1
 orphan_notes 1
 excluded_dirs 2
 skipped symlink_skipped=0 too_large=0 unreadable=0 unsupported_encoding=0 file_limit=0
-note a.md resolved=2 broken=1 ambiguous=0 fragment_missing=0 backlinks=1 collapsed=1 comments=2
+math_blocks 2
+math_inline 3
+note a.md resolved=2 broken=1 ambiguous=0 fragment_missing=0 backlinks=1 collapsed=1 comments=2 math_blocks=1 math_inline=2
 broken a.md:7 wikilink broken ghost
 ```
 
@@ -38,7 +40,8 @@ dialect document
 block frontmatter depth=0 lines=1-3
 block heading depth=0 lines=4-4
 block paragraph depth=1 lines=6-7
-block list_item depth=2 lines=9-9
+block math depth=1 lines=9-12
+block list_item depth=2 lines=14-14
 ...
 ```
 
@@ -82,9 +85,9 @@ From Python, the three functions `index_vault` / `block_tree` /
 - Markdown-form relative-path links
 - Block references (the `((id))` form)
 - Comments (`%%…%%` and HTML comments)
+- Math (inline `$…$`, display `$$…$$`) — observed as ranges and counts; math bodies are never emitted
 - Properties (frontmatter and `key:: value` lines)
 - Callouts (including folded `> [!x]-`)
-- Tags
 - File placement and folder layout (default exclusions:
   `.obsidian/`, `.trash/`, `logseq/`, `.git/`)
 - Indentation characters (one tab or two spaces per level)

@@ -1,5 +1,11 @@
 name: release
 
+# A tag run builds the files, attests them and prepares a DRAFT GitHub Release.
+# Nothing is published here: the draft is checked by hand, the same two files
+# are uploaded to PyPI, and then the draft is published.
+# A manual run (workflow_dispatch) is a rehearsal: it builds and checks
+# everything and keeps the files, but creates no Release and no attestation.
+
 on:
   push:
     tags: ["v*"]
@@ -14,8 +20,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: extra public text patterns (repository secret)
@@ -29,7 +35,7 @@ jobs:
           fi
       - name: public text check
         run: python tools/check_public_text.py
-      - name: determine version (tag runs use the tag, trial uses pyproject)
+      - name: determine version (tag runs use the tag, rehearsal uses pyproject)
         id: ver
         run: |
           if [ "${{ github.event_name }}" = "push" ]; then
@@ -41,7 +47,7 @@ jobs:
         run: python -m pip install --upgrade pip build
       - name: build sdist and wheel
         run: python -m build
-      - name: verify version matches artifact filenames (also on trial runs)
+      - name: verify version matches artifact filenames (also on rehearsal)
         run: |
           python tools/check_release_version.py \
             --tag "v${{ steps.ver.outputs.version }}" --dist dist
@@ -51,54 +57,53 @@ jobs:
             "${{ steps.ver.outputs.version }}" > release_body.md
       - name: public text check of the release body (fails before publishing)
         run: python tools/check_public_text.py --text release_body.md
-      - name: write SHA256SUMS.txt
-        run: |
-          cd dist
-          sha256sum sieve_notes-*.whl sieve_notes-*.tar.gz > SHA256SUMS.txt
-          cd ..
       - name: stage release assets (wheel, sdist, SHA256SUMS)
         run: |
           mkdir release-assets
-          cp dist/sieve_notes-*.whl dist/sieve_notes-*.tar.gz \
-            dist/SHA256SUMS.txt release-assets/
-      - name: verify release assets (fails when wheel or sdist is missing)
+          cp dist/*.whl dist/*.tar.gz release-assets/
+          cd release-assets
+          sha256sum *.whl *.tar.gz > SHA256SUMS.txt
+      - name: verify the staged files against SHA256SUMS.txt
         run: |
-          python tools/check_release_assets.py --assets-dir release-assets
-      - name: keep artifacts (trial run)
-        if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
+          cd release-assets
+          sha256sum -c SHA256SUMS.txt
+      - name: verify release assets (fails when wheel or sdist is missing)
+        run: python tools/check_release_assets.py --assets-dir release-assets
+      - name: keep artifacts
+        uses: actions/upload-artifact@v7
         with:
-          name: dist-trial
+          name: release-files
           path: |
             dist/
             release-assets/
             release_body.md
-      - name: create GitHub Release with the staged assets (2 files, SHA256SUMS)
+      - name: generate provenance attestation
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: actions/attest-build-provenance@v4
         with:
-          body_path: release_body.md
-          files: |
-            release-assets/sieve_notes-*.whl
-            release-assets/sieve_notes-*.tar.gz
-            release-assets/SHA256SUMS.txt
-      - name: verify the release has the wheel and sdist attached
+          subject-path: |
+            dist/*.whl
+            dist/*.tar.gz
+      - name: create DRAFT GitHub Release with the staged assets
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          assets_json=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')
-          echo "$assets_json"
-          echo "$assets_json" | grep -q "sieve_notes-.*\.whl$" \
-            || { echo "wheel is not attached to the release"; exit 1; }
-          echo "$assets_json" | grep -q "sieve_notes-.*\.tar\.gz$" \
-            || { echo "sdist is not attached to the release"; exit 1; }
-          echo "release assets attached ok"
-      - name: generate provenance attestation
+          gh release create "$GITHUB_REF_NAME" \
+            --draft --verify-tag \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file release_body.md \
+            release-assets/*.whl release-assets/*.tar.gz release-assets/SHA256SUMS.txt
+      - name: verify the draft Release has the wheel and sdist attached (before anything is published)
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-        uses: actions/attest-build-provenance@v1
-        with:
-          subject-path: |
-            dist/sieve_notes-*.whl
-            dist/sieve_notes-*.tar.gz
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > releases.json
+            if python tools/check_release_assets.py --release-json releases.json --tag "$GITHUB_REF_NAME"; then exit 0; fi
+            sleep 5
+          done
+          exit 1
