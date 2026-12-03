@@ -1,0 +1,6 @@
+# The bytes of the shipped files are observable: the plan order `size`
+# counts the bytes of the note files as they sit on disk, and the snapshot
+# pins compare the outputs over the shipped examples. A checkout must
+# return the same bytes on every OS, so the files are normalized on commit
+# and always checked out with LF, never with CRLF.
+* text=auto eol=lf

@@ -5440,5 +5440,37 @@ class NT_T65_CommandsNeverTouchTheVault(unittest.TestCase):
             written = sorted(p.name for p in out_dir.iterdir())
             self.assertEqual(written, ["tree.svg"])
 
+
+class NT_T66_ShippedBytes(unittest.TestCase):
+    """The shipped text files keep their LF bytes on every OS.
+
+    `plan --order size` counts the bytes of the note files as they sit on
+    disk, and the snapshot pins (NT-T64) compare the outputs over the
+    shipped examples, so a checkout that turned the files into CRLF would
+    change the observations and the pinned hashes with them.
+    `.gitattributes` normalizes the files on commit and checks them out
+    with LF on every OS; this test fails on any CR byte that slips into a
+    shipped text file, on a dev checkout as well as inside the nested
+    sdist-shaped run of NT-T26.
+    """
+
+    SKIP_PARTS = {".git", "__pycache__", ".pytest_cache", "build", "dist",
+                  ".fresh-venv", "release-assets", "sieve_notes.egg-info"}
+    SKIP_SUFFIXES = {".pyc", ".pyo", ".png", ".jpg", ".whl", ".gz", ".gif",
+                     ".ico", ".pdf"}
+
+    def test_shipped_text_files_have_lf_bytes(self):
+        checked = 0
+        for path in sorted(REPO.rglob("*")):
+            if path.is_dir() or self.SKIP_PARTS & set(path.parts):
+                continue
+            if path.suffix.lower() in self.SKIP_SUFFIXES:
+                continue
+            self.assertNotIn(b"\r", path.read_bytes(),
+                             "%s carries a CR byte" % path)
+            checked += 1
+        self.assertGreaterEqual(checked, 45)
+
+
 if __name__ == "__main__":
     unittest.main()
