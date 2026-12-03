@@ -1,4 +1,4 @@
-"""Sieve Notes 0.4.0 — acceptance tests for observation, block trees,
+"""Sieve Notes 0.5.0 — acceptance tests for observation, block trees,
 conversion, and the graph, plan and tags commands.
 
 Conventions:
@@ -906,7 +906,7 @@ class NT_T14_PackagingZeroDeps(unittest.TestCase):
                              if n.endswith(".dist-info/METADATA")][0]
                 meta = zf.read(meta_name).decode("utf-8")
             self.assertIn("Name: sieve-notes", meta)
-            self.assertIn("Version: 0.4.0", meta)
+            self.assertIn("Version: 0.5.0", meta)
             self.assertIn("License-Expression: MIT", meta)
             self.assertNotIn("Requires-Dist:", meta)
             with tempfile.TemporaryDirectory() as vd:
@@ -939,11 +939,11 @@ class NT_T15_VersionDocsPublicTextAndRelease(unittest.TestCase):
     """Version, README, docs, public text check and the structure of release.yml."""
 
     def test_version_pins_agree(self):
-        self.assertEqual(sieve_notes.__version__, "0.4.0")
+        self.assertEqual(sieve_notes.__version__, "0.5.0")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.4.0"', pyproject)
+        self.assertIn('version = "0.5.0"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.4.0]"))
+        self.assertTrue(changelog.startswith("## [0.5.0]"))
 
     def test_public_text_checker_clean_zero_findings(self):
         proc = subprocess.run(
@@ -1696,9 +1696,9 @@ class NT_T24_VersionChangelogDocsMath(unittest.TestCase):
     (the tests ride with the files they describe)."""
 
     def test_version_pins_agree(self):
-        self.assertEqual(sieve_notes.__version__, "0.4.0")
+        self.assertEqual(sieve_notes.__version__, "0.5.0")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.4.0"', pyproject)
+        self.assertIn('version = "0.5.0"', pyproject)
 
     def test_changelog_newest_section_has_three_to_five_items(self):
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
@@ -1715,8 +1715,8 @@ class NT_T24_VersionChangelogDocsMath(unittest.TestCase):
         self.assertIn("- Tags (`#tag` in bodies, `tags` in frontmatter)", en)
         self.assertIn("- 数式（インライン `$…$`、表示 `$$…$$`）", ja)
         self.assertIn("- タグ（本文の `#タグ` と frontmatter の `tags`）", ja)
-        self.assertEqual(en.count("# Sieve Notes v0.4.0"), 1)
-        self.assertEqual(ja.count("# Sieve Notes v0.4.0"), 1)
+        self.assertEqual(en.count("# Sieve Notes v0.5.0"), 1)
+        self.assertEqual(ja.count("# Sieve Notes v0.5.0"), 1)
 
     def test_docs_describe_math_and_tags(self):
         formats = (REPO / "docs" / "formats.md").read_text(encoding="utf-8")
@@ -1930,7 +1930,8 @@ class NT_T28_GraphLinksView(unittest.TestCase):
                          [("n1", "n3", 1), ("n2", "n3", 1),
                           ("n3", "n1", 1), ("n3", "n2", 3)])
         self.assertEqual(data["totals"],
-                         {"nodes": 3, "edges": 4, "links_outside_scope": 0})
+                         {"nodes": 3, "edges": 4, "links_outside_scope": 0,
+                          "components": 1, "cycles": 1, "isolated": 0})
 
     def test_self_broken_ambiguous_and_attachments_are_not_edges(self):
         with tempfile.TemporaryDirectory() as td:
@@ -2936,16 +2937,16 @@ class NT_T39_ExistingOutputsUnchanged(unittest.TestCase):
 
 
 class NT_T40_VersionDocsVocabularyAndReadme(unittest.TestCase):
-    """Version 0.3.1, the CHANGELOG section, the docs and README carry the
+    """Version 0.5.0, the CHANGELOG section, the docs and README carry the
     new commands and words, the examples match the real output and the
     vocabulary document agrees with the implementation."""
 
     def test_version_pins_agree(self):
-        self.assertEqual(sieve_notes.__version__, "0.4.0")
+        self.assertEqual(sieve_notes.__version__, "0.5.0")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.4.0"', pyproject)
+        self.assertIn('version = "0.5.0"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.4.0]"))
+        self.assertTrue(changelog.startswith("## [0.5.0]"))
 
     def test_closed_word_lists_in_the_implementation(self):
         self.assertEqual(sieve_notes.GRAPH_VIEWS, ("links", "folders", "tree"))
@@ -2962,13 +2963,28 @@ class NT_T40_VersionDocsVocabularyAndReadme(unittest.TestCase):
         self.assertEqual(sieve_notes.RULE_ERROR_REASONS,
                          ("bad_syntax", "unknown_predicate", "bad_glob",
                           "bad_destination", "too_many_rules"))
+        self.assertEqual(sieve_notes.FINDING_KINDS,
+                         ("broken_link", "ambiguous_link", "fragment_missing",
+                          "orphan_note", "duplicate_name", "empty_note",
+                          "skipped_file"))
+        self.assertEqual(sieve_notes.LINK_REASONS,
+                         ("no_such_note", "no_such_attachment", "empty_target",
+                          "no_such_block_id", "heading_missing",
+                          "block_id_missing", "several_notes",
+                          "several_attachments", "several_block_owners"))
+        self.assertEqual(sieve_notes.NOTE_DIFF_STATES,
+                         ("added", "removed", "changed", "same"))
+        self.assertEqual(sieve_notes.ROUND_TRIP_RESULTS, ("same", "differs"))
 
     def test_changelog_section(self):
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
         section = changelog.split("\n## [", 1)[0]
         items = [l for l in section.split("\n") if l.startswith("- ")]
         self.assertTrue(3 <= len(items) <= 5)
-        self.assertIn("`tags`", section)
+        self.assertIn("`diagnose`", section)
+        self.assertIn("`find`", section)
+        self.assertIn("`diff`", section)
+        self.assertIn("`tags`", changelog)  # tags rides in its 0.4.0 section
         self.assertIn("`graph`", changelog)  # graph rides in its 0.3.0 section
         self.assertIn("`plan`", changelog)  # plan rides in its 0.3.0 section
         lowered = section.lower()
@@ -2986,7 +3002,16 @@ class NT_T40_VersionDocsVocabularyAndReadme(unittest.TestCase):
                      "bad_glob", "bad_destination", "too_many_rules",
                      "inline", "frontmatter", "occurrences", "note_tags",
                      "notes_with_tags", "tags_distinct", "tag_occurrences",
-                     "frontmatter_ignored"):
+                     "frontmatter_ignored",
+                     "broken_link", "ambiguous_link", "fragment_missing",
+                     "orphan_note", "duplicate_name", "empty_note",
+                     "skipped_file", "no_such_note", "no_such_attachment",
+                     "empty_target", "no_such_block_id", "heading_missing",
+                     "block_id_missing", "several_notes",
+                     "several_attachments", "several_block_owners",
+                     "candidates", "added", "removed", "changed", "same",
+                     "differs", "blocks_shifted", "components", "cycles",
+                     "isolated", "rule_matches", "unmatched_notes"):
             self.assertIn(f"`{word}`", vocab)
 
     def test_docs_carry_the_new_commands(self):
@@ -2996,17 +3021,39 @@ class NT_T40_VersionDocsVocabularyAndReadme(unittest.TestCase):
         self.assertIn("--format svg|dot|mermaid|json", gdoc)
         self.assertIn("too_many_nodes", gdoc)
         self.assertIn("internal_links", gdoc)
+        self.assertIn("components", gdoc)
+        self.assertIn("cycles", gdoc)
+        self.assertIn("isolated", gdoc)
         pdoc = (REPO / "docs" / "plan.md").read_text(encoding="utf-8")
         self.assertIn("plan PATH", pdoc)
         self.assertIn("links-to", pdoc)
         self.assertIn("blocked_collision", pdoc)
         self.assertIn("unresolved_lines", pdoc)
+        self.assertIn("--explain", pdoc)
+        self.assertIn("rule_matches", pdoc)
+        ddoc = (REPO / "docs" / "diagnose.md").read_text(encoding="utf-8")
+        self.assertIn("diagnose PATH", ddoc)
+        self.assertIn("broken_link", ddoc)
+        self.assertIn("duplicate_name", ddoc)
+        self.assertIn("skipped_file", ddoc)
+        fdoc = (REPO / "docs" / "find.md").read_text(encoding="utf-8")
+        self.assertIn("find PATH", fdoc)
+        self.assertIn("--where", fdoc)
+        self.assertIn("links-to", fdoc)
+        difdoc = (REPO / "docs" / "diff.md").read_text(encoding="utf-8")
+        self.assertIn("diff PATH_A PATH_B", difdoc)
+        self.assertIn("added", difdoc)
+        self.assertIn("aggregate", difdoc)
+        cdoc = (REPO / "docs" / "convert.md").read_text(encoding="utf-8")
+        self.assertIn("--check", cdoc)
+        self.assertIn("round_trip", cdoc)
+        self.assertIn("blocks_shifted", cdoc)
 
     def test_readme_example_outputs_match_the_real_output(self):
         en = (REPO / "README.md").read_text(encoding="utf-8")
         ja = (REPO / "README.ja.md").read_text(encoding="utf-8")
-        self.assertEqual(en.count("# Sieve Notes v0.4.0"), 1)
-        self.assertEqual(ja.count("# Sieve Notes v0.4.0"), 1)
+        self.assertEqual(en.count("# Sieve Notes v0.5.0"), 1)
+        self.assertEqual(ja.count("# Sieve Notes v0.5.0"), 1)
         for text in (en, ja):
             self.assertIn("sieve-notes graph", text)
             self.assertIn("sieve-notes plan", text)
@@ -3219,7 +3266,7 @@ class NT_T43_DocVersionsMatchPyproject(unittest.TestCase):
                          "artifact names are not hardcoded")
         self.assertIn("pyproject.toml", text)
 
-# --------------------------------------------------------------- 0.4.0: tags
+# --------------------------------------------------------------- 0.4.0: tags  (kept; section name of the earlier work)
 
 
 class NT_T44_TagBodyRules(unittest.TestCase):
@@ -3942,7 +3989,7 @@ class NT_T51_ExistingOutputsStayIdentical(unittest.TestCase):
         "graph vault_wikilink links svg": "b68f628179124e61",
         "graph vault_wikilink links dot": "e3be2e2f7ec8e70c",
         "graph vault_wikilink links mermaid": "c71b23e963b15610",
-        "graph vault_wikilink links json": "757d42f30d3ae215",
+        "graph vault_wikilink links json": "c5ce217e6437d0ad",
         "graph vault_wikilink folders svg": "ab7148d7f6654e00",
         "graph vault_wikilink folders dot": "db2ce85e8591e70c",
         "graph vault_wikilink folders mermaid": "9b9bf0c4debbcf6a",
@@ -3964,7 +4011,7 @@ class NT_T51_ExistingOutputsStayIdentical(unittest.TestCase):
         "graph vault_mixed links svg": "912dc03a9ca993b2",
         "graph vault_mixed links dot": "deb95b351324a2ac",
         "graph vault_mixed links mermaid": "cb1a1789f69bb588",
-        "graph vault_mixed links json": "bdba6b14e595be52",
+        "graph vault_mixed links json": "d070ddf2a180dd44",
         "graph vault_mixed folders svg": "204fba72a7371a86",
         "graph vault_mixed folders dot": "2f5e0a20b5897ae2",
         "graph vault_mixed folders mermaid": "847f0663c65e0b73",
@@ -3988,7 +4035,7 @@ class NT_T51_ExistingOutputsStayIdentical(unittest.TestCase):
         "graph vault_outline links svg": "aba0109dcad272aa",
         "graph vault_outline links dot": "def7c68887e088d4",
         "graph vault_outline links mermaid": "ecb01cb41950db19",
-        "graph vault_outline links json": "b6791c41fa87584a",
+        "graph vault_outline links json": "a0f6569b39eb5774",
         "graph vault_outline folders svg": "204fba72a7371a86",
         "graph vault_outline folders dot": "2f5e0a20b5897ae2",
         "graph vault_outline folders mermaid": "847f0663c65e0b73",
@@ -4091,27 +4138,31 @@ class NT_T52_TagsNeverTouchTheVault(unittest.TestCase):
 
 
 class NT_T53_VersionDocsAndReadmeForTags(unittest.TestCase):
-    """Version 0.4.0 everywhere, the CHANGELOG section (3-5 user-facing
+    """Version 0.5.0 everywhere, the CHANGELOG section (3-5 user-facing
     items), the docs and READMEs carry `tags` and the `tag:` predicate, the
     README examples match the real output, the vocabulary matches the
     implementation and formats.md observes tags."""
 
     def test_version_pins(self):
-        self.assertEqual(sieve_notes.__version__, "0.4.0")
+        self.assertEqual(sieve_notes.__version__, "0.5.0")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.4.0"', pyproject)
+        self.assertIn('version = "0.5.0"', pyproject)
         module = (REPO / "sieve_notes.py").read_text(encoding="utf-8")
-        self.assertIn('Sieve Notes 0.4.0', module)
+        self.assertIn('Sieve Notes 0.5.0', module)
 
     def test_changelog_section(self):
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.4.0]"))
+        self.assertTrue(changelog.startswith("## [0.5.0]"))
         section = changelog.split("\n## [", 1)[0]
         items = [l for l in section.split("\n") if l.startswith("- ")]
         self.assertTrue(3 <= len(items) <= 5)
-        self.assertIn("`tags`", section)
-        self.assertIn("`tag:", section)
-        self.assertIn("`code`", section)
+        self.assertIn("`diagnose`", section)
+        self.assertIn("`find`", section)
+        self.assertIn("`diff`", section)
+        self.assertIn("`index --explain`", section)
+        self.assertIn("`tags`", changelog)  # tags rides in its 0.4.0 section
+        self.assertIn("`tag:", changelog)  # the tag predicate rides with 0.4.0
+        self.assertIn("`code`", changelog)  # the code fix rides with 0.4.0
         lowered = section.lower()
         for word in ("unittest", "mbox", " ci ", "release.yml"):
             self.assertNotIn(word, lowered)
@@ -4160,6 +4211,1234 @@ class NT_T53_VersionDocsAndReadmeForTags(unittest.TestCase):
         for rel in ("index.md", "journal.md", "notes/meeting.md",
                     "notes/ideas.md"):
             self.assertTrue((vault / rel).is_file(), rel)
+
+
+
+# --------------------------------------------------------------- 0.5.0: observation of health
+
+HEALTH_RULES = "tag:plan => tagged\nlinks-to:index => hub\norphan => lonely\n"
+
+
+class NT_T54_DiagnoseCountsAndRows(unittest.TestCase):
+    """`diagnose` reports the count per kind first and then one row per
+    finding; the `examples/vault_health` values are the ones the 0.5.0
+    document states, and `--strict` exits 1 when any finding is present."""
+
+    COUNTS_TEXT = (
+        "broken_link 1\n"
+        "ambiguous_link 1\n"
+        "fragment_missing 1\n"
+        "orphan_note 4\n"
+        "duplicate_name 1\n"
+        "empty_note 0\n"
+        "skipped_file 0\n")
+
+    def test_counts_and_rows_match_the_document(self):
+        proc = run_cli(["diagnose", str(EX_VAULTS / "vault_health")])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(proc.stdout, self.COUNTS_TEXT +
+                         "a/x.md:0 orphan_note\n"
+                         "a/x.md:0 duplicate_name x a/x.md,b/x.md\n"
+                         "b/x.md:0 orphan_note\n"
+                         "d.md:0 orphan_note\n"
+                         "d.md:2 ambiguous_link x\n"
+                         "d.md:3 broken_link nope\n"
+                         "d.md:4 fragment_missing a#無い見出し\n"
+                         "e.md:0 orphan_note\n")
+
+    def test_json_counts_and_finding_rows(self):
+        proc, data = jrun(["diagnose", str(EX_VAULTS / "vault_health")])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(data["command"], "diagnose")
+        self.assertEqual(data["counts"],
+                         {"broken_link": 1, "ambiguous_link": 1,
+                          "fragment_missing": 1, "orphan_note": 4,
+                          "duplicate_name": 1, "empty_note": 0,
+                          "skipped_file": 0})
+        rows = [(f["note"], f["line"], f["kind"], f.get("name"))
+                for f in data["findings"]]
+        self.assertEqual(rows, [
+            ("a/x.md", 0, "orphan_note", None),
+            ("a/x.md", 0, "duplicate_name", "x"),
+            ("b/x.md", 0, "orphan_note", None),
+            ("d.md", 0, "orphan_note", None),
+            ("d.md", 2, "ambiguous_link", "x"),
+            ("d.md", 3, "broken_link", "nope"),
+            ("d.md", 4, "fragment_missing", "a#無い見出し"),
+            ("e.md", 0, "orphan_note", None)])
+        dup = [f for f in data["findings"]
+               if f["kind"] == "duplicate_name"][0]
+        self.assertEqual(dup["paths"], ["a/x.md", "b/x.md"])
+        self.assertEqual(data["exit_code"], 0)
+
+    def test_strict_exits_1_and_mirrors_the_json(self):
+        vault = EX_VAULTS / "vault_health"
+        proc = run_cli(["diagnose", str(vault), "--strict"])
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        proc, data = jrun(["diagnose", str(vault), "--strict"])
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertEqual(data["exit_code"], 1)
+        with tempfile.TemporaryDirectory() as td:
+            write_vault(Path(td), {"a.md": "[[b]]\n", "b.md": "[[a]]\n"})
+            proc = run_cli(["diagnose", td, "--strict"])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+
+    def test_no_names_omits_the_names(self):
+        proc = run_cli(["diagnose", str(EX_VAULTS / "vault_health"),
+                        "--no-names"])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertNotIn(" nope", proc.stdout)
+        self.assertIn("a/x.md:0 duplicate_name a/x.md,b/x.md\n", proc.stdout)
+
+    def test_errors(self):
+        proc = run_cli(["diagnose", str(EX_VAULTS / "no-such-vault")])
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn("input_not_found", proc.stdout)
+        proc = run_cli(["diagnose",
+                        str(EX_VAULTS / "vault_wikilink" / "index.md")])
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn("not_a_directory", proc.stdout)
+        proc = run_cli(["diagnose"])
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn("invalid_option", proc.stdout)
+
+
+class NT_T55_DiagnoseDeterministic(unittest.TestCase):
+    """`diagnose --format json` is byte-identical for two runs and does not
+    depend on the order the files were created in."""
+
+    FILES = {
+        "d.md": "[[a]]\n[[x]]\n[[nope]]\n[[a#無い見出し]]\n",
+        "a.md": "[[b]]\n",
+        "e.md": "本文\n",
+        "b/x.md": "x2\n",
+        "g.md": "[[f]]\n",
+        "c.md": "[[a]]\n",
+        "a/x.md": "x1\n",
+        "f.md": "[[g]]\n",
+        "b.md": "[[c]]\n",
+    }
+
+    def test_two_creation_orders_agree_byte_for_byte(self):
+        with tempfile.TemporaryDirectory() as td1, \
+                tempfile.TemporaryDirectory() as td2:
+            write_vault(Path(td1), self.FILES)
+            write_vault(Path(td2), dict(reversed(list(self.FILES.items()))))
+            first = run_cli(["diagnose", td1, "--format", "json"])
+            second = run_cli(["diagnose", td2, "--format", "json"])
+            self.assertEqual(first.returncode, 0, first.stdout)
+            self.assertEqual(second.returncode, 0, second.stdout)
+            self.assertEqual(first.stdout, second.stdout)
+            again = run_cli(["diagnose", td1, "--format", "json"])
+            self.assertEqual(again.stdout, first.stdout)
+
+
+class NT_T56_FindPredicatesAndSharing(unittest.TestCase):
+    """`find` joins several `--where` values with AND, interprets the
+    predicates exactly like `plan` (the same matcher builder is used) and
+    reports a malformed predicate as `invalid_option`."""
+
+    def test_tag_predicate_on_the_example_vault(self):
+        proc, data = jrun(["find", str(EX_VAULTS / "vault_wikilink"),
+                           "--where", "tag:plan"])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual([n["path"] for n in data["notes"]],
+                         ["daily/2026-11-28.md", "index.md"])
+        self.assertEqual(data["totals"]["notes"], 2)
+        proc = run_cli(["find", str(EX_VAULTS / "vault_wikilink"),
+                        "--where", "tag:plan"])
+        self.assertEqual(proc.stdout,
+                         "notes 2\ndaily/2026-11-28.md\nindex.md\n")
+
+    def test_and_joined_predicates(self):
+        with tempfile.TemporaryDirectory() as td:
+            write_vault(Path(td), {
+                "p1.md": ("---\ntags:\n  - plan\nstatus: open\n---\n"
+                          "[[p2]]\n#plan\n"),
+                "p2.md": "#plan\n",
+                "p3.md": "#plan\n[[ghost]]\n",
+                "p4.md": "no tag\n",
+            })
+            proc, data = jrun(["find", td, "--where", "tag:plan"])
+            self.assertEqual([n["path"] for n in data["notes"]],
+                             ["p1.md", "p2.md", "p3.md"])
+            proc, data = jrun(["find", td, "--where", "tag:plan",
+                               "--where", "orphan"])
+            # p1.md is an orphan too (nobody links to it); p2.md has the
+            # backlink from p1.md
+            self.assertEqual([n["path"] for n in data["notes"]],
+                             ["p1.md", "p3.md"])
+            proc, data = jrun(["find", td, "--where", "tag:plan",
+                               "--where", "orphan", "--where", "links-to:p1"])
+            self.assertEqual(data["notes"], [])
+            proc, data = jrun(["find", td, "--where", "any"])
+            self.assertEqual(data["totals"]["notes"], 4)
+            proc, data = jrun(["find", td, "--where", "name:p?"])
+            self.assertEqual([n["path"] for n in data["notes"]],
+                             ["p1.md", "p2.md", "p3.md", "p4.md"])
+            proc, data = jrun(["find", td, "--where", "path:p[12].md"])
+            self.assertEqual([n["path"] for n in data["notes"]],
+                             ["p1.md", "p2.md"])
+            proc, data = jrun(["find", td, "--where", "property:status=open"])
+            self.assertEqual([n["path"] for n in data["notes"]], ["p1.md"])
+            # a frontmatter list is not a single property value
+            proc, data = jrun(["find", td, "--where", "property:tags=plan"])
+            self.assertEqual(data["notes"], [])
+            proc, data = jrun(["find", td, "--where", "linked-from:p1"])
+            self.assertEqual([n["path"] for n in data["notes"]], ["p2.md"])
+
+    def test_the_same_matcher_builder_serves_plan_and_find(self):
+        calls = []
+        original = sieve_notes._predicate_matchers
+
+        def counting(vault, specs, *args, **kwargs):
+            calls.append(tuple(specs))
+            return original(vault, specs, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            write_vault(Path(td), {"a.md": "#plan\n", "b.md": "plain\n"})
+            rules = Path(td) / "rules.txt"
+            rules.write_text(HEALTH_RULES, encoding="utf-8")
+            sieve_notes._predicate_matchers = counting
+            try:
+                found = sieve_notes.find_vault(td, predicates=["tag:plan"])
+                planned = sieve_notes.plan_vault(
+                    td, rules_text=rules.read_bytes())
+            finally:
+                sieve_notes._predicate_matchers = original
+            self.assertEqual(found["exit_code"], 0)
+            self.assertEqual(planned["exit_code"], 0)
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(calls[0], (("tag", "plan"),))
+            self.assertEqual(calls[1][0], ("tag", "plan"))
+            # the same predicate matches the same note in both commands
+            self.assertEqual([n["path"] for n in found["notes"]], ["a.md"])
+            self.assertEqual(planned["plans"][0]["path"], "a.md")
+
+    def test_malformed_predicate_is_invalid_option(self):
+        vault = str(EX_VAULTS / "vault_wikilink")
+        for bad in ("bogus:x", "orphan:x", "name:", "tag:", "property:key",
+                    "links-to:"):
+            proc, data = jrun(["find", vault, "--where", bad])
+            self.assertEqual(proc.returncode, 2, (bad, proc.stdout))
+            self.assertEqual(data["error"], "invalid_option", bad)
+            self.assertEqual(data["where"], 1, bad)
+        proc, data = jrun(["find", vault, "--where", "tag:plan",
+                           "--where", "bogus:x"])
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertEqual(data["where"], 2)
+        self.assertEqual(data["reason"], "unknown_predicate")
+        proc = run_cli(["find", vault])
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        proc = run_cli(["find"])
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        proc = run_cli(["find", vault, "--where"])
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+
+
+
+class NT_T57_IndexExplainReasonsAndCandidates(unittest.TestCase):
+    """`index --explain` adds the closed nine-word reason and, for a
+    `several_*` reason, the ascending candidates to every row; without the
+    flag no row carries a reason (the T64 snapshot pins the bytes)."""
+
+    def test_health_vault_explain_rows(self):
+        proc, data = jrun(["index", str(EX_VAULTS / "vault_health"),
+                           "--explain"])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        rows = [(r["note"], r["line"], r["reason"], r.get("candidates"))
+                for r in data["broken_links"]]
+        self.assertEqual(rows, [
+            ("d.md", 2, "several_notes", ["a/x.md", "b/x.md"]),
+            ("d.md", 3, "no_such_note", None),
+            ("d.md", 4, "heading_missing", None)])
+        proc = run_cli(["index", str(EX_VAULTS / "vault_health"),
+                        "--explain"])
+        self.assertIn("broken d.md:2 wikilink ambiguous x "
+                      "reason=several_notes candidates=a/x.md,b/x.md",
+                      proc.stdout)
+        self.assertIn("broken d.md:3 wikilink broken nope "
+                      "reason=no_such_note", proc.stdout)
+
+    def test_every_reason_word_is_reachable(self):
+        with tempfile.TemporaryDirectory() as td:
+            write_vault(Path(td), {
+                "n.md": ("[[]]\n"
+                         "[e]()\n"
+                         "((ghost))\n"
+                         "((dup))\n"
+                         "[[ghost]]\n"
+                         "[[n#no-such-heading]]\n"
+                         "[[n#^no-such-id]]\n"
+                         "[[x]]\n"
+                         "[pic](img.png)\n"
+                         "[doc](no-such.png)\n"),
+                "x.md": "x\n",
+                "sub/x.md": "x\n",
+                "b1.md": "^dup\n",
+                "b2.md": "id:: dup\n",
+            })
+            write_vault_bytes(Path(td), {"img.png": b"png",
+                                         "sub/img.png": b"png"})
+            proc, data = jrun(["index", td, "--explain"])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            reasons = {}
+            for row in data["broken_links"]:
+                reasons[row["reason"]] = row.get("candidates", [])
+            self.assertEqual(sorted(reasons),
+                             ["block_id_missing", "empty_target",
+                              "heading_missing", "no_such_attachment",
+                              "no_such_block_id", "no_such_note",
+                              "several_attachments", "several_block_owners",
+                              "several_notes"])
+            self.assertEqual(reasons["several_notes"],
+                             ["sub/x.md", "x.md"])
+            self.assertEqual(reasons["several_attachments"],
+                             ["img.png", "sub/img.png"])
+            self.assertEqual(reasons["several_block_owners"],
+                             ["b1.md", "b2.md"])
+
+    def test_without_explain_no_reason_field(self):
+        proc, data = jrun(["index", str(EX_VAULTS / "vault_health")])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        for row in data["broken_links"]:
+            self.assertNotIn("reason", row)
+            self.assertNotIn("candidates", row)
+        proc = run_cli(["index", str(EX_VAULTS / "vault_health")])
+        self.assertNotIn("reason=", proc.stdout)
+        self.assertNotIn("candidates=", proc.stdout)
+
+
+class NT_T58_IndexScope(unittest.TestCase):
+    """`index --scope FOLDER` resolves the whole vault and reports only the
+    notes inside the folder; the reported rows are the rows a full `index`
+    prints (backlinks from outside the scope included) and the totals are
+    the sums over the reported rows."""
+
+    def test_scope_ideas_of_the_example_vault(self):
+        full = jrun(["index", str(EX_VAULTS / "vault_wikilink")])[1]
+        proc, scoped = jrun(["index", str(EX_VAULTS / "vault_wikilink"),
+                             "--scope", "ideas"])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual([n["path"] for n in scoped["notes"]],
+                         ["ideas/plan.md"])
+        full_row = [n for n in full["notes"]
+                    if n["path"] == "ideas/plan.md"][0]
+        self.assertEqual(scoped["notes"][0], full_row)
+        self.assertEqual(scoped["notes"][0]["backlinks"], 3)
+        self.assertEqual(scoped["totals"]["notes"], 1)
+        self.assertEqual(scoped["totals"]["orphan_notes"], 0)
+        self.assertEqual(scoped["totals"]["link_states"],
+                         {"resolved": 1, "broken": 0, "ambiguous": 0,
+                          "fragment_missing": 0})
+        self.assertEqual(scoped["broken_links"], [])
+        # the totals are the sums over the reported rows
+        states = {s: 0 for s in ("resolved", "broken", "ambiguous",
+                                 "fragment_missing")}
+        for note in scoped["notes"]:
+            for s in states:
+                states[s] += note["links"][s]
+        self.assertEqual(scoped["totals"]["link_states"], states)
+
+    def test_scope_of_a_nested_folder_keeps_incoming_rows(self):
+        proc, scoped = jrun(["index", str(EX_VAULTS / "vault_wikilink"),
+                             "--scope", "daily"])
+        self.assertEqual([n["path"] for n in scoped["notes"]],
+                         ["daily/2026-11-28.md"])
+        self.assertEqual(scoped["notes"][0]["backlinks"], 1)
+        # the totals are the sums over the reported rows: the one link of
+        # daily/2026-11-28.md resolves
+        self.assertEqual(scoped["totals"]["link_states"],
+                         {"resolved": 1, "broken": 0, "ambiguous": 0,
+                          "fragment_missing": 0})
+
+    def test_scope_errors(self):
+        vault = str(EX_VAULTS / "vault_wikilink")
+        proc = run_cli(["index", vault, "--scope", "no-such-folder"])
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn("input_not_found", proc.stdout)
+        proc = run_cli(["index", vault, "--scope", "index.md"])
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn("not_a_directory", proc.stdout)
+        for bad in ("..", "/ideas", "ideas\\x", "ideas/", "."):
+            pass
+        proc = run_cli(["index", vault, "--scope", ".."])
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn("invalid_option", proc.stdout)
+        proc = run_cli(["index", vault, "--scope"])
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn("invalid_option", proc.stdout)
+
+
+class NT_T59_GraphComponentsCyclesIsolated(unittest.TestCase):
+    """`graph --format json` (the links view) carries the weakly connected
+    components, the strongly connected components of size 2 or more and the
+    notes without an edge; the ordering is size descending and then the
+    smallest path ascending."""
+
+    def test_health_vault_values(self):
+        proc, data = jrun(["graph", str(EX_VAULTS / "vault_health"),
+                           "--view", "links", "--format", "json"])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(data["components"], [
+            {"id": "c1", "size": 4,
+             "paths": ["a.md", "b.md", "c.md", "d.md"]},
+            {"id": "c2", "size": 2, "paths": ["f.md", "g.md"]},
+            {"id": "c3", "size": 1, "paths": ["a/x.md"]},
+            {"id": "c4", "size": 1, "paths": ["b/x.md"]},
+            {"id": "c5", "size": 1, "paths": ["e.md"]}])
+        self.assertEqual(data["cycles"], [
+            {"id": "s1", "size": 3, "paths": ["a.md", "b.md", "c.md"]},
+            {"id": "s2", "size": 2, "paths": ["f.md", "g.md"]}])
+        self.assertEqual(data["isolated"], ["a/x.md", "b/x.md", "e.md"])
+        self.assertEqual(data["totals"]["components"], 5)
+        self.assertEqual(data["totals"]["cycles"], 2)
+        self.assertEqual(data["totals"]["isolated"], 3)
+        self.assertEqual(data["totals"]["edges"], 6)
+        self.assertEqual(data["totals"]["nodes"], 9)
+
+    def test_equal_sizes_order_by_smallest_path(self):
+        with tempfile.TemporaryDirectory() as td:
+            write_vault(Path(td), {
+                "z1.md": "[[z2]]\n",
+                "z2.md": "[[z1]]\n",
+                "a1.md": "[[a2]]\n",
+                "a2.md": "[[a1]]\n",
+                "m.md": "alone\n[[m]]\n",
+            })
+            proc, data = jrun(["graph", td, "--view", "links",
+                               "--format", "json"])
+            self.assertEqual(data["components"], [
+                {"id": "c1", "size": 2, "paths": ["a1.md", "a2.md"]},
+                {"id": "c2", "size": 2, "paths": ["z1.md", "z2.md"]},
+                {"id": "c3", "size": 1, "paths": ["m.md"]}])
+            self.assertEqual(data["cycles"], [
+                {"id": "s1", "size": 2, "paths": ["a1.md", "a2.md"]},
+                {"id": "s2", "size": 2, "paths": ["z1.md", "z2.md"]}])
+            self.assertEqual(data["isolated"], ["m.md"])
+
+    def test_self_link_does_not_stop_isolation(self):
+        with tempfile.TemporaryDirectory() as td:
+            write_vault(Path(td), {"s.md": "[[s]]\n", "t.md": "[[s]]\n"})
+            proc, data = jrun(["graph", td, "--view", "links",
+                               "--format", "json"])
+            self.assertEqual(data["totals"]["edges"], 1)
+            self.assertEqual(data["isolated"], [])
+            self.assertEqual(data["components"][0]["paths"],
+                             ["s.md", "t.md"])
+
+    def test_no_names_maps_component_paths_to_ids(self):
+        proc, data = jrun(["graph", str(EX_VAULTS / "vault_health"),
+                           "--view", "links", "--format", "json",
+                           "--no-names"])
+        self.assertEqual(data["components"][0]["paths"], ["n1", "n3", "n5",
+                                                          "n6"])
+        self.assertEqual(data["cycles"][0]["paths"], ["n1", "n3", "n5"])
+        self.assertEqual(data["isolated"], ["n2", "n4", "n7"])
+
+    def test_other_views_do_not_carry_the_fields(self):
+        vault = str(EX_VAULTS / "vault_health")
+        for view in ("folders", "tree"):
+            proc, data = jrun(["graph", vault, "--view", view,
+                               "--format", "json"])
+            self.assertNotIn("components", data, view)
+            self.assertNotIn("cycles", data, view)
+            self.assertNotIn("isolated", data, view)
+            for key in ("components", "cycles", "isolated"):
+                self.assertNotIn(key, data["totals"])
+
+
+class NT_T60_GraphFigureFormatsUnchanged(unittest.TestCase):
+    """The svg, dot and mermaid outputs carry no component words and stay
+    byte-identical to the 0.4.0 pins; the figures of the new vault_health
+    are frozen at the 0.5.0 tree."""
+
+    PINS_040 = {
+        "graph vault_wikilink links svg": "b68f628179124e61",
+        "graph vault_wikilink links dot": "e3be2e2f7ec8e70c",
+        "graph vault_wikilink links mermaid": "c71b23e963b15610",
+        "graph vault_mixed links svg": "912dc03a9ca993b2",
+        "graph vault_mixed links dot": "deb95b351324a2ac",
+        "graph vault_mixed links mermaid": "cb1a1789f69bb588",
+        "graph vault_outline links svg": "aba0109dcad272aa",
+        "graph vault_outline links dot": "def7c68887e088d4",
+        "graph vault_outline links mermaid": "ecb01cb41950db19",
+    }
+    PINS_HEALTH_050 = {
+        "graph vault_health links svg": "661f70625eca2f1f",
+        "graph vault_health links dot": "e793cac5bd776fd3",
+        "graph vault_health links mermaid": "3900d5c53cec0d1f",
+        "graph vault_health folders svg": "7b9ae2492d2a166f",
+        "graph vault_health folders dot": "0830fb18d2672a89",
+        "graph vault_health folders mermaid": "860d53db61d0b912",
+        "graph vault_health tree svg": "fb5925ba9ef4b5e3",
+        "graph vault_health tree dot": "42cfaf404d2ccdb3",
+        "graph vault_health tree mermaid": "a5e2903809e5cdba",
+    }
+
+    def test_links_figures_stay_at_the_040_bytes(self):
+        for key, digest in self.PINS_040.items():
+            _g, vault, view, fmt = key.split(" ")
+            proc = run_cli(["graph", str(EX_VAULTS / vault),
+                            "--view", view, "--format", fmt])
+            self.assertEqual(proc.returncode, 0, (key, proc.stdout))
+            got = hashlib.sha256(proc.stdout.encode("utf-8")).hexdigest()[:16]
+            self.assertEqual(got, digest, key)
+
+    def test_health_figures_are_frozen(self):
+        for key, digest in self.PINS_HEALTH_050.items():
+            _g, vault, view, fmt = key.split(" ")
+            proc = run_cli(["graph", str(EX_VAULTS / vault),
+                            "--view", view, "--format", fmt])
+            self.assertEqual(proc.returncode, 0, (key, proc.stdout))
+            got = hashlib.sha256(proc.stdout.encode("utf-8")).hexdigest()[:16]
+            self.assertEqual(got, digest, key)
+
+    def test_no_component_word_leaks_into_the_figures(self):
+        vault = str(EX_VAULTS / "vault_health")
+        for fmt in ("svg", "dot", "mermaid"):
+            proc = run_cli(["graph", vault, "--view", "links",
+                            "--format", fmt])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            for word in ("components", "cycles", "isolated"):
+                self.assertNotIn(word, proc.stdout, fmt)
+
+
+class NT_T61_DiffVaults(unittest.TestCase):
+    """`diff` compares two vault observations: added, removed, changed and
+    same notes, the aggregate difference of the link states and the orphan
+    count, exit code 0 while the comparison runs."""
+
+    @staticmethod
+    def _variant(td):
+        src = EX_VAULTS / "vault_health"
+        dst = Path(td) / "after"
+        shutil.copytree(src, dst)
+        (dst / "e.md").unlink()
+        (dst / "h.md").write_text("[[a]]\n", encoding="utf-8")
+        d = dst / "d.md"
+        d.write_text(d.read_text(encoding="utf-8").replace("[[nope]]\n", ""),
+                     encoding="utf-8")
+        return str(dst)
+
+    def test_added_removed_changed_and_aggregates(self):
+        with tempfile.TemporaryDirectory() as td:
+            other = self._variant(td)
+            proc = run_cli(["diff", str(EX_VAULTS / "vault_health"), other])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertEqual(proc.stdout,
+                             "added 1\n"
+                             "removed 1\n"
+                             "changed 2\n"
+                             "same 6\n"
+                             "added h.md\n"
+                             "removed e.md\n"
+                             "changed a.md backlinks 2->3\n"
+                             "changed d.md links.broken 1->0 "
+                             "links_by_type.wikilink 4->3\n"
+                             "link_states resolved 6->7\n"
+                             "link_states broken 1->0\n"
+                             "link_states ambiguous 1->1\n"
+                             "link_states fragment_missing 1->1\n"
+                             "orphan_notes 4->4\n")
+            proc, data = jrun(["diff", str(EX_VAULTS / "vault_health"),
+                               other])
+            self.assertEqual(data["totals"],
+                             {"added": 1, "removed": 1, "changed": 2,
+                              "same": 6})
+            self.assertEqual(data["aggregate"]["link_states"]["broken"],
+                             {"a": 1, "b": 0})
+            self.assertEqual(data["aggregate"]["orphan_notes"],
+                             {"a": 4, "b": 4})
+            by_path = {n["path"]: n for n in data["notes"]}
+            self.assertEqual(by_path["h.md"]["state"], "added")
+            self.assertEqual(by_path["e.md"]["state"], "removed")
+            self.assertEqual(by_path["d.md"]["state"], "changed")
+            self.assertEqual(by_path["d.md"]["fields"],
+                             [{"field": "links.broken", "a": 1, "b": 0},
+                              {"field": "links_by_type.wikilink",
+                               "a": 4, "b": 3}])
+            self.assertEqual(by_path["a.md"]["fields"],
+                             [{"field": "backlinks", "a": 2, "b": 3}])
+            self.assertEqual(by_path["f.md"]["state"], "same")
+            self.assertNotIn("fields", by_path["f.md"])
+
+    def test_tag_change_and_same_vault(self):
+        with tempfile.TemporaryDirectory() as td:
+            other = Path(td) / "after"
+            shutil.copytree(EX_VAULTS / "vault_health", other)
+            e = other / "e.md"
+            e.write_text(e.read_text(encoding="utf-8") + "\n#健康\n",
+                         encoding="utf-8")
+            proc, data = jrun(["diff", str(EX_VAULTS / "vault_health"),
+                               str(other)])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            row = [n for n in data["notes"] if n["path"] == "e.md"][0]
+            self.assertEqual(row["state"], "changed")
+            self.assertEqual(row["fields"],
+                             [{"field": "tags", "a": [], "b": ["健康"]}])
+            proc = run_cli(["diff", str(EX_VAULTS / "vault_health"), other])
+            self.assertIn("changed e.md tags +健康", proc.stdout)
+            # comparing a vault with itself: everything is same
+            proc, data = jrun(["diff", str(EX_VAULTS / "vault_health"),
+                               str(EX_VAULTS / "vault_health")])
+            self.assertEqual(data["totals"],
+                             {"added": 0, "removed": 0, "changed": 0,
+                              "same": 9})
+
+    def test_errors(self):
+        proc = run_cli(["diff", str(EX_VAULTS / "vault_health"),
+                        str(EX_VAULTS / "no-such-vault")])
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn("input_not_found", proc.stdout)
+        proc = run_cli(["diff", str(EX_VAULTS / "vault_health")])
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn("invalid_option", proc.stdout)
+        proc = run_cli(["diff", str(EX_VAULTS / "vault_health"),
+                        str(EX_VAULTS / "vault_health"),
+                        str(EX_VAULTS / "vault_tags")])
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn("invalid_option", proc.stdout)
+
+
+class NT_T62_ConvertCheck(unittest.TestCase):
+    """`convert --check` reports the round trip (same / differs and the
+    number of shifted blocks), never writes, and rejects `-o` and
+    `--strict`."""
+
+    def test_same_and_differs_with_exit_codes(self):
+        proc, data = jrun(["convert",
+                           str(EX_VAULTS / "vault_mixed/overview.md"),
+                           "--to", "outline", "--check"])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(data["round_trip"], "same")
+        self.assertEqual(data["blocks_shifted"], 0)
+        self.assertEqual(data["mode"], "check")
+        proc = run_cli(["convert",
+                        str(EX_VAULTS / "vault_mixed/overview.md"),
+                        "--to", "outline", "--check"])
+        self.assertEqual(proc.stdout, "round_trip same\nblocks_shifted 0\n")
+        proc, data = jrun(["convert",
+                           str(EX_VAULTS / "vault_outline/meeting.md"),
+                           "--to", "document", "--check"])
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertEqual(data["round_trip"], "differs")
+        self.assertEqual(data["blocks_shifted"], 3)
+        self.assertEqual(data["exit_code"], 1)
+
+    def test_check_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            shutil.copy(EX_VAULTS / "vault_outline/meeting.md",
+                        root / "meeting.md")
+            before = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                      for p in root.iterdir()}
+            proc = run_cli(["convert", str(root / "meeting.md"),
+                            "--to", "document", "--check"])
+            self.assertEqual(proc.returncode, 1, proc.stdout)
+            after = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                     for p in root.iterdir()}
+            self.assertEqual(after, before)
+            self.assertEqual(list(after), ["meeting.md"])
+
+    def test_o_and_strict_with_check_are_invalid_option(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "out.md"
+            proc = run_cli(["convert",
+                            str(EX_VAULTS / "vault_mixed/overview.md"),
+                            "--to", "outline", "--check", "-o", str(out)])
+            self.assertEqual(proc.returncode, 2, proc.stdout)
+            self.assertIn("invalid_option", proc.stdout)
+            self.assertFalse(out.exists())
+            proc = run_cli(["convert",
+                            str(EX_VAULTS / "vault_mixed/overview.md"),
+                            "--to", "outline", "--check", "--strict"])
+            self.assertEqual(proc.returncode, 2, proc.stdout)
+            self.assertIn("invalid_option", proc.stdout)
+
+    def test_already_in_target_and_missing_input(self):
+        proc = run_cli(["convert",
+                        str(EX_VAULTS / "vault_outline/meeting.md"),
+                        "--to", "outline", "--check"])
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn("already_in_target", proc.stdout)
+        proc = run_cli(["convert", str(EX_VAULTS / "no-such.md"),
+                        "--to", "outline", "--check"])
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn("input_not_found", proc.stdout)
+
+
+class NT_T63_PlanExplainRuleCounts(unittest.TestCase):
+    """`plan --rules --explain` adds the per-rule match counts (zero-match
+    rules included) and one unmatched row per note; without the flag the
+    output carries neither."""
+
+    def test_health_vault_explain(self):
+        with tempfile.TemporaryDirectory() as td:
+            rules = Path(td) / "rules.txt"
+            rules.write_text(HEALTH_RULES, encoding="utf-8")
+            vault = str(EX_VAULTS / "vault_health")
+            proc = run_cli(["plan", vault, "--rules", str(rules),
+                            "--explain"])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertIn("rule 1 matched=0\n", proc.stdout)
+            self.assertIn("rule 2 matched=0\n", proc.stdout)
+            self.assertIn("rule 3 matched=4\n", proc.stdout)
+            self.assertIn("unmatched a.md\n", proc.stdout)
+            self.assertIn("unmatched g.md\n", proc.stdout)
+            self.assertEqual(proc.stdout.count("unmatched "), 6)
+            self.assertIn("move a/x.md -> lonely rule=3\n", proc.stdout)
+            self.assertIn("blocked_collision b/x.md -> lonely rule=3\n",
+                          proc.stdout)
+            proc, data = jrun(["plan", vault, "--rules", str(rules),
+                               "--explain"])
+            self.assertEqual(data["rule_matches"],
+                             [{"rule": 1, "matched": 0},
+                              {"rule": 2, "matched": 0},
+                              {"rule": 3, "matched": 4}])
+            self.assertEqual([n["path"] for n in data["unmatched_notes"]],
+                             ["a.md", "b.md", "c.md", "f.md", "g.md"])
+            # the matched counts and the totals agree
+            self.assertEqual(sum(r["matched"] for r in data["rule_matches"]),
+                             data["totals"]["notes"]
+                             - data["totals"]["unmatched"])
+
+    def test_without_explain_the_output_stays_plain(self):
+        with tempfile.TemporaryDirectory() as td:
+            rules = Path(td) / "rules.txt"
+            rules.write_text(HEALTH_RULES, encoding="utf-8")
+            vault = str(EX_VAULTS / "vault_health")
+            proc, data = jrun(["plan", vault, "--rules", str(rules)])
+            self.assertNotIn("rule_matches", data)
+            self.assertNotIn("unmatched_notes", data)
+            plain = run_cli(["plan", vault, "--rules", str(rules)])
+            self.assertNotIn("rule 1 matched=", plain.stdout)
+            self.assertNotIn("unmatched a.md", plain.stdout)
+            # rules with a zero-match rule count stay visible in the table
+            rules2 = Path(td) / "rules2.txt"
+            rules2.write_text("name:no-such-note => x\norphan => lonely\n",
+                              encoding="utf-8")
+            proc = run_cli(["plan", vault, "--rules", str(rules2),
+                            "--explain"])
+            self.assertIn("rule 1 matched=0\n", proc.stdout)
+            self.assertIn("rule 2 matched=4\n", proc.stdout)
+
+    def test_explain_with_order_mode_is_invalid_option(self):
+        proc = run_cli(["plan", str(EX_VAULTS / "vault_health"),
+                        "--order", "name", "--explain"])
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn("invalid_option", proc.stdout)
+
+
+
+class NT_T64_ExistingOutputsSnapshot(unittest.TestCase):
+    """Every existing command keeps its default bytes over every example
+    vault. The hashes of the three 0.4.0 vaults were measured on the 0.4.0
+    tree before the 0.5.0 change; the three `graph links json` entries carry
+    the documented 3.6 JSON additions and were re-measured on the 0.5.0
+    tree; `vault_health` did not exist in 0.4.0 and is frozen here. The
+    plan --explain, diagnose and convert --check rows pin the new 0.5.0
+    outputs against later drift."""
+
+    RULES = "path:daily/* => archive\norphan => notes\nany => .\n"
+
+    HASHES = {
+        "blocks vault_health/a.md json": "a8ec2d3f1c06cba4",
+        "blocks vault_health/a.md text": "32508814e155c429",
+        "blocks vault_health/a/x.md json": "a8ec2d3f1c06cba4",
+        "blocks vault_health/a/x.md text": "32508814e155c429",
+        "blocks vault_health/b.md json": "a8ec2d3f1c06cba4",
+        "blocks vault_health/b.md text": "32508814e155c429",
+        "blocks vault_health/b/x.md json": "a8ec2d3f1c06cba4",
+        "blocks vault_health/b/x.md text": "32508814e155c429",
+        "blocks vault_health/c.md json": "a8ec2d3f1c06cba4",
+        "blocks vault_health/c.md text": "32508814e155c429",
+        "blocks vault_health/d.md json": "ef79eebbaa000650",
+        "blocks vault_health/d.md text": "c78ba9eac72d0cf1",
+        "blocks vault_health/e.md json": "a8ec2d3f1c06cba4",
+        "blocks vault_health/e.md text": "32508814e155c429",
+        "blocks vault_health/f.md json": "a8ec2d3f1c06cba4",
+        "blocks vault_health/f.md text": "32508814e155c429",
+        "blocks vault_health/g.md json": "a8ec2d3f1c06cba4",
+        "blocks vault_health/g.md text": "32508814e155c429",
+        "blocks vault_mixed/meeting.md json": "c0f9775d0209a555",
+        "blocks vault_mixed/meeting.md text": "0b7a6b74243215df",
+        "blocks vault_mixed/overview.md json": "f61f5af096681ee8",
+        "blocks vault_mixed/overview.md text": "4ea296c2e8fed747",
+        "blocks vault_outline/meeting.md json": "91e218535d428c02",
+        "blocks vault_outline/meeting.md text": "3855ab117e3b5bd2",
+        "blocks vault_outline/reading.md json": "09a797cc00b633c3",
+        "blocks vault_outline/reading.md text": "3729abf1fd39c57e",
+        "blocks vault_wikilink/daily/2026-11-28.md json": "71f7b86b86700f27",
+        "blocks vault_wikilink/daily/2026-11-28.md text": "6e193d07e8e525f5",
+        "blocks vault_wikilink/ideas/plan.md json": "856402927b6ba3aa",
+        "blocks vault_wikilink/ideas/plan.md text": "f19b082095693193",
+        "blocks vault_wikilink/index.md json": "9e720ebbbac2e085",
+        "blocks vault_wikilink/index.md text": "3444b5078c9768a6",
+        "convert --check vault_health/a.md --to document rc": "2",
+        "convert --check vault_health/a.md --to document text": "f3f6aaa4c6f9cf07",
+        "convert --check vault_health/a.md --to outline rc": "0",
+        "convert --check vault_health/a.md --to outline text": "04cd3df17452e888",
+        "convert --check vault_health/a/x.md --to document rc": "2",
+        "convert --check vault_health/a/x.md --to document text": "f3f6aaa4c6f9cf07",
+        "convert --check vault_health/a/x.md --to outline rc": "0",
+        "convert --check vault_health/a/x.md --to outline text": "04cd3df17452e888",
+        "convert --check vault_health/b.md --to document rc": "2",
+        "convert --check vault_health/b.md --to document text": "f3f6aaa4c6f9cf07",
+        "convert --check vault_health/b.md --to outline rc": "0",
+        "convert --check vault_health/b.md --to outline text": "04cd3df17452e888",
+        "convert --check vault_health/b/x.md --to document rc": "2",
+        "convert --check vault_health/b/x.md --to document text": "f3f6aaa4c6f9cf07",
+        "convert --check vault_health/b/x.md --to outline rc": "0",
+        "convert --check vault_health/b/x.md --to outline text": "04cd3df17452e888",
+        "convert --check vault_health/c.md --to document rc": "2",
+        "convert --check vault_health/c.md --to document text": "f3f6aaa4c6f9cf07",
+        "convert --check vault_health/c.md --to outline rc": "0",
+        "convert --check vault_health/c.md --to outline text": "04cd3df17452e888",
+        "convert --check vault_health/d.md --to document rc": "2",
+        "convert --check vault_health/d.md --to document text": "f3f6aaa4c6f9cf07",
+        "convert --check vault_health/d.md --to outline rc": "0",
+        "convert --check vault_health/d.md --to outline text": "04cd3df17452e888",
+        "convert --check vault_health/e.md --to document rc": "2",
+        "convert --check vault_health/e.md --to document text": "f3f6aaa4c6f9cf07",
+        "convert --check vault_health/e.md --to outline rc": "0",
+        "convert --check vault_health/e.md --to outline text": "04cd3df17452e888",
+        "convert --check vault_health/f.md --to document rc": "2",
+        "convert --check vault_health/f.md --to document text": "f3f6aaa4c6f9cf07",
+        "convert --check vault_health/f.md --to outline rc": "0",
+        "convert --check vault_health/f.md --to outline text": "04cd3df17452e888",
+        "convert --check vault_health/g.md --to document rc": "2",
+        "convert --check vault_health/g.md --to document text": "f3f6aaa4c6f9cf07",
+        "convert --check vault_health/g.md --to outline rc": "0",
+        "convert --check vault_health/g.md --to outline text": "04cd3df17452e888",
+        "convert --check vault_mixed/meeting.md --to document rc": "1",
+        "convert --check vault_mixed/meeting.md --to document text": "f68d0c716b88df20",
+        "convert --check vault_mixed/meeting.md --to outline rc": "2",
+        "convert --check vault_mixed/meeting.md --to outline text": "f3f6aaa4c6f9cf07",
+        "convert --check vault_mixed/overview.md --to document rc": "2",
+        "convert --check vault_mixed/overview.md --to document text": "f3f6aaa4c6f9cf07",
+        "convert --check vault_mixed/overview.md --to outline rc": "0",
+        "convert --check vault_mixed/overview.md --to outline text": "04cd3df17452e888",
+        "convert --check vault_outline/meeting.md --to document rc": "1",
+        "convert --check vault_outline/meeting.md --to document text": "6af317999ebf4e5b",
+        "convert --check vault_outline/meeting.md --to outline rc": "2",
+        "convert --check vault_outline/meeting.md --to outline text": "f3f6aaa4c6f9cf07",
+        "convert --check vault_outline/reading.md --to document rc": "1",
+        "convert --check vault_outline/reading.md --to document text": "ec680c4976bb9636",
+        "convert --check vault_outline/reading.md --to outline rc": "2",
+        "convert --check vault_outline/reading.md --to outline text": "f3f6aaa4c6f9cf07",
+        "convert --check vault_wikilink/daily/2026-11-28.md --to document rc": "2",
+        "convert --check vault_wikilink/daily/2026-11-28.md --to document text": "f3f6aaa4c6f9cf07",
+        "convert --check vault_wikilink/daily/2026-11-28.md --to outline rc": "1",
+        "convert --check vault_wikilink/daily/2026-11-28.md --to outline text": "fe77abd3ab490ed1",
+        "convert --check vault_wikilink/ideas/plan.md --to document rc": "2",
+        "convert --check vault_wikilink/ideas/plan.md --to document text": "f3f6aaa4c6f9cf07",
+        "convert --check vault_wikilink/ideas/plan.md --to outline rc": "0",
+        "convert --check vault_wikilink/ideas/plan.md --to outline text": "04cd3df17452e888",
+        "convert --check vault_wikilink/index.md --to document rc": "2",
+        "convert --check vault_wikilink/index.md --to document text": "f3f6aaa4c6f9cf07",
+        "convert --check vault_wikilink/index.md --to outline rc": "1",
+        "convert --check vault_wikilink/index.md --to outline text": "fe77abd3ab490ed1",
+        "convert -o vault_health/a.md --to document json": "8cca71d7736a5617",
+        "convert -o vault_health/a.md --to outline file": "b52b3d1fb38a6b1f",
+        "convert -o vault_health/a.md --to outline json": "23cbe22d3b8be4b3",
+        "convert -o vault_health/a/x.md --to document json": "8cca71d7736a5617",
+        "convert -o vault_health/a/x.md --to outline file": "cfd8d48c9e6cc43e",
+        "convert -o vault_health/a/x.md --to outline json": "23cbe22d3b8be4b3",
+        "convert -o vault_health/b.md --to document json": "8cca71d7736a5617",
+        "convert -o vault_health/b.md --to outline file": "17d35c4a2bcfa161",
+        "convert -o vault_health/b.md --to outline json": "23cbe22d3b8be4b3",
+        "convert -o vault_health/b/x.md --to document json": "8cca71d7736a5617",
+        "convert -o vault_health/b/x.md --to outline file": "2ccf19dd9141fe13",
+        "convert -o vault_health/b/x.md --to outline json": "23cbe22d3b8be4b3",
+        "convert -o vault_health/c.md --to document json": "8cca71d7736a5617",
+        "convert -o vault_health/c.md --to outline file": "bd475accfabc4e96",
+        "convert -o vault_health/c.md --to outline json": "23cbe22d3b8be4b3",
+        "convert -o vault_health/d.md --to document json": "8cca71d7736a5617",
+        "convert -o vault_health/d.md --to outline file": "35c11283617786d5",
+        "convert -o vault_health/d.md --to outline json": "23cbe22d3b8be4b3",
+        "convert -o vault_health/e.md --to document json": "8cca71d7736a5617",
+        "convert -o vault_health/e.md --to outline file": "98e74bfa16c15de3",
+        "convert -o vault_health/e.md --to outline json": "23cbe22d3b8be4b3",
+        "convert -o vault_health/f.md --to document json": "8cca71d7736a5617",
+        "convert -o vault_health/f.md --to outline file": "efab5e39a15bd637",
+        "convert -o vault_health/f.md --to outline json": "23cbe22d3b8be4b3",
+        "convert -o vault_health/g.md --to document json": "8cca71d7736a5617",
+        "convert -o vault_health/g.md --to outline file": "8d11981bd69a8c0d",
+        "convert -o vault_health/g.md --to outline json": "23cbe22d3b8be4b3",
+        "convert -o vault_mixed/meeting.md --to document file": "c3635fab77f392e0",
+        "convert -o vault_mixed/meeting.md --to document json": "a11002829b17afd5",
+        "convert -o vault_mixed/meeting.md --to outline json": "8cca71d7736a5617",
+        "convert -o vault_mixed/overview.md --to document json": "8cca71d7736a5617",
+        "convert -o vault_mixed/overview.md --to outline file": "ebbb940629cc1b60",
+        "convert -o vault_mixed/overview.md --to outline json": "23cbe22d3b8be4b3",
+        "convert -o vault_outline/meeting.md --to document file": "1c2f53e6ca548dc4",
+        "convert -o vault_outline/meeting.md --to document json": "a11002829b17afd5",
+        "convert -o vault_outline/meeting.md --to outline json": "8cca71d7736a5617",
+        "convert -o vault_outline/reading.md --to document file": "92a44de595ffd2d8",
+        "convert -o vault_outline/reading.md --to document json": "a11002829b17afd5",
+        "convert -o vault_outline/reading.md --to outline json": "8cca71d7736a5617",
+        "convert -o vault_wikilink/daily/2026-11-28.md --to document json": "8cca71d7736a5617",
+        "convert -o vault_wikilink/daily/2026-11-28.md --to outline file": "c542ab61229d8395",
+        "convert -o vault_wikilink/daily/2026-11-28.md --to outline json": "c2be2a583222387d",
+        "convert -o vault_wikilink/ideas/plan.md --to document json": "8cca71d7736a5617",
+        "convert -o vault_wikilink/ideas/plan.md --to outline file": "f278f993bdb30d22",
+        "convert -o vault_wikilink/ideas/plan.md --to outline json": "3decbdf85e9143c9",
+        "convert -o vault_wikilink/index.md --to document json": "8cca71d7736a5617",
+        "convert -o vault_wikilink/index.md --to outline file": "1186ebf002c55366",
+        "convert -o vault_wikilink/index.md --to outline json": "2bdff9a4692b89b4",
+        "convert vault_health/a.md --to document json": "3267e6f8d555a57f",
+        "convert vault_health/a.md --to document rc": "2",
+        "convert vault_health/a.md --to outline json": "3267e6f8d555a57f",
+        "convert vault_health/a.md --to outline rc": "2",
+        "convert vault_health/a/x.md --to document json": "3267e6f8d555a57f",
+        "convert vault_health/a/x.md --to document rc": "2",
+        "convert vault_health/a/x.md --to outline json": "3267e6f8d555a57f",
+        "convert vault_health/a/x.md --to outline rc": "2",
+        "convert vault_health/b.md --to document json": "3267e6f8d555a57f",
+        "convert vault_health/b.md --to document rc": "2",
+        "convert vault_health/b.md --to outline json": "3267e6f8d555a57f",
+        "convert vault_health/b.md --to outline rc": "2",
+        "convert vault_health/b/x.md --to document json": "3267e6f8d555a57f",
+        "convert vault_health/b/x.md --to document rc": "2",
+        "convert vault_health/b/x.md --to outline json": "3267e6f8d555a57f",
+        "convert vault_health/b/x.md --to outline rc": "2",
+        "convert vault_health/c.md --to document json": "3267e6f8d555a57f",
+        "convert vault_health/c.md --to document rc": "2",
+        "convert vault_health/c.md --to outline json": "3267e6f8d555a57f",
+        "convert vault_health/c.md --to outline rc": "2",
+        "convert vault_health/d.md --to document json": "3267e6f8d555a57f",
+        "convert vault_health/d.md --to document rc": "2",
+        "convert vault_health/d.md --to outline json": "3267e6f8d555a57f",
+        "convert vault_health/d.md --to outline rc": "2",
+        "convert vault_health/e.md --to document json": "3267e6f8d555a57f",
+        "convert vault_health/e.md --to document rc": "2",
+        "convert vault_health/e.md --to outline json": "3267e6f8d555a57f",
+        "convert vault_health/e.md --to outline rc": "2",
+        "convert vault_health/f.md --to document json": "3267e6f8d555a57f",
+        "convert vault_health/f.md --to document rc": "2",
+        "convert vault_health/f.md --to outline json": "3267e6f8d555a57f",
+        "convert vault_health/f.md --to outline rc": "2",
+        "convert vault_health/g.md --to document json": "3267e6f8d555a57f",
+        "convert vault_health/g.md --to document rc": "2",
+        "convert vault_health/g.md --to outline json": "3267e6f8d555a57f",
+        "convert vault_health/g.md --to outline rc": "2",
+        "convert vault_mixed/meeting.md --to document json": "3267e6f8d555a57f",
+        "convert vault_mixed/meeting.md --to document rc": "2",
+        "convert vault_mixed/meeting.md --to outline json": "3267e6f8d555a57f",
+        "convert vault_mixed/meeting.md --to outline rc": "2",
+        "convert vault_mixed/overview.md --to document json": "3267e6f8d555a57f",
+        "convert vault_mixed/overview.md --to document rc": "2",
+        "convert vault_mixed/overview.md --to outline json": "3267e6f8d555a57f",
+        "convert vault_mixed/overview.md --to outline rc": "2",
+        "convert vault_outline/meeting.md --to document json": "3267e6f8d555a57f",
+        "convert vault_outline/meeting.md --to document rc": "2",
+        "convert vault_outline/meeting.md --to outline json": "3267e6f8d555a57f",
+        "convert vault_outline/meeting.md --to outline rc": "2",
+        "convert vault_outline/reading.md --to document json": "3267e6f8d555a57f",
+        "convert vault_outline/reading.md --to document rc": "2",
+        "convert vault_outline/reading.md --to outline json": "3267e6f8d555a57f",
+        "convert vault_outline/reading.md --to outline rc": "2",
+        "convert vault_wikilink/daily/2026-11-28.md --to document json": "3267e6f8d555a57f",
+        "convert vault_wikilink/daily/2026-11-28.md --to document rc": "2",
+        "convert vault_wikilink/daily/2026-11-28.md --to outline json": "3267e6f8d555a57f",
+        "convert vault_wikilink/daily/2026-11-28.md --to outline rc": "2",
+        "convert vault_wikilink/ideas/plan.md --to document json": "3267e6f8d555a57f",
+        "convert vault_wikilink/ideas/plan.md --to document rc": "2",
+        "convert vault_wikilink/ideas/plan.md --to outline json": "3267e6f8d555a57f",
+        "convert vault_wikilink/ideas/plan.md --to outline rc": "2",
+        "convert vault_wikilink/index.md --to document json": "3267e6f8d555a57f",
+        "convert vault_wikilink/index.md --to document rc": "2",
+        "convert vault_wikilink/index.md --to outline json": "3267e6f8d555a57f",
+        "convert vault_wikilink/index.md --to outline rc": "2",
+        "diagnose vault_health json": "117f0988b1c2fd30",
+        "diagnose vault_health rc": "0",
+        "diagnose vault_health text": "569a4938c0835f4d",
+        "diagnose vault_mixed json": "6abf4c5ea4f8285f",
+        "diagnose vault_mixed rc": "0",
+        "diagnose vault_mixed text": "17c7bddede311485",
+        "diagnose vault_outline json": "69da6aa262ffeef1",
+        "diagnose vault_outline rc": "0",
+        "diagnose vault_outline text": "e9a8da62ec459cf8",
+        "diagnose vault_wikilink json": "ede894bf452bba05",
+        "diagnose vault_wikilink rc": "0",
+        "diagnose vault_wikilink text": "767d0b17a8a4d57a",
+        "graph vault_health folders dot": "0830fb18d2672a89",
+        "graph vault_health folders json": "b54930c9cad7c95e",
+        "graph vault_health folders mermaid": "860d53db61d0b912",
+        "graph vault_health folders svg": "7b9ae2492d2a166f",
+        "graph vault_health links dot": "e793cac5bd776fd3",
+        "graph vault_health links json": "807bc14c9cc32549",
+        "graph vault_health links mermaid": "3900d5c53cec0d1f",
+        "graph vault_health links svg": "661f70625eca2f1f",
+        "graph vault_health tree dot": "42cfaf404d2ccdb3",
+        "graph vault_health tree json": "531644029f21c997",
+        "graph vault_health tree mermaid": "a5e2903809e5cdba",
+        "graph vault_health tree svg": "fb5925ba9ef4b5e3",
+        "graph vault_mixed folders dot": "2f5e0a20b5897ae2",
+        "graph vault_mixed folders json": "14fc8391fc1bc902",
+        "graph vault_mixed folders mermaid": "847f0663c65e0b73",
+        "graph vault_mixed folders svg": "204fba72a7371a86",
+        "graph vault_mixed links dot": "deb95b351324a2ac",
+        "graph vault_mixed links json": "d070ddf2a180dd44",
+        "graph vault_mixed links mermaid": "cb1a1789f69bb588",
+        "graph vault_mixed links svg": "912dc03a9ca993b2",
+        "graph vault_mixed tree dot": "9c3e26c1f4de8d94",
+        "graph vault_mixed tree json": "6e7ffc9b737478db",
+        "graph vault_mixed tree mermaid": "49d74dbe90d7b065",
+        "graph vault_mixed tree svg": "d82d5e3013669c9e",
+        "graph vault_outline folders dot": "2f5e0a20b5897ae2",
+        "graph vault_outline folders json": "908b718d4df1b12f",
+        "graph vault_outline folders mermaid": "847f0663c65e0b73",
+        "graph vault_outline folders svg": "204fba72a7371a86",
+        "graph vault_outline links dot": "def7c68887e088d4",
+        "graph vault_outline links json": "a0f6569b39eb5774",
+        "graph vault_outline links mermaid": "ecb01cb41950db19",
+        "graph vault_outline links svg": "aba0109dcad272aa",
+        "graph vault_outline tree dot": "3cde59a4dd2c0c3a",
+        "graph vault_outline tree json": "55b1b4fee3ac65a0",
+        "graph vault_outline tree mermaid": "317d0ffbf70a7e09",
+        "graph vault_outline tree svg": "bd3ec8d8a2be5013",
+        "graph vault_wikilink folders dot": "db2ce85e8591e70c",
+        "graph vault_wikilink folders json": "44115b267250422a",
+        "graph vault_wikilink folders mermaid": "9b9bf0c4debbcf6a",
+        "graph vault_wikilink folders svg": "ab7148d7f6654e00",
+        "graph vault_wikilink links dot": "e3be2e2f7ec8e70c",
+        "graph vault_wikilink links json": "c5ce217e6437d0ad",
+        "graph vault_wikilink links mermaid": "c71b23e963b15610",
+        "graph vault_wikilink links svg": "b68f628179124e61",
+        "graph vault_wikilink tree dot": "6a6fd54f4636d66a",
+        "graph vault_wikilink tree json": "20409a1c89a20ef3",
+        "graph vault_wikilink tree mermaid": "9e9740c2767a67fd",
+        "graph vault_wikilink tree svg": "7c1e6cc86c6c1a9a",
+        "index vault_health json": "85b2d326e08d0c5c",
+        "index vault_health text": "c1f5d2ae53c26d56",
+        "index vault_mixed json": "09ea4d2cf9f6cc34",
+        "index vault_mixed text": "5c54710282a73f06",
+        "index vault_outline json": "5d78244eb829a43c",
+        "index vault_outline text": "21857370dfc9da66",
+        "index vault_wikilink json": "71d9cd4740c65369",
+        "index vault_wikilink text": "0e76dc599a87d7d3",
+        "plan order backlinks vault_health json": "1e8ba476107a4302",
+        "plan order backlinks vault_health text": "fd5822e9ce5da407",
+        "plan order backlinks vault_mixed json": "7691038f0d4c2213",
+        "plan order backlinks vault_mixed text": "6dfb95be90ed2f2b",
+        "plan order backlinks vault_outline json": "d88aa5423b05daf3",
+        "plan order backlinks vault_outline text": "385c7f5502b09200",
+        "plan order backlinks vault_wikilink json": "86ab19f193bb83ef",
+        "plan order backlinks vault_wikilink text": "8aaf2d4678d800af",
+        "plan order heading vault_health json": "c1cfc342f69b3686",
+        "plan order heading vault_health text": "3fd7acb034627962",
+        "plan order heading vault_mixed json": "fa80179441ddd383",
+        "plan order heading vault_mixed text": "c23044b03feda8bf",
+        "plan order heading vault_outline json": "c634795a1deeb522",
+        "plan order heading vault_outline text": "fc62631477338e9a",
+        "plan order heading vault_wikilink json": "2a7154284fb3e08f",
+        "plan order heading vault_wikilink text": "d36fd91a4400ed53",
+        "plan order links vault_health json": "538ffb67ee194898",
+        "plan order links vault_health text": "c8a6d52dbc186928",
+        "plan order links vault_mixed json": "30b8da138593c09b",
+        "plan order links vault_mixed text": "6dfb95be90ed2f2b",
+        "plan order links vault_outline json": "abab08620193ea3f",
+        "plan order links vault_outline text": "385c7f5502b09200",
+        "plan order links vault_wikilink json": "fb54d95a3cec4d2f",
+        "plan order links vault_wikilink text": "3caa1d2d791a7711",
+        "plan order name vault_health json": "57c608ac96e6aa7e",
+        "plan order name vault_health text": "9a911ed12e493a89",
+        "plan order name vault_mixed json": "fa9790f8ebf19135",
+        "plan order name vault_mixed text": "0818b81ee5287020",
+        "plan order name vault_outline json": "1b157c2e0c4bc451",
+        "plan order name vault_outline text": "368a2d195974f49f",
+        "plan order name vault_wikilink json": "48f19f39f5cf813b",
+        "plan order name vault_wikilink text": "ad9d03ad661194c7",
+        "plan order size vault_health json": "3c3fefbaa3b492d3",
+        "plan order size vault_health text": "303c43906cbc20a9",
+        "plan order size vault_mixed json": "060051cca0d06687",
+        "plan order size vault_mixed text": "5d8f0f2203d6f826",
+        "plan order size vault_outline json": "dc80663215a2a4d0",
+        "plan order size vault_outline text": "d6d3cf79ded6c002",
+        "plan order size vault_wikilink json": "1dba7e90b7c65c0e",
+        "plan order size vault_wikilink text": "c2ceb740b0fedd74",
+        "plan rules --explain vault_health json": "3329463cde72cb48",
+        "plan rules --explain vault_health text": "1768321ec876fad2",
+        "plan rules --explain vault_mixed json": "f82a496ef57b3d9f",
+        "plan rules --explain vault_mixed text": "73e16669ea755ae9",
+        "plan rules --explain vault_outline json": "31c93cc25c4bbad9",
+        "plan rules --explain vault_outline text": "3f1400e526018693",
+        "plan rules --explain vault_wikilink json": "f5b7ecd3a7645f2f",
+        "plan rules --explain vault_wikilink text": "629cdbf76720ad7a",
+        "plan rules vault_health json": "64866323f3e2f5e7",
+        "plan rules vault_health text": "370c8c98f252cf4f",
+        "plan rules vault_mixed json": "8ee25f9c992aec1e",
+        "plan rules vault_mixed text": "9ee7fd254bd6e090",
+        "plan rules vault_outline json": "84715b46a18de233",
+        "plan rules vault_outline text": "0beb5396b701d0e8",
+        "plan rules vault_wikilink json": "2016638081720c5b",
+        "plan rules vault_wikilink text": "f3512ae88652e591",
+        "tags --notes vault_health json": "130a98bb2c39e001",
+        "tags --notes vault_health text": "06f31ed73fb7ee51",
+        "tags --notes vault_mixed json": "72659138700668da",
+        "tags --notes vault_mixed text": "03a2dd9ae1bae3ea",
+        "tags --notes vault_outline json": "19358416e2618caa",
+        "tags --notes vault_outline text": "c1e3afffb5d69b3a",
+        "tags --notes vault_wikilink json": "471ac35888483607",
+        "tags --notes vault_wikilink text": "1fcc4078542192f0",
+        "tags vault_health json": "0da2915b8fe11772",
+        "tags vault_health text": "c215374c28a7c00e",
+        "tags vault_mixed json": "4a5fbf9d9919fea4",
+        "tags vault_mixed text": "d9be604549612d9a",
+        "tags vault_outline json": "4a5fbf9d9919fea4",
+        "tags vault_outline text": "d9be604549612d9a",
+        "tags vault_wikilink json": "6bf34cb8c52d0727",
+        "tags vault_wikilink text": "dc4f92016b2aecb0",
+    }
+
+    def setUp(self):
+        self._td = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self._td, ignore_errors=True)
+
+    def _rules_file(self):
+        p = Path(self._td) / "rules.txt"
+        p.write_text(self.RULES, encoding="utf-8")
+        return p
+
+    def _out_path(self, target, to):
+        return Path(self._td) / f"out-{target.replace('/', '-')}--{to}.md"
+
+    def run_key(self, key):
+        parts = key.split(" ")
+        cmd = parts[0]
+        if cmd == "index":
+            return ["index", str(EX_VAULTS / parts[1]),
+                    "--format", parts[2]]
+        if cmd == "tags":
+            if parts[1] == "--notes":
+                return ["tags", str(EX_VAULTS / parts[2]), "--notes",
+                        "--format", parts[3]]
+            return ["tags", str(EX_VAULTS / parts[1]), "--format", parts[2]]
+        if cmd == "diagnose":
+            if parts[2] == "json":
+                return ["diagnose", str(EX_VAULTS / parts[1]),
+                        "--format", "json"]
+            return ["diagnose", str(EX_VAULTS / parts[1])]
+        if cmd == "graph":
+            return ["graph", str(EX_VAULTS / parts[1]),
+                    "--view", parts[2], "--format", parts[3]]
+        if cmd == "plan":
+            fmt = parts[-1]
+            if parts[1] == "rules":
+                args = ["plan", str(EX_VAULTS / parts[-2]), "--rules",
+                        str(self._rules_file())]
+                if parts[2] == "--explain":
+                    args.append("--explain")
+                return args + ["--format", fmt]
+            return ["plan", str(EX_VAULTS / parts[3]), "--order", parts[2],
+                    "--format", fmt]
+        if cmd == "blocks":
+            return ["blocks", str(EX_VAULTS / parts[1]),
+                    "--format", parts[2]]
+        if cmd == "convert":
+            rc_key = parts[-1] == "rc"
+            fmt = "json" if rc_key or parts[-1] == "json" else parts[-1]
+            if parts[1] == "--check":
+                # the check runs in the text form (no --format in the pins)
+                return ["convert", str(EX_VAULTS / parts[2]), "--to",
+                        parts[4], "--check"]
+            if parts[1] == "-o":
+                return ["convert", str(EX_VAULTS / parts[2]), "--to",
+                        parts[4], "-o",
+                        str(self._out_path(parts[2], parts[4])),
+                        "--format", fmt]
+            return ["convert", str(EX_VAULTS / parts[1]), "--to", parts[3],
+                    "--format", fmt]
+        raise AssertionError(f"unknown key {key}")
+
+    def test_outputs_are_byte_identical(self):
+        failures = []
+        for key, digest in self.HASHES.items():
+            parts = key.split(" ")
+            if parts[-1] == "file":
+                # the hash of the file the -o run wrote (measured as text)
+                args = self.run_key(key.replace(" file", " json"))
+                out = self._out_path(parts[2], parts[4])
+                out.unlink(missing_ok=True)
+                proc = run_cli(args)
+                self.assertEqual(proc.returncode, 0, (key, proc.stdout))
+                got = hashlib.sha256(
+                    out.read_text(encoding="utf-8").encode("utf-8")
+                ).hexdigest()[:16]
+            else:
+                if parts[0] == "convert" and parts[1] == "-o":
+                    self._out_path(parts[2], parts[4]).unlink(
+                        missing_ok=True)
+                proc = run_cli(self.run_key(key))
+                if parts[-1] == "rc":
+                    self.assertEqual(str(proc.returncode), digest, key)
+                    continue
+                got = hashlib.sha256(
+                    proc.stdout.encode("utf-8")).hexdigest()[:16]
+            if got != digest:
+                failures.append((key, digest, got))
+        self.assertEqual(failures, [])
+
+
+class NT_T65_CommandsNeverTouchTheVault(unittest.TestCase):
+    """Every command, old and new, leaves the vault byte-identical: the
+    hashes of all files agree before and after the run, and the writes land
+    only in the requested new output file."""
+
+    def test_all_commands_keep_the_vault(self):
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td) / "out"
+            out_dir.mkdir()
+            work = Path(td) / "vault"
+            shutil.copytree(EX_VAULTS / "vault_health", work)
+            rules = Path(td) / "rules.txt"
+            rules.write_text(HEALTH_RULES, encoding="utf-8")
+
+            def snapshot():
+                return {p.relative_to(work).as_posix():
+                        hashlib.sha256(p.read_bytes()).hexdigest()
+                        for p in sorted(work.rglob("*")) if p.is_file()}
+
+            before = snapshot()
+            runs = [
+                (["index", str(work)], 0),
+                (["index", str(work), "--explain"], 0),
+                (["index", str(work), "--scope", "a"], 0),
+                (["index", str(work), "--format", "json"], 0),
+                (["diagnose", str(work)], 0),
+                (["diagnose", str(work), "--strict"], 1),
+                (["diagnose", str(work), "--format", "json"], 0),
+                (["find", str(work), "--where", "orphan"], 0),
+                (["find", str(work), "--where", "tag:plan",
+                  "--where", "orphan"], 0),
+                (["diff", str(work), str(EX_VAULTS / "vault_health")], 0),
+                (["diff", str(work), str(work), "--format", "json"], 0),
+                (["blocks", str(work / "d.md")], 0),
+                (["convert", str(work / "d.md"), "--to", "outline",
+                  "--check"], 0),
+                (["graph", str(work), "--format", "json"], 0),
+                (["graph", str(work), "--view", "folders",
+                  "--format", "svg"], 0),
+                (["graph", str(work), "--view", "tree",
+                  "-o", str(out_dir / "tree.svg")], 0),
+                (["plan", str(work), "--rules", str(rules)], 0),
+                (["plan", str(work), "--rules", str(rules), "--explain"], 0),
+                (["plan", str(work), "--order", "name"], 0),
+                (["tags", str(work), "--notes"], 0),
+            ]
+            for args, expected in runs:
+                proc = subprocess.run(CLI + args, capture_output=True,
+                                      encoding="utf-8")
+                self.assertEqual(proc.returncode, expected,
+                                 (args, proc.stdout, proc.stderr))
+            self.assertEqual(snapshot(), before)
+            # the only file written outside the vault is the requested one
+            written = sorted(p.name for p in out_dir.iterdir())
+            self.assertEqual(written, ["tree.svg"])
 
 if __name__ == "__main__":
     unittest.main()
