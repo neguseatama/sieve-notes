@@ -100,6 +100,25 @@ one `changed` line per changed link. `stay` and `unmatched` notes appear as
 counts only. The JSON form carries the same content as structure
 (`notes_version: 1`, `command: "plan"`, `mode: "rules"`).
 
+### `--explain` (rules mode)
+
+`--explain` keeps the whole output above and adds two things, in the text
+form after `links_after` (the rule table) and after the
+`blocked_collision` rows (the unmatched rows):
+
+- `rule N matched=M` — one line per rule of the rules file, rules without a
+  single match included. `M` is the number of notes this rule decided (the
+  first matching rule wins), so the sum of the `matched` counts is the
+  number of notes minus the `unmatched` ones. `N` is the rule's line in the
+  rules file, the same number the `move` rows carry.
+- `unmatched PATH` — one line per note that no rule decided, in vault
+  order (the order `index` reports the notes in).
+
+The JSON form carries the same two things as `rule_matches`
+(`{"rule": N, "matched": M}` per rule) and `unmatched_notes`
+(`{"path": ...}` per note). Without `--explain` both fields are absent and
+the output is the plain rules output.
+
 Exit codes: 0 = plan printed / 1 = with `--strict`, at least one `move` or
 `blocked_collision` / 2 = cannot run (`invalid_option`, `input_not_found`,
 `not_a_directory`, `unsupported_encoding`, `invalid_rules`).

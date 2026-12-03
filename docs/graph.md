@@ -76,7 +76,11 @@ belongs to the `folders` view; an explicit `--depth` with another view is
   "nodes": [{"id": "n1", "path": "…", "kind": "note|folder",
              "internal_links": 0}],
   "edges": [{"from": "n1", "to": "n2", "links": 1}],
-  "totals": {"nodes": 3, "edges": 4, "links_outside_scope": 0},
+  "components": [{"id": "c1", "size": 3, "paths": ["…", "…", "…"]}],
+  "cycles": [{"id": "s1", "size": 2, "paths": ["…", "…"]}],
+  "isolated": ["…"],
+  "totals": {"nodes": 3, "edges": 4, "links_outside_scope": 0,
+             "components": 1, "cycles": 1, "isolated": 0},
   "exit_code": 0
 }
 ```
@@ -85,6 +89,29 @@ belongs to the `folders` view; an explicit `--depth` with another view is
 `links: 1` (the containment). With `--no-names` the value of `path` is the
 identifier. Rendering details (colors, zooming, clicking) are the job of the
 viewer; this figure stays minimal and readable on its own.
+
+## Components, cycles and isolated notes (`links` view, JSON)
+
+The `links` JSON of the `graph` also reports the shape of the graph made of
+the displayed edges (the resolved note-to-note links inside the scope; self
+links are never edges):
+
+- `components` — the weakly connected components. Every node belongs to
+  exactly one component; a note without an edge is a component of size 1.
+  The identifiers are `c1`, `c2`, ... in the order of the list: size
+  descending, and at equal size the smallest path first (the same
+  normalized order as the nodes). The `paths` of one component are
+  ascending.
+- `cycles` — the strongly connected components of size 2 or more (the
+  groups of notes that can reach each other). The identifiers are `s1`,
+  `s2`, ... with the same ordering; the `paths` are ascending.
+- `isolated` — the paths of the notes that carry no edge, ascending. They
+  are exactly the components of size 1.
+- `totals` carries the counts as `components`, `cycles` and `isolated`.
+
+With `--no-names` the paths of `components`, `cycles` and `isolated` are
+identifiers, like the node paths. The other views (`folders`, `tree`) do
+not carry these fields, and none of the figure formats changes.
 
 ## Exit codes
 

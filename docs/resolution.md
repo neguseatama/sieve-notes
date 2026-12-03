@@ -1,6 +1,6 @@
 # Link resolution rules
 
-The rules by which Sieve Notes 0.4.0 resolves links. The official
+The rules by which Sieve Notes 0.5.0 resolves links. The official
 documentation listed in `docs/formats.md` is the basis for these rules. Where
 the documentation is silent, the rule written here is the default.
 
@@ -67,3 +67,28 @@ rule above is used.
   backlink (it is counted in the link count).
 - The word `file_limit` (files beyond `--max-files`) belongs to the closed
   vocabulary in `docs/vocabulary.md`.
+
+## Link reasons (`index --explain`)
+
+With `--explain`, every row of the `broken_links` list (every link whose
+state is not `resolved`) carries a `reason` from a closed nine-word
+vocabulary, and a `several_*` reason additionally carries `candidates`, the
+ascending paths of the targets the name matches:
+
+| State | Reason | Candidates |
+|---|---|---|
+| `broken` | `no_such_note` — no note matches the target | — |
+| `broken` | `no_such_attachment` — no attachment matches the target | — |
+| `broken` | `empty_target` — the link has no target at all (`[[]]`, an empty Markdown URL, an empty `(( ))`) | — |
+| `broken` | `no_such_block_id` — the `((id))` form names a block ID no note defines | — |
+| `fragment_missing` | `heading_missing` — the note exists, the heading fragment does not | — |
+| `fragment_missing` | `block_id_missing` — the note exists, the `^id` fragment does not | — |
+| `ambiguous` | `several_notes` — the target matches several notes | the note paths |
+| `ambiguous` | `several_attachments` — the target matches several attachments | the attachment paths |
+| `ambiguous` | `several_block_owners` — the block ID is defined by several notes | the owning note paths |
+
+The reason follows the target: a Markdown-form target whose last segment
+holds a dot (an attachment form, a URL included) takes the attachment
+reasons, a `.md` form or a bare name takes the note reasons. The
+`candidates` paths are ascending (vault order). Without `--explain` the
+rows are the plain 0.4.0 rows, byte for byte.

@@ -84,10 +84,49 @@ placed inside an item in the same form as a quote (the text does not change).
   (such as `1.`) is dropped as structure and reported in
   `ordered_list_became_bullets`.
 
+## The round-trip check (`--check`)
+
+`convert FILE --to DIALECT --check` converts the file to the target dialect
+and back and reports whether the block structure survives the round trip.
+It writes nothing (`-o` and `--strict` together with `--check` are
+`invalid_option`, exit code 2).
+
+The block structure is the sequence of block kind and depth that `blocks`
+reports. The check compares that sequence of the original with the sequence
+of the round-trip result and answers:
+
+- `round_trip same` — every block kept its kind and depth (exit code 0).
+- `round_trip differs` — at least one block changed kind or depth, or the
+  block count changed; the `blocks_shifted` count names the blocks that do
+  not line up (exit code 1).
+
+A file that is already in the target dialect stops with
+`already_in_target` (exit code 2), like the conversion itself. The check is
+an observation: it does not say which side of the round trip moved a block,
+and it does not change the conversion behavior. The known `differs` case is
+an outline whose items carry `collapsed::` / `id::` / other `key:: value`
+properties: the property lines are kept as text in the document form and
+come back as different blocks.
+
+```console
+$ sieve-notes convert examples/vault_mixed/overview.md --to outline --check
+round_trip same
+blocks_shifted 0
+```
+
+```console
+$ sieve-notes convert examples/vault_outline/meeting.md --to document --check
+round_trip differs
+blocks_shifted 3
+```
+
 ## Exit codes
 
-- 0 = converted (the output was written).
+- 0 = converted (the output was written) / with `--check`: the round trip
+  kept the block structure (`same`).
 - 1 = with `--strict`, something was reported under `kept_as_text_*` or a
-  shape change (in this case the output is **not** written).
+  shape change (in this case the output is **not** written) / with
+  `--check`: the round trip moved blocks (`differs`).
 - 2 = cannot run (no input, the output exists, the encoding is not accepted,
-  or the dialect is already the target: `already_in_target`).
+  the dialect is already the target: `already_in_target`, or an invalid
+  option combination).

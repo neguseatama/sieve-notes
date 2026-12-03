@@ -1,4 +1,4 @@
-# Sieve Notes v0.4.0
+# Sieve Notes v0.5.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -11,6 +11,7 @@ Markdown のノートを集めたフォルダ（ノート用アプリの保管�
 4. **リンク関係の図** — ノートのつながりを、図（`svg`）や、既存の描画ツール向けの文章（`dot`・`mermaid`）、機械向けの形（`json`）で出します。
 5. **置き場所と並び順の計画** — どのノートをどこに置けるか、各フォルダのノートがどんな順に並ぶかを、動かす前に出します。
 6. **タグ** — 本文の `#タグ` と frontmatter の `tags` が、タグごと・ノートごとに何回使われているかを、観測として出します。
+7. **vault の所見と比較** — 手を入れる前に直すべき所見の一覧（`diagnose`）、述語に合うノートの一覧（`find`）、2 つの vault の観察の比較（`diff`）。
 
 標準ライブラリだけで動きます（実行時の依存は 1 つもありません）。
 Python 3.10 以上。オフラインで動き、利用の記録を送りません。
@@ -32,7 +33,42 @@ broken a.md:7 wikilink broken ghost
 ```
 
 `index` は vault 全体の関係を観測します。機械で読む形は
-`--format json`（`notes_version: 1` の契約）です。
+`--format json`（`notes_version: 1` の契約）です。`--scope FOLDER` は
+vault 全体での解決のうち 1 つのフォルダだけを報告し（範囲外からの
+被リンクは保たれます）、`--explain` は切れたリンク 1 件 1 件に`reason` を
+付けます。名前が複数のノートに一致するときは `candidates` も付きます:
+
+```console
+$ sieve-notes index examples/vault_wikilink --scope ideas
+notes 1
+links wikilink=1 embed=0 markdown_link=0 block_ref=0
+link_states resolved=1 broken=0 ambiguous=0 fragment_missing=0
+orphan_notes 0
+excluded_dirs 0
+skipped symlink_skipped=0 too_large=0 unreadable=0 unsupported_encoding=0 file_limit=0
+math_blocks 0
+math_inline 0
+note ideas/plan.md resolved=1 broken=0 ambiguous=0 fragment_missing=0 backlinks=3 collapsed=0 comments=0 math_blocks=0 math_inline=0
+```
+
+```console
+$ sieve-notes index examples/vault_health --explain
+notes 9
+links wikilink=9 embed=0 markdown_link=0 block_ref=0
+link_states resolved=6 broken=1 ambiguous=1 fragment_missing=1
+orphan_notes 4
+excluded_dirs 0
+skipped symlink_skipped=0 too_large=0 unreadable=0 unsupported_encoding=0 file_limit=0
+math_blocks 0
+math_inline 0
+note d.md resolved=1 broken=1 ambiguous=1 fragment_missing=1 backlinks=0 collapsed=0 comments=0 math_blocks=0 math_inline=0
+broken d.md:2 wikilink ambiguous x reason=several_notes candidates=a/x.md,b/x.md
+broken d.md:3 wikilink broken nope reason=no_such_note
+broken d.md:4 wikilink fragment_missing a#無い見出し reason=heading_missing
+```
+
+（一覧には他のノートの行も並びます。ここで見るべき行は `d.md` の
+切れたリンク 3 件です）
 
 同梱の例の vault（`examples/vault_wikilink`）の graph が描いた図です:
 
@@ -42,6 +78,28 @@ broken a.md:7 wikilink broken ghost
 $ sieve-notes graph ./vault --view links --format json
 {
   "command": "graph",
+  "components": [
+    {
+      "id": "c1",
+      "paths": [
+        "daily/2026-11-28.md",
+        "ideas/plan.md",
+        "index.md"
+      ],
+      "size": 3
+    }
+  ],
+  "cycles": [
+    {
+      "id": "s1",
+      "paths": [
+        "daily/2026-11-28.md",
+        "ideas/plan.md",
+        "index.md"
+      ],
+      "size": 3
+    }
+  ],
   "edges": [
     {
       "from": "n1",
@@ -65,6 +123,7 @@ $ sieve-notes graph ./vault --view links --format json
     }
   ],
   "exit_code": 0,
+  "isolated": [],
   "nodes": [
     {
       "id": "n1",
@@ -84,7 +143,10 @@ $ sieve-notes graph ./vault --view links --format json
   ],
   "notes_version": 1,
   "totals": {
+    "components": 1,
+    "cycles": 1,
     "edges": 4,
+    "isolated": 0,
     "links_outside_scope": 0,
     "nodes": 3
   },
@@ -94,8 +156,10 @@ $ sieve-notes graph ./vault --view links --format json
 
 `graph` は同じ関係を図や文章で出します。節点は決まった並び順の
 `n1`・`n2`…で、形式をまたいで同じなので、図と JSON を突き合わせられます。
-`--no-names` はノート名を見せずに構造だけを共有し、`--max-nodes`
-（既定 200）は大きな図を描かずに誤りで止まります。
+`links` の JSON には `components`（弱連結成分、`c1`…）・`cycles`
+（互いにたどり着けるグループ、`s1`…）・`isolated`（辺を 1 本も持たない
+ノート）も入ります。`--no-names` はノート名を見せずに構造だけを共有し、
+`--max-nodes`（既定 200）は大きな図を描かずに誤りで止まります。
 
 ```console
 $ sieve-notes plan ./vault --rules rules.txt
@@ -203,30 +267,129 @@ output plan-outline.md
 ```
 
 `convert` はドキュメント形式とアウトライナー形式を相互に変換します。
-出力先が既に存在するなら上書きしません（終了符号 2）。
+出力先が既に存在するなら上書きしません（終了符号 2）。`--check` は
+もう一方の方言へ変換して戻し、ブロックの構造が往復で保たれるかを、
+何も書かずに報告します:
+
+```console
+$ sieve-notes convert examples/vault_mixed/overview.md --to outline --check
+round_trip same
+blocks_shifted 0
+```
+
+ブロックがずれる往復（たとえばアウトラインの `collapsed::`・`id::` の
+プロパティの行）は `round_trip differs` と、ずれたブロックの数を、
+終了符号 1 で報告します。
+
+同梱の健康診断用の vault（`examples/vault_health`。循環・あいまいな名前・
+存在しないノート・存在しない見出しを含む 9 ノート）:
+
+```console
+$ sieve-notes diagnose examples/vault_health
+broken_link 1
+ambiguous_link 1
+fragment_missing 1
+orphan_note 4
+duplicate_name 1
+empty_note 0
+skipped_file 0
+a/x.md:0 orphan_note
+a/x.md:0 duplicate_name x a/x.md,b/x.md
+b/x.md:0 orphan_note
+d.md:0 orphan_note
+d.md:2 ambiguous_link x
+d.md:3 broken_link nope
+d.md:4 fragment_missing a#無い見出し
+e.md:0 orphan_note
+```
+
+`diagnose` は種類ごとの件数を先頭に出し、続いて所見を 1 行ずつ出します
+（行番号 0 はノート全体の所見。`x` という名前の 2 つのノートが
+`duplicate_name` の 1 グループです）。`--strict` は所見が 1 件でも
+あれば終了符号 1 で終わります。
+
+`find` は述語に合うノートを一覧します — `plan` と同じ 8 述語を、
+`--where` 1 件に 1 つ、AND で結びます:
+
+```console
+$ sieve-notes find examples/vault_wikilink --where tag:plan
+notes 2
+daily/2026-11-28.md
+index.md
+```
+
+`diff` は 2 つの vault の観察を比べます — 追加・削除・変更
+（`index` の記録かタグの集合）のノートと、リンク状態・孤立ノート数の
+全体の差です。本文の行差分ではありません:
+
+```console
+$ sieve-notes diff examples/vault_health examples/vault_health
+added 0
+removed 0
+changed 0
+same 9
+link_states resolved 6->6
+link_states broken 1->1
+link_states ambiguous 1->1
+link_states fragment_missing 1->1
+orphan_notes 4->4
+```
+
+`plan --rules --explain` は、規則ごとの一致件数（1 件も合わない規則も
+出ます）と、どの規則にも決められなかったノートの行を足します:
+
+```console
+$ sieve-notes plan examples/vault_health --rules rules.txt --explain
+rule 1 matched=0
+rule 2 matched=0
+rule 3 matched=4
+move a/x.md -> lonely rule=3
+...
+unmatched a.md
+unmatched b.md
+```
+
+`rules.txt` の中身:
+
+```
+tag:plan => tagged
+links-to:index => hub
+orphan => lonely
+```
 
 ## 使い方の例
 
 - `sieve-notes index PATH` — vault の関係の観測。
   `--strict` は切れたリンク・あいまいな解決・見つからない断片があったとき
-  終了符号 1 で終わります。`--no-names` はリンク先の名前を出さない形にします。
+  終了符号 1 で終わります。`--no-names` はリンク先の名前を出さない形、
+  `--scope FOLDER` は vault 全体の解決から 1 フォルダだけを報告する形、
+  `--explain` は切れたリンクに理由を付ける形にします。
+- `sieve-notes diagnose PATH` — vault の所見。種類ごとの件数が先頭です。
+  `--strict` は所見が 1 件でもあれば終了符号 1 で終わります。
+  `--no-names` は名前を出しません。
+- `sieve-notes find PATH --where PRED [--where PRED ...]` — `plan` と同じ
+  述語に合うノートの一覧（AND 結合）。
+- `sieve-notes diff PATH_A PATH_B` — 2 つの vault の観察の差
+  （本文の行差分ではありません）。
 - `sieve-notes blocks FILE` — 1 つのノートのブロックの木。
   `--dialect auto|document|outline` で方言を指定できます。
 - `sieve-notes convert FILE --to outline|document -o OUT` — 変換。
-  `--indent tab|2|4` で項目の字下げの文字を選びます（既定は空白 2 個）。
+  `--indent tab|2|4` で項目の字下げの文字を選び（既定は空白 2 個）、
+  `--check` は往復の構造を何も書かずに確かめます。
 - `sieve-notes graph PATH` — リンク関係の図
   （`--view links|folders|tree`、`--format svg|dot|mermaid|json`、
   `--scope DIR`、`--depth N`、`--max-nodes N`、`--no-names`、`-o FILE`）。
 - `sieve-notes plan PATH` — 置き場所と並び順の計画
   （`--rules FILE`、`--order name|links|backlinks|heading|size`、
-  `--order-file FILE`、`--reverse`、`--strict`）。
+  `--order-file FILE`、`--reverse`、`--strict`、`--rules` と併せて `--explain`）。
 - `sieve-notes tags PATH` — タグの件数
   （`--notes`、`--no-names`、`--include-hidden-dirs`）。
 - `sieve-notes --self-check` — 同梱の小さな試料で、観測と変換が
   期待どおりか確かめます（終了符号 0 / 1 / 2）。
 
-Python からは `index_vault` / `block_tree` / `convert_text` /
-`graph_vault` / `plan_vault` / `tags_vault` の 6 つの関数が同じ形
+Python からは `index_vault` / `diagnose_vault` / `find_vault` /
+`diff_vaults` / `block_tree` / `convert_text` / `convert_check` /
+`graph_vault` / `plan_vault` / `tags_vault` の 10 個の関数が同じ形
 （`notes_version: 1`）を返します。
 
 ## 対応する書式
@@ -246,11 +409,13 @@ Python からは `index_vault` / `block_tree` / `convert_text` /
 書式ごとの出所と、この版の扱いは docs の下にあります:
 `docs/formats.md`（対応する書式と公式の文書の出所）・
 `docs/vocabulary.md`（閉じた語彙と出力の契約）・
-`docs/resolution.md`（リンクの解決の規則）・
-`docs/convert.md`（変換の規則と性質）・
-`docs/graph.md`（リンク関係の図）・
+`docs/resolution.md`（リンクの解決の規則とリンクの理由）・
+`docs/convert.md`（変換の規則と性質と往復の点検）・
+`docs/graph.md`（リンク関係の図と連結成分）・
 `docs/plan.md`（置き場所と並び順の計画）・
-`docs/tags.md`（タグと `tag:` 述語）。
+`docs/tags.md`（タグと `tag:` 述語）・
+`docs/diagnose.md`（vault の所見）・`docs/find.md`（述語での一覧）・
+`docs/diff.md`（vault の比較）。
 
 ## ライセンス
 
