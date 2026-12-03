@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.4.0 are limited to the
+The words that appear in the output of Sieve Notes 0.5.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -111,9 +111,11 @@ those four. The number of excluded folders is reported as `excluded_dirs`
 
 The `graph` JSON carries `view`, `nodes` (`id`, `path`, `kind`, and
 `internal_links` in the `folders` view), `edges` (`from`, `to`, `links`) and
-`totals` (`nodes`, `edges`, `links_outside_scope`). The node identifiers are
-`n1`, `n2`, ... in node order, shared by all formats; with `--no-names` the
-`path` value is the identifier. See `docs/graph.md`.
+`totals` (`nodes`, `edges`, `links_outside_scope`). In the `links` view it
+also carries `components` (`id` `c1`..., `size`, `paths`), `cycles` (`id`
+`s1`..., size 2 or more), `isolated` and the three counts in `totals`. The
+node identifiers are `n1`, `n2`, ... in node order, shared by all formats;
+with `--no-names` the `path` value is the identifier. See `docs/graph.md`.
 
 ## Tag words
 
@@ -139,16 +141,52 @@ The `graph` JSON carries `view`, `nodes` (`id`, `path`, `kind`, and
 The `plan` JSON carries `mode` (`rules` or `order`), and for `rules` the
 `totals`, `plans`, `links_before`, `links_after`, `transitions` (pairs of
 link-state words joined by `→`) and `changed_links` (`note`, `line`,
-`link_type`, `from`, `to`). For `order` it carries `key`, `folders` and
-`unresolved_lines`. See `docs/plan.md`.
+`link_type`, `from`, `to`). With `--explain` it also carries `rule_matches`
+(`rule`, `matched`) and `unmatched_notes` (`path`). For `order` it carries
+`key`, `folders` and `unresolved_lines`. See `docs/plan.md`.
+
+## Finding kinds (`diagnose`, exactly seven)
+
+`broken_link`, `ambiguous_link`, `fragment_missing`, `orphan_note`,
+`duplicate_name`, `empty_note`, `skipped_file`. A finding row carries
+`note`, `line` (0 = the whole note), `kind`, and where they apply `name`
+(the link target name, the folded duplicate name or the skip reason) and
+`paths` (the members of a `duplicate_name` group). See `docs/diagnose.md`.
+
+## Link reasons (`index --explain`, exactly nine)
+
+`no_such_note`, `no_such_attachment`, `empty_target`, `no_such_block_id`,
+`heading_missing`, `block_id_missing`, `several_notes`,
+`several_attachments`, `several_block_owners`. A `several_*` row also
+carries `candidates` (the ascending candidate paths). See
+`docs/resolution.md`.
+
+## Note diff states (`diff`, exactly four)
+
+`added`, `removed`, `changed`, `same`. A `changed` row carries `fields`
+(`field`, `a`, `b`); the field names are the `index` per-note fields
+(`links.<state>`, `links_by_type.<kind>`, `backlinks`, `collapsed_blocks`,
+`comments`, `math_blocks`, `math_inline`) and `tags`. See `docs/diff.md`.
+
+## Round-trip results (`convert --check`, exactly two)
+
+`same`, `differs`. The check also reports `blocks_shifted` (the number of
+blocks that do not line up after the round trip). See `docs/convert.md`.
 
 ## Exit codes
 
 - `index`: 0 = ran / 1 = with `--strict`, at least one of `broken`,
   `ambiguous` or `fragment_missing` is present / 2 = cannot run.
+- `diagnose`: 0 = ran / 1 = with `--strict`, at least one finding is
+  present / 2 = cannot run.
+- `find`: **0 = ran (an empty list is a result) / 2 = cannot run** (1 is
+  not used).
+- `diff`: **0 = compared (a difference is a result) / 2 = cannot run** (1
+  is not used).
 - `blocks`: **0 = ran / 2 = cannot run** (1 is not used).
-- `convert`: 0 = converted / 1 = with `--strict`, something was kept or
-  changed shape / 2 = cannot run.
+- `convert`: 0 = converted, or with `--check` the round trip is `same` /
+  1 = with `--strict`, something was kept or changed shape, or with
+  `--check` the round trip is `differs` / 2 = cannot run.
 - `graph`: **0 = emitted / 2 = cannot run** (1 is not used).
 - `plan`: 0 = printed / 1 = with `--strict` and `--rules`, at least one
   `move` or `blocked_collision` / 2 = cannot run.
@@ -157,10 +195,14 @@ link-state words joined by `→`) and `changed_links` (`note`, `line`,
 ## Output contract (`notes_version: 1`)
 
 - Output with `--format json` always contains `"notes_version": 1`.
-- The public functions `index_vault(path, ...)`,
-  `block_tree(text=None, *, path=None, dialect="auto")` and
-  `convert_text(text, to, *, indent="2", strict=False)` return a dict in the
-  same shape as the CLI (`convert_text` additionally returns `output_text`).
+- The public functions `index_vault(path, ...)`, `block_tree(text=None, *,
+  path=None, dialect="auto")`, `convert_text(text, to, *, indent="2",
+  strict=False)`, `graph_vault(path, ...)`, `plan_vault(path, ...)` and
+  `tags_vault(path, ...)` return a dict in the same shape as the CLI
+  (`convert_text` additionally returns `output_text`). The 0.5.0 commands
+  add the functions `diagnose_vault(path, ...)`, `find_vault(path, *,
+  predicates=[...])`, `diff_vaults(path_a, path_b, ...)` and
+  `convert_check(path, to, ...)`, all with the same contract.
 - No absolute path appears in the output. Paths are relative to the given
   folder (POSIX form, `/` separated).
 - Per-note fields of `index`: relative path, link counts (by state), counts by

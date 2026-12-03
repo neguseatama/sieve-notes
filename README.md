@@ -1,4 +1,4 @@
-# Sieve Notes v0.4.0
+# Sieve Notes v0.5.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -17,6 +17,9 @@ note-taking app, called a vault below) and deterministically produces:
    which order the notes of a folder would stand, before anything is moved.
 6. **Tags** — how often each `#tag` mark and each frontmatter `tags` entry
    is used, per tag and per note, as an observation.
+7. **Vault health and comparisons** — the findings worth fixing before you
+   touch anything (`diagnose`), the notes that match predicates (`find`),
+   and the observation difference between two vaults (`diff`).
 
 It runs on the standard library alone (no runtime dependencies).
 Python 3.10 or later. It works offline and sends no telemetry.
@@ -38,7 +41,42 @@ broken a.md:7 wikilink broken ghost
 ```
 
 `index` observes the relations of the whole vault. For machines use
-`--format json` (the `notes_version: 1` contract).
+`--format json` (the `notes_version: 1` contract). `--scope FOLDER`
+reports one folder out of the whole-vault resolution (the backlinks from
+outside the scope are kept), and `--explain` adds the `reason` of every
+broken link, with the `candidates` paths when a name matches several notes:
+
+```console
+$ sieve-notes index examples/vault_wikilink --scope ideas
+notes 1
+links wikilink=1 embed=0 markdown_link=0 block_ref=0
+link_states resolved=1 broken=0 ambiguous=0 fragment_missing=0
+orphan_notes 0
+excluded_dirs 0
+skipped symlink_skipped=0 too_large=0 unreadable=0 unsupported_encoding=0 file_limit=0
+math_blocks 0
+math_inline 0
+note ideas/plan.md resolved=1 broken=0 ambiguous=0 fragment_missing=0 backlinks=3 collapsed=0 comments=0 math_blocks=0 math_inline=0
+```
+
+```console
+$ sieve-notes index examples/vault_health --explain
+notes 9
+links wikilink=9 embed=0 markdown_link=0 block_ref=0
+link_states resolved=6 broken=1 ambiguous=1 fragment_missing=1
+orphan_notes 4
+excluded_dirs 0
+skipped symlink_skipped=0 too_large=0 unreadable=0 unsupported_encoding=0 file_limit=0
+math_blocks 0
+math_inline 0
+note d.md resolved=1 broken=1 ambiguous=1 fragment_missing=1 backlinks=0 collapsed=0 comments=0 math_blocks=0 math_inline=0
+broken d.md:2 wikilink ambiguous x reason=several_notes candidates=a/x.md,b/x.md
+broken d.md:3 wikilink broken nope reason=no_such_note
+broken d.md:4 wikilink fragment_missing a#無い見出し reason=heading_missing
+```
+
+(the full listing also carries the other note rows; the three broken links
+of `d.md` are the interesting rows here)
 
 The graph of the bundled example vault (`examples/vault_wikilink`), drawn by
 `graph` itself:
@@ -49,6 +87,28 @@ The graph of the bundled example vault (`examples/vault_wikilink`), drawn by
 $ sieve-notes graph ./vault --view links --format json
 {
   "command": "graph",
+  "components": [
+    {
+      "id": "c1",
+      "paths": [
+        "daily/2026-11-28.md",
+        "ideas/plan.md",
+        "index.md"
+      ],
+      "size": 3
+    }
+  ],
+  "cycles": [
+    {
+      "id": "s1",
+      "paths": [
+        "daily/2026-11-28.md",
+        "ideas/plan.md",
+        "index.md"
+      ],
+      "size": 3
+    }
+  ],
   "edges": [
     {
       "from": "n1",
@@ -72,6 +132,7 @@ $ sieve-notes graph ./vault --view links --format json
     }
   ],
   "exit_code": 0,
+  "isolated": [],
   "nodes": [
     {
       "id": "n1",
@@ -91,7 +152,10 @@ $ sieve-notes graph ./vault --view links --format json
   ],
   "notes_version": 1,
   "totals": {
+    "components": 1,
+    "cycles": 1,
     "edges": 4,
+    "isolated": 0,
     "links_outside_scope": 0,
     "nodes": 3
   },
@@ -101,9 +165,11 @@ $ sieve-notes graph ./vault --view links --format json
 
 `graph` shows the same relations as a picture or text. The nodes are `n1`,
 `n2`, ... in a fixed order, the same in every format, so the picture and the
-JSON can be joined. `--no-names` shares the structure without the note
-names, and `--max-nodes` (default 200) stops with an error instead of
-drawing a huge graph.
+JSON can be joined. The `links` JSON also carries `components` (weakly
+connected groups, `c1`...), `cycles` (groups whose notes reach each other,
+`s1`...) and `isolated` (the notes without an edge). `--no-names` shares the
+structure without the note names, and `--max-nodes` (default 200) stops with
+an error instead of drawing a huge graph.
 
 ```console
 $ sieve-notes plan ./vault --rules rules.txt
@@ -211,30 +277,130 @@ output plan-outline.md
 ```
 
 `convert` converts between the document form and the outline form.
-It never overwrites an existing output file (exit code 2).
+It never overwrites an existing output file (exit code 2). `--check`
+converts to the other dialect and back and reports whether the block
+structure survives the round trip, without writing anything:
+
+```console
+$ sieve-notes convert examples/vault_mixed/overview.md --to outline --check
+round_trip same
+blocks_shifted 0
+```
+
+A round trip that moves a block (for example the `collapsed::` / `id::`
+property lines of an outline) reports `round_trip differs` and the number
+of shifted blocks, with exit code 1.
+
+The bundled health vault (`examples/vault_health`, nine notes with a cycle,
+an ambiguous name, a missing note and a missing heading):
+
+```console
+$ sieve-notes diagnose examples/vault_health
+broken_link 1
+ambiguous_link 1
+fragment_missing 1
+orphan_note 4
+duplicate_name 1
+empty_note 0
+skipped_file 0
+a/x.md:0 orphan_note
+a/x.md:0 duplicate_name x a/x.md,b/x.md
+b/x.md:0 orphan_note
+d.md:0 orphan_note
+d.md:2 ambiguous_link x
+d.md:3 broken_link nope
+d.md:4 fragment_missing a#無い見出し
+e.md:0 orphan_note
+```
+
+`diagnose` counts the findings per kind first and then lists them, one row
+per finding (line 0 means the finding is about the whole note; the two
+notes named `x` form the `duplicate_name` group). `--strict` exits 1 when
+any finding is present.
+
+`find` lists the notes that match predicates — the same eight predicates as
+`plan`, one `--where` per predicate, joined with AND:
+
+```console
+$ sieve-notes find examples/vault_wikilink --where tag:plan
+notes 2
+daily/2026-11-28.md
+index.md
+```
+
+`diff` compares the observations of two vaults — the notes that were added,
+removed or changed (the `index` record or the tag set), and the aggregate
+difference of the link states and the orphan count. It is not a line diff
+of the bodies:
+
+```console
+$ sieve-notes diff examples/vault_health examples/vault_health
+added 0
+removed 0
+changed 0
+same 9
+link_states resolved 6->6
+link_states broken 1->1
+link_states ambiguous 1->1
+link_states fragment_missing 1->1
+orphan_notes 4->4
+```
+
+`plan --rules --explain` adds the per-rule match counts (rules that matched
+nothing included) and one row per note that no rule decided:
+
+```console
+$ sieve-notes plan examples/vault_health --rules rules.txt --explain
+rule 1 matched=0
+rule 2 matched=0
+rule 3 matched=4
+move a/x.md -> lonely rule=3
+...
+unmatched a.md
+unmatched b.md
+```
+
+with `rules.txt`:
+
+```
+tag:plan => tagged
+links-to:index => hub
+orphan => lonely
+```
 
 ## Examples
 
 - `sieve-notes index PATH` — observe the vault relations.
   `--strict` exits 1 when a broken link, an ambiguous resolution or a
-  missing fragment is present. `--no-names` omits the link target names.
+  missing fragment is present. `--no-names` omits the link target names,
+  `--scope FOLDER` reports one folder out of the whole-vault resolution and
+  `--explain` adds the reason of every broken link.
+- `sieve-notes diagnose PATH` — the health findings, counts per kind first.
+  `--strict` exits 1 when any finding is present; `--no-names` omits the
+  names.
+- `sieve-notes find PATH --where PRED [--where PRED ...]` — the notes that
+  match the predicates of `plan`, joined with AND.
+- `sieve-notes diff PATH_A PATH_B` — the difference between two vault
+  observations (not a line diff of the bodies).
 - `sieve-notes blocks FILE` — the block tree of one note.
   `--dialect auto|document|outline` selects the dialect.
 - `sieve-notes convert FILE --to outline|document -o OUT` — conversion.
-  `--indent tab|2|4` selects the item indentation (the default is two spaces).
+  `--indent tab|2|4` selects the item indentation (the default is two
+  spaces); `--check` reports the round trip without writing.
 - `sieve-notes graph PATH` — the link graph
   (`--view links|folders|tree`, `--format svg|dot|mermaid|json`,
   `--scope DIR`, `--depth N`, `--max-nodes N`, `--no-names`, `-o FILE`).
 - `sieve-notes plan PATH` — a placement or order plan
   (`--rules FILE`, `--order name|links|backlinks|heading|size`,
-  `--order-file FILE`, `--reverse`, `--strict`).
+  `--order-file FILE`, `--reverse`, `--strict`, `--explain` with `--rules`).
 - `sieve-notes tags PATH` — the tag counts
   (`--notes`, `--no-names`, `--include-hidden-dirs`).
 - `sieve-notes --self-check` — verifies the bundled small sample
   (exit codes 0 / 1 / 2).
 
-From Python, the six functions `index_vault` / `block_tree` /
-`convert_text` / `graph_vault` / `plan_vault` / `tags_vault` return the
+From Python, the ten functions `index_vault` / `diagnose_vault` /
+`find_vault` / `diff_vaults` / `block_tree` / `convert_text` /
+`convert_check` / `graph_vault` / `plan_vault` / `tags_vault` return the
 same shape (`notes_version: 1`).
 
 ## Supported formats
@@ -254,11 +420,13 @@ same shape (`notes_version: 1`).
 The sources per format and the rules of this version live in docs:
 `docs/formats.md` (supported formats and their official sources),
 `docs/vocabulary.md` (the closed vocabulary and the output contract),
-`docs/resolution.md` (the link resolution rules),
-`docs/convert.md` (the conversion rules and properties),
-`docs/graph.md` (the link graph),
-`docs/plan.md` (the placement and order plans) and
-`docs/tags.md` (the tags and the `tag:` predicate).
+`docs/resolution.md` (the link resolution rules and the link reasons),
+`docs/convert.md` (the conversion rules, properties and the round-trip
+check), `docs/graph.md` (the link graph and its components),
+`docs/plan.md` (the placement and order plans),
+`docs/tags.md` (the tags and the `tag:` predicate),
+`docs/diagnose.md` (the health findings), `docs/find.md` (the predicate
+search) and `docs/diff.md` (the vault comparison).
 
 ## License
 
