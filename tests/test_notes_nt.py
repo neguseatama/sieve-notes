@@ -1,5 +1,5 @@
-"""Sieve Notes 0.3.1 — acceptance tests for observation, block trees,
-conversion, and the graph and plan commands.
+"""Sieve Notes 0.4.0 — acceptance tests for observation, block trees,
+conversion, and the graph, plan and tags commands.
 
 Conventions:
     - Expected paths are built with as_posix() (OS independent).
@@ -906,7 +906,7 @@ class NT_T14_PackagingZeroDeps(unittest.TestCase):
                              if n.endswith(".dist-info/METADATA")][0]
                 meta = zf.read(meta_name).decode("utf-8")
             self.assertIn("Name: sieve-notes", meta)
-            self.assertIn("Version: 0.3.1", meta)
+            self.assertIn("Version: 0.4.0", meta)
             self.assertIn("License-Expression: MIT", meta)
             self.assertNotIn("Requires-Dist:", meta)
             with tempfile.TemporaryDirectory() as vd:
@@ -939,11 +939,11 @@ class NT_T15_VersionDocsPublicTextAndRelease(unittest.TestCase):
     """Version, README, docs, public text check and the structure of release.yml."""
 
     def test_version_pins_agree(self):
-        self.assertEqual(sieve_notes.__version__, "0.3.1")
+        self.assertEqual(sieve_notes.__version__, "0.4.0")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.3.1"', pyproject)
+        self.assertIn('version = "0.4.0"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.3.1]"))
+        self.assertTrue(changelog.startswith("## [0.4.0]"))
 
     def test_public_text_checker_clean_zero_findings(self):
         proc = subprocess.run(
@@ -1696,9 +1696,9 @@ class NT_T24_VersionChangelogDocsMath(unittest.TestCase):
     (the tests ride with the files they describe)."""
 
     def test_version_pins_agree(self):
-        self.assertEqual(sieve_notes.__version__, "0.3.1")
+        self.assertEqual(sieve_notes.__version__, "0.4.0")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.3.1"', pyproject)
+        self.assertIn('version = "0.4.0"', pyproject)
 
     def test_changelog_newest_section_has_three_to_five_items(self):
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
@@ -1708,21 +1708,21 @@ class NT_T24_VersionChangelogDocsMath(unittest.TestCase):
         self.assertLessEqual(len(items), 5)
         self.assertIn("math_blocks", changelog)
 
-    def test_readmes_describe_math_and_drop_tags(self):
+    def test_readmes_describe_math_and_tags(self):
         en = (REPO / "README.md").read_text(encoding="utf-8")
         ja = (REPO / "README.ja.md").read_text(encoding="utf-8")
         self.assertIn("- Math (inline `$…$`, display `$$…$$`)", en)
-        self.assertNotIn("- Tags\n", en)
+        self.assertIn("- Tags (`#tag` in bodies, `tags` in frontmatter)", en)
         self.assertIn("- 数式（インライン `$…$`、表示 `$$…$$`）", ja)
-        self.assertNotIn("- タグ\n", ja)
-        self.assertEqual(en.count("# Sieve Notes v0.3.1"), 1)
-        self.assertEqual(ja.count("# Sieve Notes v0.3.1"), 1)
+        self.assertIn("- タグ（本文の `#タグ` と frontmatter の `tags`）", ja)
+        self.assertEqual(en.count("# Sieve Notes v0.4.0"), 1)
+        self.assertEqual(ja.count("# Sieve Notes v0.4.0"), 1)
 
-    def test_docs_describe_math_and_drop_tags(self):
+    def test_docs_describe_math_and_tags(self):
         formats = (REPO / "docs" / "formats.md").read_text(encoding="utf-8")
         self.assertIn("Math (inline `$…$`, display `$$…$$`)", formats)
-        self.assertNotIn("| Tags ", formats)
-        self.assertNotIn("https://obsidian.md/help/tags", formats)
+        self.assertIn("| Tags ", formats)
+        self.assertIn("https://obsidian.md/help/tags", formats)
         self.assertTrue(formats.rstrip().endswith(
             "This project is not affiliated with or endorsed by them."))
         vocab = (REPO / "docs" / "vocabulary.md").read_text(encoding="utf-8")
@@ -2941,11 +2941,11 @@ class NT_T40_VersionDocsVocabularyAndReadme(unittest.TestCase):
     vocabulary document agrees with the implementation."""
 
     def test_version_pins_agree(self):
-        self.assertEqual(sieve_notes.__version__, "0.3.1")
+        self.assertEqual(sieve_notes.__version__, "0.4.0")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.3.1"', pyproject)
+        self.assertIn('version = "0.4.0"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.3.1]"))
+        self.assertTrue(changelog.startswith("## [0.4.0]"))
 
     def test_closed_word_lists_in_the_implementation(self):
         self.assertEqual(sieve_notes.GRAPH_VIEWS, ("links", "folders", "tree"))
@@ -2954,7 +2954,7 @@ class NT_T40_VersionDocsVocabularyAndReadme(unittest.TestCase):
         self.assertEqual(sieve_notes.NODE_KINDS, ("note", "folder"))
         self.assertEqual(sieve_notes.PLAN_PREDICATES,
                          ("name", "path", "property", "links-to",
-                          "linked-from", "orphan", "any"))
+                          "linked-from", "tag", "orphan", "any"))
         self.assertEqual(sieve_notes.PLAN_ORDER_KEYS,
                          ("name", "links", "backlinks", "heading", "size"))
         self.assertEqual(sieve_notes.PLAN_STATES,
@@ -2968,7 +2968,8 @@ class NT_T40_VersionDocsVocabularyAndReadme(unittest.TestCase):
         section = changelog.split("\n## [", 1)[0]
         items = [l for l in section.split("\n") if l.startswith("- ")]
         self.assertTrue(3 <= len(items) <= 5)
-        self.assertIn("`graph`", section)
+        self.assertIn("`tags`", section)
+        self.assertIn("`graph`", changelog)  # graph rides in its 0.3.0 section
         self.assertIn("`plan`", changelog)  # plan rides in its 0.3.0 section
         lowered = section.lower()
         for word in ("unittest", "mbox", " ci ", "release.yml"):
@@ -2978,11 +2979,14 @@ class NT_T40_VersionDocsVocabularyAndReadme(unittest.TestCase):
         vocab = (REPO / "docs" / "vocabulary.md").read_text(encoding="utf-8")
         for word in ("links", "folders", "tree", "svg", "dot", "mermaid",
                      "note", "folder", "internal_links", "links_outside_scope",
-                     "links-to", "linked-from", "orphan", "any",
+                     "links-to", "linked-from", "tag", "orphan", "any",
                      "backlinks", "heading", "size", "move", "stay",
                      "unmatched", "blocked_collision", "too_many_nodes",
                      "invalid_rules", "bad_syntax", "unknown_predicate",
-                     "bad_glob", "bad_destination", "too_many_rules"):
+                     "bad_glob", "bad_destination", "too_many_rules",
+                     "inline", "frontmatter", "occurrences", "note_tags",
+                     "notes_with_tags", "tags_distinct", "tag_occurrences",
+                     "frontmatter_ignored"):
             self.assertIn(f"`{word}`", vocab)
 
     def test_docs_carry_the_new_commands(self):
@@ -3001,13 +3005,15 @@ class NT_T40_VersionDocsVocabularyAndReadme(unittest.TestCase):
     def test_readme_example_outputs_match_the_real_output(self):
         en = (REPO / "README.md").read_text(encoding="utf-8")
         ja = (REPO / "README.ja.md").read_text(encoding="utf-8")
-        self.assertEqual(en.count("# Sieve Notes v0.3.1"), 1)
-        self.assertEqual(ja.count("# Sieve Notes v0.3.1"), 1)
+        self.assertEqual(en.count("# Sieve Notes v0.4.0"), 1)
+        self.assertEqual(ja.count("# Sieve Notes v0.4.0"), 1)
         for text in (en, ja):
             self.assertIn("sieve-notes graph", text)
             self.assertIn("sieve-notes plan", text)
+            self.assertIn("sieve-notes tags", text)
             self.assertIn("examples/graph-links.svg", text)
             self.assertIn("path:daily/*", text)
+            self.assertIn("tag:inbox => inbox", text)
         graph_json = run_cli(["graph", str(EX_VAULTS / "vault_wikilink"),
                               "--view", "links", "--format", "json"]).stdout
         self.assertIn(graph_json.strip(), en)
@@ -3212,6 +3218,948 @@ class NT_T43_DocVersionsMatchPyproject(unittest.TestCase):
         self.assertNotIn("sieve_notes-0.", text,
                          "artifact names are not hardcoded")
         self.assertIn("pyproject.toml", text)
+
+# --------------------------------------------------------------- 0.4.0: tags
+
+
+class NT_T44_TagBodyRules(unittest.TestCase):
+    """The tag rule examples for `#tag` lines in note bodies, identical for
+    the document and the outline dialect, and the name unification (NFC
+    normalization, casefold)."""
+
+    LINES = [
+        ("#tag", [("tag", 1)]),
+        ("text #a/b と #C", [("a/b", 1), ("c", 1)]),
+        ("# Title", []),
+        ("## h #t", [("t", 1)]),
+        ("#1984", []),
+        ("#y1984", [("y1984", 1)]),
+        ("#2024-01", [("2024-01", 1)]),
+        ("#a_b-c", [("a_b-c", 1)]),
+        ("a#b", []),
+        ("http://x/#frag", []),
+        ("[[n#h]] #z", [("z", 1)]),
+        ("(see #tag)", [("tag", 1)]),
+        ("\\#tag", []),
+        ("これは #タグです。", [("タグです", 1)]),
+        ("#日本語/子 end", [("日本語/子", 1)]),
+        ("&#39; #ok", [("ok", 1)]),
+        ("#a/", [("a", 1)]),
+        ("#🔥", [("🔥", 1)]),
+        ("#a #a #A", [("a", 3)]),
+        ("#\n#/", []),
+        ("#カ\u3099", [("ガ", 1)]),
+        ("#ß #SS", [("ss", 2)]),
+    ]
+
+    def _names(self, data):
+        return [(t["name"], t["occurrences"]) for t in data["tags"]]
+
+    def test_document_and_outline_agree(self):
+        with tempfile.TemporaryDirectory() as td:
+            for dialect in ("document", "outline"):
+                for i, (line, expected) in enumerate(self.LINES):
+                    with self.subTest(dialect=dialect, line=line):
+                        vault = Path(td) / f"{dialect}{i:02d}"
+                        vault.mkdir()
+                        text = line if dialect == "document" else \
+                            "- " + line.replace("\n", "\n- ")
+                        (vault / "a.md").write_text(text + "\n",
+                                                    encoding="utf-8")
+                        proc, data = jrun(["tags", str(vault)])
+                        self.assertEqual(proc.returncode, 0, proc.stdout)
+                        self.assertEqual(self._names(data), expected)
+                        occ = sum(n for _s, n in expected)
+                        self.assertEqual(data["totals"]["notes"], 1)
+                        self.assertEqual(
+                            data["totals"]["notes_with_tags"],
+                            1 if expected else 0)
+                        self.assertEqual(data["totals"]["tags_distinct"],
+                                         len(expected))
+                        self.assertEqual(data["totals"]["tag_occurrences"],
+                                         occ)
+                        self.assertEqual(data["totals"]["frontmatter_ignored"],
+                                         0)
+
+    def test_nfc_casefold_key_of_the_implementation(self):
+        self.assertEqual(sieve_notes._tag_key("Ａｂ/C\ufb01n"),
+                         unicodedata.normalize("NFC", "Ａｂ/C\ufb01n").casefold())
+        self.assertEqual(sieve_notes._valid_tag_name("a_b-c/日"), True)
+        self.assertEqual(sieve_notes._valid_tag_name("1984"), False)
+        self.assertEqual(sieve_notes._valid_tag_name("2024-01"), True)
+        self.assertEqual(sieve_notes._valid_tag_name(""), False)
+        self.assertEqual(sieve_notes._valid_tag_name("a b"), False)
+
+
+class NT_T45_TagProtectedPlaces(unittest.TestCase):
+    """Tags are counted outside the protected ranges only (code fences,
+    inline code, math, `%%` comments, the frontmatter body) and the
+    preceding-character rule keeps link targets, URLs, escapes and
+    entities out; headings, quotes, lists, tables and callouts count."""
+
+    DOC = (
+        "---\n"
+        "desc: プロパティの中の #notag は数えない\n"
+        "tags:\n"
+        "  - fm/only\n"
+        "---\n"
+        "\n"
+        "# 見出し #head\n"
+        "\n"
+        "`#inline` のコードの中\n"
+        "\n"
+        "`x #incode` もコードの中\n"
+        "\n"
+        "```\n"
+        "#fence の中\n"
+        "```\n"
+        "\n"
+        "$a #m$ の数式の中\n"
+        "\n"
+        "$$\n"
+        "#disp\n"
+        "$$\n"
+        "\n"
+        "%% ブロックのコメント #cm1\n"
+        "#cm2 %%\n"
+        "\n"
+        "%% インライン #ip %% の外 #afterip\n"
+        "\n"
+        "> 引用 #quote\n"
+        "\n"
+        "- リスト #list\n"
+        "  続き #cont\n"
+        "\n"
+        "| 表 | #table |\n"
+        "| --- | --- |\n"
+        "| セル #cell | x |\n"
+        "\n"
+        "> [!note] コールアウト #callout\n"
+        "> 中身 #callbody\n"
+        "\n"
+        "[[n#h]] と [t](#s) と http://x/#frag と \\#esc と "
+        "&#39; の外 #plain\n"
+    )
+
+    OUTLINE = (
+        "- 見出し風の項目 #ohead\n"
+        "  - ```py\n"
+        "    #ofence\n"
+        "    ```\n"
+        "  - $$\n"
+        "    #omath\n"
+        "    $$\n"
+        "  - %% コメント項目 #ocomment %%\n"
+        "  - 有効な項目 #ook\n"
+        "    - ネストした項目 #onest\n"
+    )
+
+    EXPECTED_DOC = {
+        "fm/only": {"inline": 0, "frontmatter": 1, "occurrences": 1},
+        "head": {"inline": 1, "frontmatter": 0, "occurrences": 1},
+        "quote": {"inline": 1, "frontmatter": 0, "occurrences": 1},
+        "list": {"inline": 1, "frontmatter": 0, "occurrences": 1},
+        "cont": {"inline": 1, "frontmatter": 0, "occurrences": 1},
+        "table": {"inline": 1, "frontmatter": 0, "occurrences": 1},
+        "cell": {"inline": 1, "frontmatter": 0, "occurrences": 1},
+        "callout": {"inline": 1, "frontmatter": 0, "occurrences": 1},
+        "callbody": {"inline": 1, "frontmatter": 0, "occurrences": 1},
+        "plain": {"inline": 1, "frontmatter": 0, "occurrences": 1},
+        "afterip": {"inline": 1, "frontmatter": 0, "occurrences": 1},
+    }
+
+    EXPECTED_OUTLINE = {
+        "ohead": {"inline": 1, "frontmatter": 0, "occurrences": 1},
+        "ook": {"inline": 1, "frontmatter": 0, "occurrences": 1},
+        "onest": {"inline": 1, "frontmatter": 0, "occurrences": 1},
+    }
+
+    ABSENT = ("notag", "inline", "incode", "fence", "m", "disp", "cm1",
+              "cm2", "ip", "esc", "frag", "h", "s", "ofence", "omath",
+              "ocomment", "fminline")
+
+    def _tags_of(self, data):
+        return {t["name"]: {"inline": t["inline"],
+                            "frontmatter": t["frontmatter"],
+                            "occurrences": t["occurrences"]}
+                for t in data["tags"]}
+
+    def test_document_note_counts_and_protections(self):
+        with tempfile.TemporaryDirectory() as td:
+            vault = Path(td) / "v"
+            write_vault(vault, {"note.md": self.DOC})
+            proc, data = jrun(["tags", str(vault)])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertEqual(self._tags_of(data), self.EXPECTED_DOC)
+            self.assertEqual(data["totals"]["notes_with_tags"], 1)
+            self.assertEqual(data["totals"]["tag_occurrences"], 11)
+            self.assertEqual(data["totals"]["frontmatter_ignored"], 0)
+
+    def test_outline_note_counts_and_protections(self):
+        with tempfile.TemporaryDirectory() as td:
+            vault = Path(td) / "v"
+            write_vault(vault, {"note.md": self.OUTLINE})
+            proc, data = jrun(["tags", str(vault)])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertEqual(self._tags_of(data), self.EXPECTED_OUTLINE)
+
+    def test_protected_names_appear_nowhere(self):
+        with tempfile.TemporaryDirectory() as td:
+            vault = Path(td) / "v"
+            write_vault(vault, {"doc.md": self.DOC, "out.md": self.OUTLINE})
+            proc, data = jrun(["tags", str(vault)])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            names = {t["name"] for t in data["tags"]}
+            for absent in self.ABSENT:
+                self.assertNotIn(absent, names, absent)
+
+
+class NT_T46_FrontmatterTags(unittest.TestCase):
+    """The two read forms of the frontmatter `tags` list (block list and
+    one-line list), the item cleanup (whitespace, quotes, one leading
+    hash), the ignored items, the unread forms and the outline dialect
+    that never reads a property."""
+
+    N1 = ("---\n"
+          "tags:\n"
+          "  - work\n"
+          "  - work/deep\n"
+          "  - \"quoted\"\n"
+          "  - '#hash'\n"
+          "  - 1984\n"
+          "  - a b\n"
+          "  -\n"
+          "---\n"
+          "\n"
+          "本文 #body1\n")
+    N2 = ("---\n"
+          "tags: [a, \"b/c\", #d, 42, x y]\n"
+          "---\n"
+          "\n"
+          "本文 #body2\n")
+    N3 = ("---\n"
+          "tags: a, b\n"
+          "tags: a\n"
+          "Tags: [t1]\n"
+          "tag: [t2]\n"
+          "tags: [unclosed\n"
+          "meta:\n"
+          "  tags: [nested]\n"
+          "---\n"
+          "\n"
+          "本文 #body3\n")
+    N4 = ("---\n"
+          "tags: [outline/tag]\n"
+          "desc: プロパティ #fminline\n"
+          "---\n"
+          "\n"
+          "- 項目 #plain4\n")
+
+    def test_forms_ignored_items_and_outline(self):
+        with tempfile.TemporaryDirectory() as td:
+            vault = Path(td) / "v"
+            write_vault(vault, {"n1.md": self.N1, "n2.md": self.N2,
+                                "n3.md": self.N3, "n4.md": self.N4})
+            proc, data = jrun(["tags", str(vault), "--notes"])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertEqual(data["totals"]["notes"], 4)
+            self.assertEqual(data["totals"]["frontmatter_ignored"], 5)
+            self.assertEqual(data["totals"]["tags_distinct"], 11)
+            self.assertEqual(data["totals"]["tag_occurrences"], 11)
+            per_note = {n["path"]: n["tags"] for n in data["note_tags"]}
+            self.assertEqual([t["name"] for t in per_note["n1.md"]],
+                             ["body1", "hash", "quoted", "work", "work/deep"])
+            self.assertEqual([t["name"] for t in per_note["n2.md"]],
+                             ["a", "b/c", "body2", "d"])
+            self.assertEqual([t["name"] for t in per_note["n3.md"]],
+                             ["body3"])
+            self.assertEqual([t["name"] for t in per_note["n4.md"]],
+                             ["plain4"])
+            kinds = {t["name"]: (t["inline"], t["frontmatter"])
+                     for t in data["tags"]}
+            self.assertEqual(kinds["work"], (0, 1))
+            self.assertEqual(kinds["work/deep"], (0, 1))
+            self.assertEqual(kinds["quoted"], (0, 1))
+            self.assertEqual(kinds["hash"], (0, 1))
+            self.assertEqual(kinds["a"], (0, 1))
+            self.assertEqual(kinds["b/c"], (0, 1))
+            self.assertEqual(kinds["d"], (0, 1))
+            self.assertEqual(kinds["body1"], (1, 0))
+            self.assertEqual(kinds["body2"], (1, 0))
+            self.assertEqual(kinds["body3"], (1, 0))
+            self.assertEqual(kinds["plain4"], (1, 0))
+            for absent in ("outline/tag", "t1", "nested", "fminline", "1984",
+                           "a b", "x y", "unclosed", "42", "tag"):
+                self.assertNotIn(absent, kinds, absent)
+            # the outline note never reads a property: outline/tag is absent
+            self.assertEqual(data["totals"]["notes_with_tags"], 4)
+
+
+class NT_T47_TagsOutput(unittest.TestCase):
+    """The `tags` output on examples/vault_tags: totals, ordering, the
+    difference of notes and occurrences, the inline/frontmatter split,
+    nested tags as separate tags, --notes, --no-names, exclusions and
+    skips, and the closed error words; text and json."""
+
+    TEXT = (
+        "notes 4\n"
+        "notes_with_tags 4\n"
+        "tags_distinct 7\n"
+        "tag_occurrences 12\n"
+        "frontmatter_ignored 0\n"
+        "excluded_dirs 0\n"
+        "skipped symlink_skipped=0 too_large=0 unreadable=0 "
+        "unsupported_encoding=0 file_limit=0\n"
+        "inbox notes=3 occurrences=4\n"
+        "planning notes=1 occurrences=2\n"
+        "work/deep notes=1 occurrences=2\n"
+        "daily notes=1 occurrences=1\n"
+        "inbox/read-later notes=1 occurrences=1\n"
+        "work notes=1 occurrences=1\n"
+        "整理 notes=1 occurrences=1\n"
+    )
+
+    TEXT_NOTES = TEXT + (
+        "note index.md\n"
+        "  inbox occurrences=2\n"
+        "  planning occurrences=2\n"
+        "note journal.md\n"
+        "  daily occurrences=1\n"
+        "  inbox occurrences=1\n"
+        "note notes/ideas.md\n"
+        "  inbox occurrences=1\n"
+        "  inbox/read-later occurrences=1\n"
+        "  整理 occurrences=1\n"
+        "note notes/meeting.md\n"
+        "  work occurrences=1\n"
+        "  work/deep occurrences=2\n"
+    )
+
+    TEXT_NO_NAMES = (
+        "notes 4\n"
+        "notes_with_tags 4\n"
+        "tags_distinct 7\n"
+        "tag_occurrences 12\n"
+        "frontmatter_ignored 0\n"
+        "excluded_dirs 0\n"
+        "skipped symlink_skipped=0 too_large=0 unreadable=0 "
+        "unsupported_encoding=0 file_limit=0\n"
+        "t1 notes=3 occurrences=4\n"
+        "t2 notes=1 occurrences=2\n"
+        "t3 notes=1 occurrences=2\n"
+        "t4 notes=1 occurrences=1\n"
+        "t5 notes=1 occurrences=1\n"
+        "t6 notes=1 occurrences=1\n"
+        "t7 notes=1 occurrences=1\n"
+    )
+
+    TAGS = [
+        {"name": "inbox", "notes": 3, "occurrences": 4,
+         "inline": 3, "frontmatter": 1},
+        {"name": "planning", "notes": 1, "occurrences": 2,
+         "inline": 1, "frontmatter": 1},
+        {"name": "work/deep", "notes": 1, "occurrences": 2,
+         "inline": 1, "frontmatter": 1},
+        {"name": "daily", "notes": 1, "occurrences": 1,
+         "inline": 1, "frontmatter": 0},
+        {"name": "inbox/read-later", "notes": 1, "occurrences": 1,
+         "inline": 1, "frontmatter": 0},
+        {"name": "work", "notes": 1, "occurrences": 1,
+         "inline": 0, "frontmatter": 1},
+        {"name": "整理", "notes": 1, "occurrences": 1,
+         "inline": 1, "frontmatter": 0},
+    ]
+
+    NOTE_TAGS = [
+        {"path": "index.md", "tags": [
+            {"name": "inbox", "occurrences": 2},
+            {"name": "planning", "occurrences": 2}]},
+        {"path": "journal.md", "tags": [
+            {"name": "daily", "occurrences": 1},
+            {"name": "inbox", "occurrences": 1}]},
+        {"path": "notes/ideas.md", "tags": [
+            {"name": "inbox", "occurrences": 1},
+            {"name": "inbox/read-later", "occurrences": 1},
+            {"name": "整理", "occurrences": 1}]},
+        {"path": "notes/meeting.md", "tags": [
+            {"name": "work", "occurrences": 1},
+            {"name": "work/deep", "occurrences": 2}]},
+    ]
+
+    def test_json_contract(self):
+        proc, data = jrun(["tags", str(EX_VAULTS / "vault_tags")])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(data["notes_version"], 1)
+        self.assertEqual(data["command"], "tags")
+        self.assertEqual(data["totals"], {
+            "notes": 4, "notes_with_tags": 4, "tags_distinct": 7,
+            "tag_occurrences": 12, "frontmatter_ignored": 0,
+            "excluded_dirs": 0,
+            "skipped": {"symlink_skipped": 0, "too_large": 0,
+                        "unreadable": 0, "unsupported_encoding": 0,
+                        "file_limit": 0}})
+        self.assertEqual(data["tags"], self.TAGS)
+        self.assertNotIn("note_tags", data)
+        self.assertEqual(data["exit_code"], 0)
+
+    def test_text_shape(self):
+        proc = run_cli(["tags", str(EX_VAULTS / "vault_tags")])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(proc.stdout, self.TEXT)
+        proc = run_cli(["tags", str(EX_VAULTS / "vault_tags"), "--notes"])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(proc.stdout, self.TEXT_NOTES)
+
+    def test_notes_json_lists_every_note_by_path(self):
+        proc, data = jrun(["tags", str(EX_VAULTS / "vault_tags"), "--notes"])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(data["note_tags"], self.NOTE_TAGS)
+        with tempfile.TemporaryDirectory() as td:
+            vault = Path(td) / "v"
+            write_vault(vault, {"tagged.md": "here #x\n",
+                                "plain.md": "no tags here\n"})
+            proc, data = jrun(["tags", str(vault), "--notes"])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertEqual(data["note_tags"], [
+                {"path": "plain.md", "tags": []},
+                {"path": "tagged.md", "tags": [
+                    {"name": "x", "occurrences": 1}]}])
+            self.assertEqual(data["totals"]["notes_with_tags"], 1)
+
+    def test_no_names_replaces_display_names_only(self):
+        proc = run_cli(["tags", str(EX_VAULTS / "vault_tags"), "--no-names"])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(proc.stdout, self.TEXT_NO_NAMES)
+        proc, data = jrun(["tags", str(EX_VAULTS / "vault_tags"),
+                           "--no-names", "--notes"])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual([t["name"] for t in data["tags"]],
+                         [f"t{i}" for i in range(1, 8)])
+        self.assertEqual(data["note_tags"][2]["tags"],
+                         [{"name": "t1", "occurrences": 1},
+                          {"name": "t5", "occurrences": 1},
+                          {"name": "t7", "occurrences": 1}])
+
+    def test_excluded_dirs_and_symlinks_like_index(self):
+        with tempfile.TemporaryDirectory() as td:
+            vault = Path(td) / "v"
+            shutil.copytree(EX_VAULTS / "vault_tags", vault)
+            (vault / ".trash").mkdir()
+            (vault / ".trash" / "junk.md").write_text("#junk\n",
+                                                       encoding="utf-8")
+            proc, data = jrun(["tags", str(vault)])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertEqual(data["totals"]["excluded_dirs"], 1)
+            self.assertEqual(data["totals"]["notes"], 4)
+            self.assertNotIn("junk", {t["name"] for t in data["tags"]})
+            try:
+                os.symlink(vault / "index.md", vault / "link.md")
+            except OSError:
+                self.skipTest("symbolic links are not available")
+            proc, data = jrun(["tags", str(vault)])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertEqual(data["totals"]["skipped"]["symlink_skipped"], 1)
+            self.assertEqual(data["totals"]["notes"], 4)
+
+    def test_error_words_and_exit_codes(self):
+        with tempfile.TemporaryDirectory() as td:
+            file = Path(td) / "file.md"
+            file.write_text("#x\n", encoding="utf-8")
+            proc, data = jrun(["tags", str(Path(td) / "nope")])
+            self.assertEqual(proc.returncode, 2)
+            self.assertEqual(data["error"], "input_not_found")
+            self.assertEqual(data["exit_code"], 2)
+            proc, data = jrun(["tags", str(file)])
+            self.assertEqual(proc.returncode, 2)
+            self.assertEqual(data["error"], "not_a_directory")
+            proc, data = jrun(["tags", str(file), "--format", "yaml"])
+            self.assertEqual(proc.returncode, 2)
+            self.assertEqual(data["error"], "invalid_option")
+            proc, data = jrun(["tags"])
+            self.assertEqual(proc.returncode, 2)
+            self.assertEqual(data["error"], "invalid_option")
+            proc = run_cli(["tags", str(EX_VAULTS / "vault_tags"),
+                            "--format", "yaml"])
+            self.assertEqual(proc.returncode, 2)
+            self.assertEqual(
+                json.loads(proc.stdout)["error"], "invalid_option")
+
+class NT_T48_TagPredicate(unittest.TestCase):
+    """The eighth plan predicate `tag:NAME` matches the notes that carry
+    `NAME` or a nested tag below `NAME/`, sees body and frontmatter tags,
+    folds the name like the tags command, rejects invalid names with
+    `bad_syntax`, and leaves the plan contract unchanged."""
+
+    VAULT = {
+        "n1.md": "---\ntags: [work]\n---\n\n#work と #work/deep\n",
+        "n2.md": "---\ntags: [work/deep]\n---\n\n本文のみ\n",
+        "n3.md": "- #ab の項目\n  - #work/abc\n",
+        "n4.md": "#unrelated\n",
+    }
+
+    def _plan(self, td, rules_text):
+        rules = Path(td) / "rules.txt"
+        rules.write_text(rules_text, encoding="utf-8")
+        vault = Path(td) / "vault"
+        write_vault(vault, self.VAULT)
+        proc, data = jrun(["plan", str(vault), "--rules", str(rules)])
+        return proc, data
+
+    def test_prefix_match_and_fold(self):
+        with tempfile.TemporaryDirectory() as td:
+            proc, data = self._plan(td, "tag:work => w\n")
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertEqual([p["path"] for p in data["plans"]],
+                             ["n1.md", "n2.md", "n3.md"])
+            self.assertEqual(data["totals"],
+                             {"notes": 4, "move": 3, "stay": 0,
+                              "unmatched": 1, "blocked_collision": 0})
+            proc, data = self._plan(td, "tag:work/deep => d\n")
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertEqual([p["path"] for p in data["plans"]],
+                             ["n1.md", "n2.md"])
+            proc, data = self._plan(td, "tag:ab => x\n")
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertEqual([p["path"] for p in data["plans"]], ["n3.md"])
+            # the prefix must end at a `/` boundary: tag:a does not match ab
+            proc, data = self._plan(td, "tag:a => x\n")
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertEqual(data["plans"], [])
+
+    def test_hash_prefix_trailing_slash_and_case(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = self._plan(td, "tag:work => w\n")[1]
+            for rule in ("tag:WORK => w\n", "tag:#work => w\n",
+                         "tag:work/ => w\n", "tag:#Work/ => w\n"):
+                proc, data = self._plan(td, rule)
+                self.assertEqual(proc.returncode, 0, proc.stdout)
+                self.assertEqual(data["plans"], base["plans"], rule)
+
+    def test_bad_syntax_words(self):
+        with tempfile.TemporaryDirectory() as td:
+            for rule in ("tag:1984 => x\n", "tag: => x\n", "tag:a b => x\n",
+                         "tag:a+b => x\n", "tag:# => x\n", "tag:/ => x\n"):
+                proc, data = self._plan(td, rule)
+                self.assertEqual(proc.returncode, 2, rule)
+                self.assertEqual(data["error"], "invalid_rules", rule)
+                self.assertEqual(data["reason"], "bad_syntax", rule)
+                self.assertEqual(data["line"], 1, rule)
+
+    def test_unknown_predicate_and_eight_words(self):
+        self.assertEqual(len(sieve_notes.PLAN_PREDICATES), 8)
+        self.assertEqual(sieve_notes.PLAN_PREDICATES[-1], "any")
+        self.assertIn("tag", sieve_notes.PLAN_PREDICATES)
+        with tempfile.TemporaryDirectory() as td:
+            proc, data = self._plan(td, "taga:x => y\n")
+            self.assertEqual(proc.returncode, 2)
+            self.assertEqual(data["reason"], "unknown_predicate")
+
+    def test_plan_contract_shape_unchanged(self):
+        with tempfile.TemporaryDirectory() as td:
+            proc, data = self._plan(td, "tag:work => w\n")
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            self.assertEqual(set(data.keys()),
+                             {"notes_version", "command", "mode", "exit_code",
+                              "totals", "plans", "links_before",
+                              "links_after", "transitions", "changed_links"})
+            self.assertEqual(data["mode"], "rules")
+            self.assertEqual(data["exit_code"], 0)
+
+
+class NT_T49_ConvertKeepsTags(unittest.TestCase):
+    """Tags are body text for the converter: a canonical document with tags
+    round-trips byte for byte, every tag token survives verbatim, and no
+    extra kept_as_text_* or shape word appears."""
+
+    CANONICAL = (
+        "# 題 #top\n"
+        "\n"
+        "導入の段落です。 #intro\n"
+        "\n"
+        "- 項目 A #a/b\n"
+        "  - 子 A1 #c\n"
+        "- 項目 B\n"
+        "\n"
+        "```py\n"
+        "code = 1\n"
+        "code_two = 2\n"
+        "```\n"
+        "\n"
+        "| 列 A | 列 B |\n"
+        "| --- | --- |\n"
+        "| 1 | #cell |\n"
+        "\n"
+        "> 引用 1 行目 #q\n"
+        "> 引用 2 行目\n"
+    )
+    TWIN = (
+        "# 題\n"
+        "\n"
+        "導入の段落です。\n"
+        "\n"
+        "- 項目 A\n"
+        "  - 子 A1\n"
+        "- 項目 B\n"
+        "\n"
+        "```py\n"
+        "code = 1\n"
+        "code_two = 2\n"
+        "```\n"
+        "\n"
+        "| 列 A | 列 B |\n"
+        "| --- | --- |\n"
+        "| 1 | 2 |\n"
+        "\n"
+        "> 引用 1 行目\n"
+        "> 引用 2 行目\n"
+    )
+    OUTLINE_INPUT = "- 親 #p\n  - 子 #a/b\n- 項目 B #B\n"
+    TOKENS = ("#top", "#intro", "#a/b", "#c", "#cell", "#q")
+
+    def test_p1_document_round_trip_is_byte_identical(self):
+        with tempfile.TemporaryDirectory() as td:
+            outline = sieve_notes.convert_text(self.CANONICAL, "outline")
+            self.assertEqual(outline["exit_code"], 0)
+            back = sieve_notes.convert_text(outline["output_text"],
+                                            "document")
+            self.assertEqual(back["exit_code"], 0)
+            self.assertEqual(back["output_text"], self.CANONICAL)
+            for token in self.TOKENS:
+                self.assertIn(token, outline["output_text"], token)
+
+    def test_no_extra_kept_or_shape_words_from_tags(self):
+        kept_a = sieve_notes.convert_text(self.CANONICAL, "outline")["kept"]
+        shape_a = sieve_notes.convert_text(self.CANONICAL, "outline")[
+            "shape_changes"]
+        kept_b = sieve_notes.convert_text(self.TWIN, "outline")["kept"]
+        shape_b = sieve_notes.convert_text(self.TWIN, "outline")[
+            "shape_changes"]
+        self.assertEqual(kept_a, kept_b)
+        self.assertEqual(shape_a, shape_b)
+        self.assertEqual(kept_a, {k: 0 for k in sieve_notes.KEPT_WORDS})
+
+    def test_p2_outline_with_tags_is_a_fixed_point(self):
+        to = "document"
+        a1 = sieve_notes.convert_text(self.OUTLINE_INPUT, to)["output_text"]
+        b1 = sieve_notes.convert_text(a1, "outline")["output_text"]
+        a2 = sieve_notes.convert_text(b1, to)["output_text"]
+        b2 = sieve_notes.convert_text(a2, "outline")["output_text"]
+        self.assertEqual(b2, b1)
+        for token in ("#p", "#a/b", "#B"):
+            self.assertIn(token, a1, token)
+            self.assertIn(token, b1, token)
+
+
+class NT_T50_CodeChildRoundTrip(unittest.TestCase):
+    """A fenced code block as a child item is restored as its own literal
+    block (the same restoration math uses), so the outline -> document ->
+    outline chain reaches a fixed point from the first output on, and
+    swapping code and math does not change the behavior."""
+
+    CODE_CHILD = (
+        "- 親\n"
+        "  - ```py\n"
+        "    a = 1\n"
+        "    b = 2\n"
+        "    ```\n"
+        "  - 次\n"
+        "- 項目 B\n"
+    )
+    MATH_CHILD = (
+        "- 親\n"
+        "  - $$\n"
+        "    a = 1\n"
+        "    b = 2\n"
+        "    $$\n"
+        "  - 次\n"
+        "- 項目 B\n"
+    )
+    CODE_DOC_LIST = (
+        "# 題\n"
+        "\n"
+        "- 項目 A\n"
+        "  ```py\n"
+        "  x = 1\n"
+        "  ```\n"
+        "- 項目 B\n"
+    )
+
+    def _chain(self, text):
+        to = "document" if sieve_notes.detect_dialect(text) == "outline" \
+            else "outline"
+        other = "document" if to == "outline" else "outline"
+        outs = []
+        cur = text
+        for k in range(4):
+            res = sieve_notes.convert_text(cur, to if k % 2 == 0 else other)
+            self.assertEqual(res["exit_code"], 0, (k, res))
+            cur = res["output_text"]
+            outs.append(cur)
+        return outs  # a1, b1, a2, b2
+
+    def test_code_child_reaches_the_fixed_point(self):
+        outs = self._chain(self.CODE_CHILD)
+        self.assertEqual(outs[3], outs[1])
+
+    def test_document_restores_the_code_verbatim_as_its_own_block(self):
+        a1 = self._chain(self.CODE_CHILD)[0]
+        for needle in ("\n```py\n", "\na = 1\n", "\nb = 2\n", "\n```\n"):
+            self.assertIn(needle, a1, needle)
+        res = sieve_notes.convert_text(self.CODE_CHILD, "document")
+        self.assertEqual(res["kept"], {k: 0 for k in sieve_notes.KEPT_WORDS})
+        res_math = sieve_notes.convert_text(self.MATH_CHILD, "document")
+        self.assertEqual(res["shape_changes"], res_math["shape_changes"])
+
+    def test_math_and_code_behave_the_same(self):
+        code_a1, code_b1, _a2, _b2 = self._chain(self.CODE_CHILD)
+        math_a1, math_b1, _a2, _b2 = self._chain(self.MATH_CHILD)
+        self.assertEqual(code_b1.replace("```py", "$$").replace("```", "$$"),
+                         math_b1)
+        self.assertEqual(code_a1.replace("```py", "$$").replace("```", "$$"),
+                         math_a1)
+
+    def test_document_list_shape_stays_a_fixed_point(self):
+        outs = self._chain(self.CODE_DOC_LIST)
+        self.assertEqual(outs[3], outs[1])
+
+
+class NT_T51_ExistingOutputsStayIdentical(unittest.TestCase):
+    """`index`, `blocks`, `graph` (three views, four formats) and `plan`
+    (rules and two orders) still emit the 0.3.1 bytes on the three example
+    vaults (sha256 prefixes measured on the 0.3.1 tree)."""
+
+    RULES = "path:daily/* => archive\norphan => notes\nany => .\n"
+
+    HASHES = {
+        "index vault_wikilink json": "71d9cd4740c65369",
+        "index vault_wikilink text": "0e76dc599a87d7d3",
+        "blocks vault_wikilink/index.md json": "9e720ebbbac2e085",
+        "blocks vault_wikilink/index.md text": "3444b5078c9768a6",
+        "blocks vault_wikilink/daily/2026-11-28.md json": "71f7b86b86700f27",
+        "blocks vault_wikilink/daily/2026-11-28.md text": "6e193d07e8e525f5",
+        "blocks vault_wikilink/ideas/plan.md json": "856402927b6ba3aa",
+        "blocks vault_wikilink/ideas/plan.md text": "f19b082095693193",
+        "graph vault_wikilink links svg": "b68f628179124e61",
+        "graph vault_wikilink links dot": "e3be2e2f7ec8e70c",
+        "graph vault_wikilink links mermaid": "c71b23e963b15610",
+        "graph vault_wikilink links json": "757d42f30d3ae215",
+        "graph vault_wikilink folders svg": "ab7148d7f6654e00",
+        "graph vault_wikilink folders dot": "db2ce85e8591e70c",
+        "graph vault_wikilink folders mermaid": "9b9bf0c4debbcf6a",
+        "graph vault_wikilink folders json": "44115b267250422a",
+        "graph vault_wikilink tree svg": "7c1e6cc86c6c1a9a",
+        "graph vault_wikilink tree dot": "6a6fd54f4636d66a",
+        "graph vault_wikilink tree mermaid": "9e9740c2767a67fd",
+        "graph vault_wikilink tree json": "20409a1c89a20ef3",
+        "plan rules vault_wikilink json": "2016638081720c5b",
+        "plan rules vault_wikilink text": "f3512ae88652e591",
+        "plan order name vault_wikilink json": "48f19f39f5cf813b",
+        "plan order name vault_wikilink text": "ad9d03ad661194c7",
+        "plan order links vault_wikilink json": "fb54d95a3cec4d2f",
+        "plan order links vault_wikilink text": "3caa1d2d791a7711",
+        "index vault_mixed json": "09ea4d2cf9f6cc34",
+        "index vault_mixed text": "5c54710282a73f06",
+        "blocks vault_mixed/meeting.md json": "c0f9775d0209a555",
+        "blocks vault_mixed/meeting.md text": "0b7a6b74243215df",
+        "graph vault_mixed links svg": "912dc03a9ca993b2",
+        "graph vault_mixed links dot": "deb95b351324a2ac",
+        "graph vault_mixed links mermaid": "cb1a1789f69bb588",
+        "graph vault_mixed links json": "bdba6b14e595be52",
+        "graph vault_mixed folders svg": "204fba72a7371a86",
+        "graph vault_mixed folders dot": "2f5e0a20b5897ae2",
+        "graph vault_mixed folders mermaid": "847f0663c65e0b73",
+        "graph vault_mixed folders json": "14fc8391fc1bc902",
+        "graph vault_mixed tree svg": "d82d5e3013669c9e",
+        "graph vault_mixed tree dot": "9c3e26c1f4de8d94",
+        "graph vault_mixed tree mermaid": "49d74dbe90d7b065",
+        "graph vault_mixed tree json": "6e7ffc9b737478db",
+        "plan rules vault_mixed json": "8ee25f9c992aec1e",
+        "plan rules vault_mixed text": "9ee7fd254bd6e090",
+        "plan order name vault_mixed json": "fa9790f8ebf19135",
+        "plan order name vault_mixed text": "0818b81ee5287020",
+        "plan order links vault_mixed json": "30b8da138593c09b",
+        "plan order links vault_mixed text": "6dfb95be90ed2f2b",
+        "index vault_outline json": "5d78244eb829a43c",
+        "index vault_outline text": "21857370dfc9da66",
+        "blocks vault_outline/meeting.md json": "91e218535d428c02",
+        "blocks vault_outline/meeting.md text": "3855ab117e3b5bd2",
+        "blocks vault_outline/reading.md json": "09a797cc00b633c3",
+        "blocks vault_outline/reading.md text": "3729abf1fd39c57e",
+        "graph vault_outline links svg": "aba0109dcad272aa",
+        "graph vault_outline links dot": "def7c68887e088d4",
+        "graph vault_outline links mermaid": "ecb01cb41950db19",
+        "graph vault_outline links json": "b6791c41fa87584a",
+        "graph vault_outline folders svg": "204fba72a7371a86",
+        "graph vault_outline folders dot": "2f5e0a20b5897ae2",
+        "graph vault_outline folders mermaid": "847f0663c65e0b73",
+        "graph vault_outline folders json": "908b718d4df1b12f",
+        "graph vault_outline tree svg": "bd3ec8d8a2be5013",
+        "graph vault_outline tree dot": "3cde59a4dd2c0c3a",
+        "graph vault_outline tree mermaid": "317d0ffbf70a7e09",
+        "graph vault_outline tree json": "55b1b4fee3ac65a0",
+        "plan rules vault_outline json": "84715b46a18de233",
+        "plan rules vault_outline text": "0beb5396b701d0e8",
+        "plan order name vault_outline json": "1b157c2e0c4bc451",
+        "plan order name vault_outline text": "368a2d195974f49f",
+        "plan order links vault_outline json": "abab08620193ea3f",
+        "plan order links vault_outline text": "385c7f5502b09200",
+    }
+
+    def test_outputs_are_byte_identical(self):
+        with tempfile.TemporaryDirectory() as td:
+            rules = Path(td) / "rules.txt"
+            rules.write_text(self.RULES, encoding="utf-8")
+            for key, digest in self.HASHES.items():
+                parts = key.split(" ")
+                if parts[0] == "index":
+                    args = ["index", str(EX_VAULTS / parts[1]),
+                            "--format", parts[2]]
+                elif parts[0] == "blocks":
+                    args = ["blocks", str(EX_VAULTS / parts[1]),
+                            "--format", parts[2]]
+                elif parts[0] == "graph":
+                    args = ["graph", str(EX_VAULTS / parts[1]),
+                            "--view", parts[2], "--format", parts[3]]
+                elif parts[1] == "rules":
+                    args = ["plan", str(EX_VAULTS / parts[2]),
+                            "--rules", str(rules), "--format", parts[3]]
+                else:
+                    args = ["plan", str(EX_VAULTS / parts[3]),
+                            "--order", parts[2], "--format", parts[4]]
+                proc = run_cli(args)
+                self.assertEqual(proc.returncode, 0, (key, proc.stdout))
+                got = hashlib.sha256(
+                    proc.stdout.encode("utf-8")).hexdigest()[:16]
+                self.assertEqual(got, digest, key)
+
+
+class NT_T52_TagsNeverTouchTheVault(unittest.TestCase):
+    """`tags` reads only: the vault files are byte identical before and
+    after, the creation order does not change the output, and no output
+    carries a path or a time."""
+
+    def test_vault_bytes_unchanged(self):
+        with tempfile.TemporaryDirectory() as td:
+            vault = Path(td) / "v"
+            shutil.copytree(EX_VAULTS / "vault_tags", vault)
+            before = {str(p.relative_to(vault)): p.read_bytes()
+                      for p in sorted(vault.rglob("*")) if p.is_file()}
+            for args in (["tags", str(vault)],
+                         ["tags", str(vault), "--notes", "--format", "json"],
+                         ["tags", str(vault), "--no-names"]):
+                proc = run_cli(args)
+                self.assertEqual(proc.returncode, 0, proc.stdout)
+            after = {str(p.relative_to(vault)): p.read_bytes()
+                     for p in sorted(vault.rglob("*")) if p.is_file()}
+            self.assertEqual(after, before)
+
+    def test_creation_order_does_not_matter(self):
+        files = {
+            "index.md": (EX_VAULTS / "vault_tags" / "index.md")
+            .read_bytes(),
+            "journal.md": (EX_VAULTS / "vault_tags" / "journal.md")
+            .read_bytes(),
+            "notes/meeting.md": (EX_VAULTS / "vault_tags" / "notes"
+                                 / "meeting.md").read_bytes(),
+            "notes/ideas.md": (EX_VAULTS / "vault_tags" / "notes"
+                               / "ideas.md").read_bytes(),
+        }
+        with tempfile.TemporaryDirectory() as td:
+            first = Path(td) / "a"
+            second = Path(td) / "b"
+            write_vault_bytes(first, dict(files.items()))
+            write_vault_bytes(second, dict(reversed(list(files.items()))))
+            one = run_cli(["tags", str(first), "--notes", "--format", "json"])
+            two = run_cli(["tags", str(second), "--notes", "--format", "json"])
+            self.assertEqual(one.returncode, 0, one.stdout)
+            self.assertEqual(two.returncode, 0, two.stdout)
+            self.assertEqual(one.stdout, two.stdout)
+
+    def test_no_paths_or_times_in_the_output(self):
+        with tempfile.TemporaryDirectory() as td:
+            vault = Path(td) / "v"
+            shutil.copytree(EX_VAULTS / "vault_tags", vault)
+            outs = []
+            for args in (["tags", str(vault)],
+                         ["tags", str(vault), "--notes"],
+                         ["tags", str(vault), "--format", "json"]):
+                outs.append(run_cli(args).stdout)
+            for out in outs:
+                self.assertNotIn(str(td), out)
+                self.assertNotIn("temp", out)
+            self.assertEqual(outs[0], run_cli(["tags", str(vault)]).stdout)
+
+
+class NT_T53_VersionDocsAndReadmeForTags(unittest.TestCase):
+    """Version 0.4.0 everywhere, the CHANGELOG section (3-5 user-facing
+    items), the docs and READMEs carry `tags` and the `tag:` predicate, the
+    README examples match the real output, the vocabulary matches the
+    implementation and formats.md observes tags."""
+
+    def test_version_pins(self):
+        self.assertEqual(sieve_notes.__version__, "0.4.0")
+        pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertIn('version = "0.4.0"', pyproject)
+        module = (REPO / "sieve_notes.py").read_text(encoding="utf-8")
+        self.assertIn('Sieve Notes 0.4.0', module)
+
+    def test_changelog_section(self):
+        changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
+        self.assertTrue(changelog.startswith("## [0.4.0]"))
+        section = changelog.split("\n## [", 1)[0]
+        items = [l for l in section.split("\n") if l.startswith("- ")]
+        self.assertTrue(3 <= len(items) <= 5)
+        self.assertIn("`tags`", section)
+        self.assertIn("`tag:", section)
+        self.assertIn("`code`", section)
+        lowered = section.lower()
+        for word in ("unittest", "mbox", " ci ", "release.yml"):
+            self.assertNotIn(word, lowered)
+
+    def test_docs_carry_tags(self):
+        tdoc = (REPO / "docs" / "tags.md").read_text(encoding="utf-8")
+        self.assertIn("tags PATH", tdoc)
+        self.assertIn("--notes", tdoc)
+        self.assertIn("--no-names", tdoc)
+        self.assertIn("tag:", tdoc)
+        self.assertIn("frontmatter_ignored", tdoc)
+        self.assertIn("`inline`", tdoc)
+        self.assertIn("`frontmatter`", tdoc)
+        self.assertIn("https://obsidian.md/help/tags", tdoc)
+        pdoc = (REPO / "docs" / "plan.md").read_text(encoding="utf-8")
+        self.assertIn("tag:", pdoc)
+        vocab = (REPO / "docs" / "vocabulary.md").read_text(encoding="utf-8")
+        for word in ("tags", "tag", "inline", "frontmatter", "occurrences",
+                     "note_tags", "notes_with_tags", "tags_distinct",
+                     "tag_occurrences", "frontmatter_ignored"):
+            self.assertIn(f"`{word}`", vocab)
+        formats = (REPO / "docs" / "formats.md").read_text(encoding="utf-8")
+        self.assertIn("| Tags ", formats)
+        self.assertIn("https://obsidian.md/help/tags", formats)
+        self.assertNotIn("does not observe tags", formats)
+
+    def test_readme_examples_match_the_real_output(self):
+        en = (REPO / "README.md").read_text(encoding="utf-8")
+        ja = (REPO / "README.ja.md").read_text(encoding="utf-8")
+        tags_text = run_cli(["tags", str(EX_VAULTS / "vault_tags")]).stdout
+        self.assertTrue(tags_text.strip())
+        self.assertIn(tags_text, en)
+        self.assertIn(tags_text, ja)
+        with tempfile.TemporaryDirectory() as td:
+            rules = Path(td) / "rules.txt"
+            rules.write_text("tag:inbox => inbox\n", encoding="utf-8")
+            plan_text = run_cli(["plan", str(EX_VAULTS / "vault_tags"),
+                                 "--rules", str(rules)]).stdout
+        self.assertIn("tag:inbox => inbox", en)
+        self.assertIn("tag:inbox => inbox", ja)
+        self.assertIn(plan_text, en)
+        self.assertIn(plan_text, ja)
+
+    def test_example_vault_exists(self):
+        vault = EX_VAULTS / "vault_tags"
+        for rel in ("index.md", "journal.md", "notes/meeting.md",
+                    "notes/ideas.md"):
+            self.assertTrue((vault / rel).is_file(), rel)
 
 if __name__ == "__main__":
     unittest.main()
