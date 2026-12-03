@@ -1,4 +1,4 @@
-# Sieve Notes v0.3.1
+# Sieve Notes v0.4.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -15,6 +15,8 @@ note-taking app, called a vault below) and deterministically produces:
    for existing drawing tools (`dot`, `mermaid`) or for machines (`json`).
 5. **Placement and order plans** — where each note could be placed, and in
    which order the notes of a folder would stand, before anything is moved.
+6. **Tags** — how often each `#tag` mark and each frontmatter `tags` entry
+   is used, per tag and per note, as an observation.
 
 It runs on the standard library alone (no runtime dependencies).
 Python 3.10 or later. It works offline and sends no telemetry.
@@ -134,6 +136,53 @@ four path-form links of `index.md` would break, while the name-only
 `[[index]]` links of the moved notes keep working. `unmatched` counts the
 notes that no rule matched.
 
+The tags of the bundled example vault (`examples/vault_tags`):
+
+```console
+$ sieve-notes tags examples/vault_tags
+notes 4
+notes_with_tags 4
+tags_distinct 7
+tag_occurrences 12
+frontmatter_ignored 0
+excluded_dirs 0
+skipped symlink_skipped=0 too_large=0 unreadable=0 unsupported_encoding=0 file_limit=0
+inbox notes=3 occurrences=4
+planning notes=1 occurrences=2
+work/deep notes=1 occurrences=2
+daily notes=1 occurrences=1
+inbox/read-later notes=1 occurrences=1
+work notes=1 occurrences=1
+整理 notes=1 occurrences=1
+```
+
+`tags` counts the `#tag` marks in the bodies and the `tags` lists in the
+frontmatter, per tag (`inline` and `frontmatter` kept apart) and, with
+`--notes`, per note. A `#` starts a tag at the line start or right after a
+blank only — `(#x)` and `a#b` are text — a name is never digits only, and
+the displayed name is the NFC casefolded form. With a rule
+`tag:inbox => inbox`, `plan` moves the notes of a tag:
+
+```console
+$ sieve-notes plan examples/vault_tags --rules rules.txt
+notes 4
+move 3
+stay 0
+unmatched 1
+blocked_collision 0
+links_before resolved=2 broken=0 ambiguous=0 fragment_missing=0
+links_after resolved=2 broken=0 ambiguous=0 fragment_missing=0
+move index.md -> inbox rule=1
+move journal.md -> inbox rule=1
+move notes/ideas.md -> inbox rule=1
+```
+
+with `rules.txt`:
+
+```
+tag:inbox => inbox
+```
+
 ```console
 $ sieve-notes blocks ./vault/notes/plan.md
 dialect document
@@ -179,12 +228,14 @@ It never overwrites an existing output file (exit code 2).
 - `sieve-notes plan PATH` — a placement or order plan
   (`--rules FILE`, `--order name|links|backlinks|heading|size`,
   `--order-file FILE`, `--reverse`, `--strict`).
+- `sieve-notes tags PATH` — the tag counts
+  (`--notes`, `--no-names`, `--include-hidden-dirs`).
 - `sieve-notes --self-check` — verifies the bundled small sample
   (exit codes 0 / 1 / 2).
 
-From Python, the five functions `index_vault` / `block_tree` /
-`convert_text` / `graph_vault` / `plan_vault` return the same shape
-(`notes_version: 1`).
+From Python, the six functions `index_vault` / `block_tree` /
+`convert_text` / `graph_vault` / `plan_vault` / `tags_vault` return the
+same shape (`notes_version: 1`).
 
 ## Supported formats
 
@@ -193,6 +244,7 @@ From Python, the five functions `index_vault` / `block_tree` /
 - Block references (the `((id))` form)
 - Comments (`%%…%%` and HTML comments)
 - Math (inline `$…$`, display `$$…$$`) — observed as ranges and counts; math bodies are never emitted
+- Tags (`#tag` in bodies, `tags` in frontmatter) — observed as names and counts; a tag is a mark, its content is never interpreted
 - Properties (frontmatter and `key:: value` lines)
 - Callouts (including folded `> [!x]-`)
 - File placement and folder layout (default exclusions:
@@ -204,8 +256,9 @@ The sources per format and the rules of this version live in docs:
 `docs/vocabulary.md` (the closed vocabulary and the output contract),
 `docs/resolution.md` (the link resolution rules),
 `docs/convert.md` (the conversion rules and properties),
-`docs/graph.md` (the link graph) and
-`docs/plan.md` (the placement and order plans).
+`docs/graph.md` (the link graph),
+`docs/plan.md` (the placement and order plans) and
+`docs/tags.md` (the tags and the `tag:` predicate).
 
 ## License
 

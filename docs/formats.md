@@ -1,6 +1,6 @@
 # Supported formats and sources
 
-The formats that Sieve Notes 0.3.1 covers, with their sources (official
+The formats that Sieve Notes 0.4.0 covers, with their sources (official
 documentation). Formats are described by the name of the format itself. A
 format that could not be confirmed in official documentation is listed under
 "Not covered" and is not implemented in this version.
@@ -13,6 +13,7 @@ format that could not be confirmed in official documentation is listed under
 | Callouts (including folded `> [!faq]-` and default-open `+`) | Callouts — https://obsidian.md/help/callouts |
 | Comments `%%…%%` (inline and block) and HTML comments `<!--…-->` | Comments in Obsidian Flavored Markdown — https://help.obsidian.md/syntax |
 | Math (inline `$…$`, display `$$…$$`) — observed as ranges and counts; the formulas are not interpreted or rendered | Math — https://help.obsidian.md/syntax |
+| Tags (`#tag`, nested `#a/b`, the `tags` list in frontmatter) — observed as names and counts (the `tags` command, the `tag:` predicate of `plan`); a tag is a mark, its content is not interpreted | Tags — https://obsidian.md/help/tags |
 | Properties (frontmatter: YAML between `---` lines) | Properties — https://obsidian.md/help/properties |
 | Vault and the settings folder `.obsidian/` | How Obsidian stores data — https://obsidian.md/help/data-storage |
 | Attachment locations (default, a given folder, the note's own folder, a subfolder of it) | Attachments — https://obsidian.md/help/attachments |
@@ -39,7 +40,9 @@ format that could not be confirmed in official documentation is listed under
 6. **Bullets starting with `+` or `*` inside blocks.** They appear in the
    official bullet page, but the list marker of this version is limited to
    `- `. Lines starting with `+` or `*` are treated as text (paragraphs).
-7. **Tags (`#tag`, nested `#a/b`, `tags:` in frontmatter).** They appear in
-   the official documentation, but this version does not observe tags.
+7. **Logseq tags (`#[[several words]]` and `tags:: a, b`).** Only the
+   `#tag` form of the official tag documentation and the frontmatter
+   `tags` list are observed; the other two spellings of the outliner form
+   are not (a `tags::` line carries no `#tag` mark).
 
 Obsidian and Logseq are trademarks of their respective owners. This project is not affiliated with or endorsed by them.

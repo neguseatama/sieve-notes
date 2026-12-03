@@ -1,3 +1,14 @@
+## [0.4.0] - 2026-12-03
+
+### Added
+
+- The `tags` command observes the tags of a vault: the `#tag` marks in note bodies (document and outline notes alike) and the `tags` lists in the frontmatter, counted per tag as `inline` and `frontmatter` with the note count and the occurrence count. `--notes` adds the per-note lists and `--no-names` replaces the tag names by `t1`, `t2`, ... Nothing is written.
+- The `plan` rules accept the eighth predicate `tag:NAME`: a note matches when it carries the tag `NAME` or a nested tag below `NAME/` (for example `tag:inbox` matches `inbox` and `inbox/to-read`).
+
+### Fixed
+
+- An outline that contains a fenced `code` block as a child item now converts to document and back without changing from the first result on (the code is restored as its own literal block, the same way `math` already is).
+
 ## [0.3.1] - 2026-12-02
 
 ### Fixed

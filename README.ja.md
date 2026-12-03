@@ -1,15 +1,16 @@
-# Sieve Notes v0.3.1
+# Sieve Notes v0.4.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
 Markdown のノートを集めたフォルダ（ノート用アプリの保管庫。以下 vault）を
-読み、次の 5 つを、決定論的に出すコマンドラインの道具です。
+読み、次の 6 つを、決定論的に出すコマンドラインの道具です。
 
 1. **ノートの関係の観測** — 一覧・リンク・被リンク・切れたリンク・孤立したノート。
 2. **ブロックの木** — 見出し・段落・リスト・コード・表などを、閉じた語彙の木に落とします（本文は出しません）。
 3. **ドキュメント ⇄ アウトラインの変換** — 構造木を介した純粋な変換。元のファイルは変えず、新しいファイルに書き出します。
 4. **リンク関係の図** — ノートのつながりを、図（`svg`）や、既存の描画ツール向けの文章（`dot`・`mermaid`）、機械向けの形（`json`）で出します。
 5. **置き場所と並び順の計画** — どのノートをどこに置けるか、各フォルダのノートがどんな順に並ぶかを、動かす前に出します。
+6. **タグ** — 本文の `#タグ` と frontmatter の `tags` が、タグごと・ノートごとに何回使われているかを、観測として出します。
 
 標準ライブラリだけで動きます（実行時の依存は 1 つもありません）。
 Python 3.10 以上。オフラインで動き、利用の記録を送りません。
@@ -127,6 +128,53 @@ name:plan               => projects
 名前だけの `[[index]]` は切れません。`unmatched` は、どの規則にも
 合わなかったノートの件数です。
 
+同梱の例の vault（`examples/vault_tags`）のタグ:
+
+```console
+$ sieve-notes tags examples/vault_tags
+notes 4
+notes_with_tags 4
+tags_distinct 7
+tag_occurrences 12
+frontmatter_ignored 0
+excluded_dirs 0
+skipped symlink_skipped=0 too_large=0 unreadable=0 unsupported_encoding=0 file_limit=0
+inbox notes=3 occurrences=4
+planning notes=1 occurrences=2
+work/deep notes=1 occurrences=2
+daily notes=1 occurrences=1
+inbox/read-later notes=1 occurrences=1
+work notes=1 occurrences=1
+整理 notes=1 occurrences=1
+```
+
+`tags` は、本文の `#タグ` と frontmatter の `tags` のリストを数えます。
+タグごとに `inline` と `frontmatter` を分けて数え、`--notes` で
+ノートごとの一覧も出します。`#` がタグになるのは行頭か空白の直後だけ
+（`(#x)` や `a#b` は本文のまま）、名前が数字だけでもタグではなく、
+出す名前は NFC・casefold の形です。規則 `tag:inbox => inbox` で、
+`plan` はタグのノートの置き場所を出せます:
+
+```console
+$ sieve-notes plan examples/vault_tags --rules rules.txt
+notes 4
+move 3
+stay 0
+unmatched 1
+blocked_collision 0
+links_before resolved=2 broken=0 ambiguous=0 fragment_missing=0
+links_after resolved=2 broken=0 ambiguous=0 fragment_missing=0
+move index.md -> inbox rule=1
+move journal.md -> inbox rule=1
+move notes/ideas.md -> inbox rule=1
+```
+
+`rules.txt` の中身:
+
+```
+tag:inbox => inbox
+```
+
 ```console
 $ sieve-notes blocks ./vault/notes/plan.md
 dialect document
@@ -172,11 +220,13 @@ output plan-outline.md
 - `sieve-notes plan PATH` — 置き場所と並び順の計画
   （`--rules FILE`、`--order name|links|backlinks|heading|size`、
   `--order-file FILE`、`--reverse`、`--strict`）。
+- `sieve-notes tags PATH` — タグの件数
+  （`--notes`、`--no-names`、`--include-hidden-dirs`）。
 - `sieve-notes --self-check` — 同梱の小さな試料で、観測と変換が
   期待どおりか確かめます（終了符号 0 / 1 / 2）。
 
 Python からは `index_vault` / `block_tree` / `convert_text` /
-`graph_vault` / `plan_vault` の 5 つの関数が同じ形
+`graph_vault` / `plan_vault` / `tags_vault` の 6 つの関数が同じ形
 （`notes_version: 1`）を返します。
 
 ## 対応する書式
@@ -186,6 +236,7 @@ Python からは `index_vault` / `block_tree` / `convert_text` /
 - ブロックの参照（`((id))` の形）
 - コメント（`%%…%%` と HTML コメント）
 - 数式（インライン `$…$`、表示 `$$…$$`）— 範囲と件数を観測します（本文は出しません）
+- タグ（本文の `#タグ` と frontmatter の `tags`）— 名前と件数を観測します（タグは印で、中身は解釈しません）
 - プロパティ（frontmatter と `key:: value` の行）
 - コールアウト（折りたたみ `> [!x]-` を含む）
 - ファイルの置き場所とフォルダの構成（既定の除外:
@@ -198,7 +249,8 @@ Python からは `index_vault` / `block_tree` / `convert_text` /
 `docs/resolution.md`（リンクの解決の規則）・
 `docs/convert.md`（変換の規則と性質）・
 `docs/graph.md`（リンク関係の図）・
-`docs/plan.md`（置き場所と並び順の計画）。
+`docs/plan.md`（置き場所と並び順の計画）・
+`docs/tags.md`（タグと `tag:` 述語）。
 
 ## ライセンス
 
