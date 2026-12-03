@@ -1,3 +1,13 @@
+## [0.5.0] - 2026-12-03
+
+### Added
+
+- Three observation commands: `diagnose` lists the health findings of a vault (`broken_link`, `ambiguous_link`, `fragment_missing`, `orphan_note`, `duplicate_name`, `empty_note`, `skipped_file`; counts per kind first, then one row per finding, `--strict` exits 1 on any finding), `find` lists the notes that match the eight predicates of `plan` (`--where`, joined with AND), and `diff` compares the observations of two vaults note by note (`added` / `removed` / `changed` / `same`) with the aggregate difference of the link states and the orphan count.
+- `index --scope FOLDER` reports one folder out of the whole-vault resolution (the note rows are the rows a full `index` prints, backlinks from outside the scope included; the totals are the sums over the reported rows), and `index --explain` adds a `reason` (a closed nine-word vocabulary) and, for an ambiguous target, the ascending `candidates` paths to every row of `broken_links`.
+- `graph --format json` (the `links` view) adds `components` (weakly connected, `c1`...), `cycles` (strongly connected of size 2 or more, `s1`...), `isolated` and the three counts in `totals`; the other formats and the other views are unchanged.
+- `convert FILE --to DIALECT --check` reports whether the round trip through the other dialect keeps the block structure (`round_trip same|differs` and `blocks_shifted`) without writing a file.
+- `plan --rules --explain` adds the per-rule match counts (`rule 1 matched=2`, rules with zero matches included) and one `unmatched` row per note that no rule decided.
+
 ## [0.4.0] - 2026-12-03
 
 ### Added

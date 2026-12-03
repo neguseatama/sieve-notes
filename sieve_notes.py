@@ -1,18 +1,31 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.4.0 (stage 1: observation and conversion engine).
+"""sieve_notes.py — Sieve Notes 0.5.0 (stage 1: observation and conversion engine).
 
 Command-line tool and library for Markdown note vaults.
 
 - `index PATH`   : observes the relations of a vault (notes, links, backlinks,
                                       broken links, orphans) and the counts of
-                                      math ranges.
+                                      math ranges. `--explain` adds the reason
+                                      of every broken link; `--scope` reports
+                                      one folder out of the whole-vault
+                                      resolution.
+- `diagnose PATH`: the health findings of a vault (the count per finding
+                                      kind first, then one line per finding;
+                                      nothing is written).
+- `find PATH`    : the notes that match predicates (the same predicates as
+                                      `plan`; nothing is written).
+- `diff PATH_A PATH_B`: the difference between two vault observations
+                                      (not a line diff of the bodies).
 - `blocks FILE`  : the block tree (closed vocabulary; note bodies are not emitted).
 - `convert FILE` : document <-> outline conversion (writes a new file;
                                       the original file is never modified).
+                                      `--check` only reports whether the
+                                      round trip keeps the block structure.
 - `graph PATH`   : the link graph of a vault as svg, dot, mermaid or json
                                       (a new file with `-o`; nothing else is written).
 - `plan PATH`    : a placement plan from rules, or a per-folder order plan
-                                      (plans only; nothing is moved).
+                                      (plans only; nothing is moved). `--explain`
+                                      adds the per-rule match counts.
 - `tags PATH`    : the tags of a vault (the `#tag` marks in bodies and the
                                       `tags` frontmatter lists, with notes and
                                       occurrence counts; nothing is written).
@@ -34,7 +47,7 @@ import unicodedata
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -51,6 +64,15 @@ KEPT_WORDS = ("kept_as_text_fold_state", "kept_as_text_block_id",
               "kept_as_text_unsupported")
 SHAPE_WORDS = ("list_became_paragraphs", "ordered_list_became_bullets",
                "lists_merged")
+FINDING_KINDS = ("broken_link", "ambiguous_link", "fragment_missing",
+                 "orphan_note", "duplicate_name", "empty_note",
+                 "skipped_file")
+LINK_REASONS = ("no_such_note", "no_such_attachment", "empty_target",
+                "no_such_block_id", "heading_missing", "block_id_missing",
+                "several_notes", "several_attachments",
+                "several_block_owners")
+NOTE_DIFF_STATES = ("added", "removed", "changed", "same")
+ROUND_TRIP_RESULTS = ("same", "differs")
 
 DEFAULT_EXCLUDED_DIR_NAMES = frozenset({".obsidian", ".trash", "logseq",
                                         ".git"})
@@ -1123,26 +1145,34 @@ def _classify_link_target(target: str):
     return "note", path_part, fragment
 
 
-def _resolve_one(link_type, raw_target, source_rel, vault: _VaultIndex):
-    """Resolve one link and return (state, target_note_rel|None)."""
+def _resolve_detailed(link_type, raw_target, source_rel, vault: _VaultIndex):
+    """Resolve one link; returns (state, target_rel, reason, candidates).
+
+    state and target_rel are the same values `_resolve_one` returns. reason
+    is a word of the closed link-reason vocabulary for every row `index`
+    reports (None when the link resolves); candidates is the ascending tuple
+    of the candidate paths of a `several_*` reason (empty otherwise).
+    """
     if link_type == "block_ref":
         target = raw_target.strip()
         if not target:
-            return "broken", None
+            return "broken", None, "empty_target", ()
         owners = vault.block_ids.get(target, [])
         if len(owners) == 1:
-            return "resolved", owners[0]
+            return "resolved", owners[0], None, ()
         if not owners:
-            return "broken", None
-        return "ambiguous", None
+            return "broken", None, "no_such_block_id", ()
+        return "ambiguous", None, "several_block_owners", \
+            tuple(sorted(owners))
 
     kind, path_part, fragment = _classify_link_target(raw_target)
     if kind == "none":
-        return "broken", None
+        return "broken", None, "empty_target", ()
     path_part = _normalize_link_path(path_part, source_rel)
     if _SCHEME_RE.match(path_part):
         # external URLs are not counted (a safeguard; callers exclude them)
-        return "broken", None
+        word = "no_such_attachment" if kind == "attach" else "no_such_note"
+        return "broken", None, word, ()
     source_folder = source_rel.rsplit("/", 1)[0] if "/" in source_rel else ""
     segs = _path_segments(path_part)
     if path_part.startswith(("./", "../")) or path_part in (".", ".."):
@@ -1157,10 +1187,11 @@ def _resolve_one(link_type, raw_target, source_rel, vault: _VaultIndex):
         else:
             hits = vault.resolve_attachment_basename(joined)
         if len(hits) == 1:
-            return "resolved", None       # attachment: fragment not checked
+            return "resolved", None, None, ()   # fragment not checked
         if not hits:
-            return "broken", None
-        return "ambiguous", None
+            return "broken", None, "no_such_attachment", ()
+        return "ambiguous", None, "several_attachments", \
+            tuple(sorted(a["rel"] for a in hits))
 
     # note
     if not joined:
@@ -1176,33 +1207,43 @@ def _resolve_one(link_type, raw_target, source_rel, vault: _VaultIndex):
             if fragment.startswith("^"):
                 bid = fragment[1:]
                 if bid in note["block_ids"]:
-                    return "resolved", note["rel"]
-                return "fragment_missing", note["rel"]
+                    return "resolved", note["rel"], None, ()
+                return "fragment_missing", note["rel"], "block_id_missing", ()
             parts = [p for p in fragment.split("#") if p]
             headings = {_fold_key(h) for h in note["headings"]}
             if parts and all(_fold_key(p) in headings for p in parts):
-                return "resolved", note["rel"]
-            return "fragment_missing", note["rel"]
-        return "resolved", note["rel"]
+                return "resolved", note["rel"], None, ()
+            return "fragment_missing", note["rel"], "heading_missing", ()
+        return "resolved", note["rel"], None, ()
     if not hits:
-        return "broken", None
-    return "ambiguous", None
+        return "broken", None, "no_such_note", ()
+    return "ambiguous", None, "several_notes", \
+        tuple(sorted(n["rel"] for n in hits))
+
+
+def _resolve_one(link_type, raw_target, source_rel, vault: _VaultIndex):
+    """Resolve one link and return (state, target_note_rel|None)."""
+    state, target, _reason, _candidates = _resolve_detailed(
+        link_type, raw_target, source_rel, vault)
+    return state, target
 
 
 # ---------------------------------------------------------------- index
 
 
 def _walk_vault(root: Path, include_hidden_dirs: bool):
-    """Return (files, excluded_dirs, symlink_skipped).
+    """Return (files, excluded_dirs, symlink_skipped, symlink_rels).
 
     files are relative paths (POSIX form) in Unicode code point order.
     By default only the four folders in DEFAULT_EXCLUDED_DIR_NAMES are excluded.
     When include_hidden_dirs=True, those four folders are
-    included as well.
+    included as well. symlink_rels lists the relative paths of the skipped
+    symbolic links (the same files symlink_skipped counts).
     """
     excluded_dirs = 0
     symlink_skipped = 0
     files = []
+    symlink_rels = []
 
     def rec(dirpath: Path, rel_parts):
         nonlocal excluded_dirs, symlink_skipped
@@ -1220,6 +1261,7 @@ def _walk_vault(root: Path, include_hidden_dirs: bool):
                 continue
             if is_link:
                 symlink_skipped += 1
+                symlink_rels.append("/".join(rel_parts + [name]))
                 continue
             excluded = (not include_hidden_dirs) and \
                 (name in DEFAULT_EXCLUDED_DIR_NAMES)
@@ -1235,7 +1277,7 @@ def _walk_vault(root: Path, include_hidden_dirs: bool):
 
     rec(root, [])
     files.sort()
-    return files, excluded_dirs, symlink_skipped
+    return files, excluded_dirs, symlink_skipped, symlink_rels
 
 
 def _heading_texts(nodes):
@@ -1249,47 +1291,29 @@ def _heading_texts(nodes):
     return out
 
 
-def index_vault(path, *, include_hidden_dirs=False,
-                max_file_bytes=DEFAULT_MAX_FILE_BYTES,
-                max_files=DEFAULT_MAX_FILES, no_names=False):
-    """Observe a vault and return a dict in the same shape as the CLI (notes_version: 1)."""
-    root = Path(path)
-    if not root.exists():
-        return _error_dict("index", "input_not_found")
-    if not root.is_dir():
-        return _error_dict("index", "not_a_directory")
+def _observe_notes(root, vault, max_file_bytes):
+    """Read and parse every note listed in vault.notes (in list order).
 
-    files, excluded_dirs, symlink_skipped = _walk_vault(
-        root, include_hidden_dirs)
-    skipped = {reason: 0 for reason in SKIP_REASONS}
-    skipped["symlink_skipped"] = symlink_skipped
-    if len(files) > max_files:
-        skipped["file_limit"] = len(files) - max_files
-        files = files[:max_files]
-
-    vault = _VaultIndex()
-    notes_data = []
-    for rel_path in files:
-        if rel_path.lower().endswith(".md"):
-            vault.notes.append({"rel": rel_path})
-        else:
-            vault.attachments.append({"rel": rel_path})
-
-    notes_sorted = {n["rel"]: n for n in vault.notes}
-    for rel_path in files:
-        if not rel_path.lower().endswith(".md"):
-            continue
+    Fills each note dict with lines, headings, block_ids, links, collapsed,
+    comments, math_blocks and math_inline, then builds vault.block_ids.
+    Returns {rel: reason} for the notes that could not be observed (the same
+    reasons the `skipped` totals count). The computation is shared by
+    `index` and `diagnose`; nothing is written.
+    """
+    skip_map = {}
+    for note in vault.notes:
+        rel_path = note["rel"]
         p = root.joinpath(*rel_path.split("/"))
         data, reason = _read_note_bytes(p, max_file_bytes)
         if reason == "too_large":
-            skipped["too_large"] += 1
+            skip_map[rel_path] = "too_large"
             continue
         if reason == "unreadable":
-            skipped["unreadable"] += 1
+            skip_map[rel_path] = "unreadable"
             continue
         text, decode_reason = _decode_policy(data)
         if decode_reason is not None:
-            skipped["unsupported_encoding"] += 1
+            skip_map[rel_path] = "unsupported_encoding"
             continue
         text = _normalize_text(text)
         lines = text.split("\n")
@@ -1334,18 +1358,106 @@ def index_vault(path, *, include_hidden_dirs=False,
         for node in node_view:
             if node["type"] == "comment":
                 comments += 1
-        info = {"rel": rel_path, "lines": lines, "headings": headings,
-                "block_ids": block_ids, "links": links,
-                "collapsed": folded, "comments": comments,
-                "math_blocks": math_blocks_count, "math_inline": math_inline}
-        notes_sorted[rel_path].update(info)
-
+        note.update({"lines": lines, "headings": headings,
+                     "block_ids": block_ids, "links": links,
+                     "collapsed": folded, "comments": comments,
+                     "math_blocks": math_blocks_count,
+                     "math_inline": math_inline})
     vault.block_ids = {}
     for note in vault.notes:
         for bid in note.get("block_ids", set()):
             vault.block_ids.setdefault(bid, []).append(note["rel"])
+    return skip_map
 
+
+def _resolve_vault_links(vault, no_names, detailed=False):
+    """Resolve every link of every readable note of the vault.
+
+    Returns (link_rows, notes_sorted): link_rows holds the rows of the
+    `broken_links` output (one row per link whose state is not resolved) and
+    each readable note carries its `backlinks` count (self links excluded).
+    With `detailed`, every row also carries `reason` (a word of the closed
+    link-reason vocabulary) and, for a `several_*` reason, the ascending
+    `candidates` path list. Shared by `index` and `diagnose`.
+    """
+    notes_sorted = {n["rel"]: n for n in vault.notes}
     link_rows = []
+    for note in vault.notes:
+        if "links" not in note:
+            continue
+        for line_no, link_type, raw_target in note["links"]:
+            state, target_rel, reason, candidates = _resolve_detailed(
+                link_type, raw_target, note["rel"], vault)
+            if state != "resolved":
+                name = raw_target.split("|", 1)[0].strip()
+                row = {"note": note["rel"], "line": line_no,
+                       "link_type": link_type, "state": state}
+                if not no_names and name:
+                    row["name"] = name
+                if detailed:
+                    row["reason"] = reason
+                    if candidates:
+                        row["candidates"] = list(candidates)
+                link_rows.append(row)
+            elif target_rel and target_rel != note["rel"]:
+                target = notes_sorted.get(target_rel)
+                if target is not None:
+                    target["backlinks"] = target.get("backlinks", 0) + 1
+    link_rows.sort(key=lambda r: (r["note"], r["line"], r["link_type"],
+                                  r["state"], r.get("name", "")))
+    return link_rows, notes_sorted
+
+
+def index_vault(path, *, include_hidden_dirs=False,
+                max_file_bytes=DEFAULT_MAX_FILE_BYTES,
+                max_files=DEFAULT_MAX_FILES, no_names=False, scope=None,
+                explain=False):
+    """Observe a vault and return a dict in the same shape as the CLI (notes_version: 1).
+
+    With `scope`, the whole vault is resolved and only the notes inside the
+    scope folder are reported (the note rows are the same rows a full `index`
+    prints, including the backlinks from outside the scope); the totals are
+    the sums over the reported rows. With `explain`, every row of
+    `broken_links` carries `reason` and, for a `several_*` reason,
+    `candidates`; without it the rows are the 0.4.0 rows.
+    """
+    root = Path(path)
+    if not root.exists():
+        return _error_dict("index", "input_not_found")
+    if not root.is_dir():
+        return _error_dict("index", "not_a_directory")
+    scope_segs = _scope_segments(scope)
+    if scope_segs is None:
+        return _error_dict("index", "invalid_option")
+    if scope_segs:
+        scope_dir = root.joinpath(*scope_segs)
+        if not scope_dir.exists():
+            return _error_dict("index", "input_not_found")
+        if not scope_dir.is_dir():
+            return _error_dict("index", "not_a_directory")
+
+    files, excluded_dirs, symlink_skipped, _symlink_rels = _walk_vault(
+        root, include_hidden_dirs)
+    skipped = {reason: 0 for reason in SKIP_REASONS}
+    skipped["symlink_skipped"] = symlink_skipped
+    if len(files) > max_files:
+        skipped["file_limit"] = len(files) - max_files
+        files = files[:max_files]
+
+    vault = _VaultIndex()
+    for rel_path in files:
+        if rel_path.lower().endswith(".md"):
+            vault.notes.append({"rel": rel_path})
+        else:
+            vault.attachments.append({"rel": rel_path})
+
+    skip_map = _observe_notes(root, vault, max_file_bytes)
+    for reason in ("too_large", "unreadable", "unsupported_encoding"):
+        skipped[reason] = sum(1 for r in skip_map.values() if r == reason)
+
+    link_rows, _notes_sorted = _resolve_vault_links(vault, no_names,
+                                                    detailed=explain)
+
     per_note = {}
     for note in vault.notes:
         if "links" not in note:
@@ -1353,21 +1465,10 @@ def index_vault(path, *, include_hidden_dirs=False,
         counts = {state: 0 for state in LINK_STATES}
         by_type = {lt: 0 for lt in LINK_TYPES}
         for line_no, link_type, raw_target in note["links"]:
-            state, target_rel = _resolve_one(link_type, raw_target,
-                                             note["rel"], vault)
+            state, _target_rel = _resolve_one(link_type, raw_target,
+                                              note["rel"], vault)
             counts[state] += 1
             by_type[link_type] += 1
-            if state != "resolved":
-                name = raw_target.split("|", 1)[0].strip()
-                row = {"note": note["rel"], "line": line_no,
-                       "link_type": link_type, "state": state}
-                if not no_names and name:
-                    row["name"] = name
-                link_rows.append(row)
-            elif target_rel and target_rel != note["rel"]:
-                target = notes_sorted.get(target_rel)
-                if target is not None:
-                    target["backlinks"] = target.get("backlinks", 0) + 1
         per_note[note["rel"]] = (counts, by_type)
 
     notes_out = []
@@ -1386,24 +1487,25 @@ def index_vault(path, *, include_hidden_dirs=False,
             "math_inline": note.get("math_inline", 0),
         })
 
+    if scope_segs:
+        notes_out = [n for n in notes_out
+                     if _in_scope(n["path"], scope_segs)]
+        link_rows = [r for r in link_rows
+                     if _in_scope(r["note"], scope_segs)]
+
     totals_links = {lt: 0 for lt in LINK_TYPES}
     totals_states = {st: 0 for st in LINK_STATES}
     totals_math_blocks = 0
     totals_math_inline = 0
-    for note in vault.notes:
-        if "links" not in note:
-            continue
-        counts, by_type = per_note[note["rel"]]
-        for lt, c in by_type.items():
+    for row in notes_out:
+        for lt, c in row["links_by_type"].items():
             totals_links[lt] += c
-        for st, c in counts.items():
+        for st, c in row["links"].items():
             totals_states[st] += c
-        totals_math_blocks += note.get("math_blocks", 0)
-        totals_math_inline += note.get("math_inline", 0)
+        totals_math_blocks += row["math_blocks"]
+        totals_math_inline += row["math_inline"]
 
     orphan_count = sum(1 for n in notes_out if n["backlinks"] == 0)
-    link_rows.sort(key=lambda r: (r["note"], r["line"], r["link_type"],
-                                  r["state"], r.get("name", "")))
 
     return {
         "notes_version": NOTES_VERSION,
@@ -1825,6 +1927,53 @@ def convert_file(path, to, out_path, *, indent="2", strict=False):
     return result
 
 
+def convert_check(path, to, *, indent="2"):
+    """The round-trip check of one file (the same shape as the CLI).
+
+    Converts the file to `to` and back, and reports whether the block
+    structure (the sequence of block kind and depth) survives the round
+    trip. Nothing is written; `-o` is rejected before the check runs.
+    """
+    if to not in DIALECTS:
+        return _error_dict("convert", "invalid_option")
+    if indent not in ("tab", "2", "4"):
+        return _error_dict("convert", "invalid_option")
+    src = Path(path)
+    if not src.exists():
+        return _error_dict("convert", "input_not_found")
+    data, reason = _read_note_bytes(src, DEFAULT_MAX_FILE_BYTES)
+    if reason == "too_large":
+        return _error_dict("convert", "too_large")
+    if reason == "unreadable":
+        return _error_dict("convert", "unreadable")
+    text, decode_reason = _decode_policy(data)
+    if decode_reason is not None:
+        return _error_dict("convert", "unsupported_encoding")
+    text = _normalize_text(text)
+    input_dialect = detect_dialect(text)
+    if input_dialect == to:
+        return _error_dict("convert", "already_in_target")
+    forward = convert_text(text, to, indent=indent)
+    if forward.get("error"):
+        return forward
+    back = convert_text(forward["output_text"],
+                        "document" if to == "outline" else "outline")
+    if back.get("error"):
+        return back
+    struct_a = parse_blocks(text, input_dialect)
+    struct_b = parse_blocks(back["output_text"], input_dialect)
+    shifted = 0
+    for i in range(max(len(struct_a), len(struct_b))):
+        if i >= len(struct_a) or i >= len(struct_b) \
+                or struct_a[i][:2] != struct_b[i][:2]:
+            shifted += 1
+    word = "same" if shifted == 0 else "differs"
+    return {"notes_version": NOTES_VERSION, "command": "convert",
+            "mode": "check", "input_dialect": input_dialect, "to": to,
+            "round_trip": word, "blocks_shifted": shifted,
+            "exit_code": 0 if word == "same" else 1}
+
+
 # ---------------------------------------------------------------- self-check
 
 _SELF_CHECK_VAULT = {
@@ -1912,6 +2061,11 @@ def _self_check():
             if again_back["output_text"].encode("utf-8") != \
                     back["output_text"].encode("utf-8"):
                 return 1, "P2 fixed point mismatch"
+            for words, expected in ((FINDING_KINDS, 7), (LINK_REASONS, 9),
+                                    (NOTE_DIFF_STATES, 4),
+                                    (ROUND_TRIP_RESULTS, 2)):
+                if len(words) != expected or len(set(words)) != expected:
+                    return 1, f"vocabulary {words[0]}"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -2042,7 +2196,7 @@ def _load_vault(path, *, include_hidden_dirs=False,
     never modifies a file.
     """
     root = Path(path)
-    files, excluded_dirs, symlink_skipped = _walk_vault(
+    files, excluded_dirs, symlink_skipped, _symlink_rels = _walk_vault(
         root, include_hidden_dirs)
     skipped = {reason: 0 for reason in SKIP_REASONS}
     skipped["symlink_skipped"] = symlink_skipped
@@ -2282,6 +2436,120 @@ def _truncated_folder(rel, depth):
     return "/".join(parts[:depth])
 
 
+def _weak_components(paths, adjacency):
+    """The weakly connected components of the undirected graph.
+
+    Returns one member list per component; every member list is ascending
+    (fold order). The discovery order follows `paths`.
+    """
+    seen = set()
+    out = []
+    for start in paths:
+        if start in seen:
+            continue
+        members = [start]
+        seen.add(start)
+        queue = [start]
+        while queue:
+            node = queue.pop()
+            for nb in adjacency.get(node, ()):
+                if nb not in seen:
+                    seen.add(nb)
+                    members.append(nb)
+                    queue.append(nb)
+        out.append(_fold_sorted(members))
+    return out
+
+
+def _strong_components(paths, out_map):
+    """The strongly connected components of size 2 or more (iterative
+    Tarjan). Returns one member list per component, each ascending (fold
+    order); the discovery order follows `paths`."""
+    index_of = {}
+    low = {}
+    on_stack = set()
+    stack = []
+    result = []
+    counter = 0
+    for start in paths:
+        if start in index_of:
+            continue
+        index_of[start] = low[start] = counter
+        counter += 1
+        stack.append(start)
+        on_stack.add(start)
+        work = [(start, iter(out_map.get(start, ()) ))]
+        while work:
+            node, it = work[-1]
+            advanced = False
+            for nb in it:
+                if nb not in index_of:
+                    index_of[nb] = low[nb] = counter
+                    counter += 1
+                    stack.append(nb)
+                    on_stack.add(nb)
+                    work.append((nb, iter(out_map.get(nb, ()))))
+                    advanced = True
+                    break
+                if nb in on_stack and index_of[nb] < low[node]:
+                    low[node] = index_of[nb]
+            if advanced:
+                continue
+            work.pop()
+            if work:
+                parent = work[-1][0]
+                if low[node] < low[parent]:
+                    low[parent] = low[node]
+            if low[node] == index_of[node]:
+                members = []
+                while True:
+                    w = stack.pop()
+                    on_stack.discard(w)
+                    members.append(w)
+                    if w == node:
+                        break
+                if len(members) >= 2:
+                    result.append(_fold_sorted(members))
+    return result
+
+
+def _graph_structure(nodes, inner_pairs):
+    """Components, cycles and isolated notes of the links view.
+
+    The edges are the displayed edges (resolved note-to-note links inside
+    the scope, self links excluded). Components cover every node (a note
+    without an edge is a component of size 1); cycles are the strongly
+    connected components of size 2 or more. Both lists are ordered by size
+    descending, then by the first path ascending (fold order); the paths
+    inside one component are ascending. `isolated` lists the notes without
+    any edge, ascending.
+    """
+    paths = [n["path"] for n in nodes]
+    adjacency = {}
+    out_map = {}
+    for src, dst in inner_pairs:
+        adjacency.setdefault(src, set()).add(dst)
+        adjacency.setdefault(dst, set()).add(src)
+        out_map.setdefault(src, set()).add(dst)
+    adjacency = {k: sorted(v) for k, v in adjacency.items()}
+    out_map = {k: sorted(v) for k, v in out_map.items()}
+    components = _weak_components(paths, adjacency)
+    components.sort(key=lambda members: (-len(members),
+                                         _fold_key(members[0]),
+                                         members[0]))
+    comp_out = [{"id": f"c{i}", "size": len(members), "paths": members}
+                for i, members in enumerate(components, 1)]
+    cycles = _strong_components(paths, out_map)
+    cycles.sort(key=lambda members: (-len(members),
+                                     _fold_key(members[0]),
+                                     members[0]))
+    cyc_out = [{"id": f"s{i}", "size": len(members), "paths": members}
+               for i, members in enumerate(cycles, 1)]
+    edge_nodes = set(adjacency)
+    isolated = _fold_sorted(p for p in paths if p not in edge_nodes)
+    return comp_out, cyc_out, isolated
+
+
 def _graph_data(vault, view, scope_segs, depth):
     """Build the node/edge lists of one view (paths, not ids yet)."""
     notes_in = [n for n in vault["notes"]
@@ -2296,14 +2564,18 @@ def _graph_data(vault, view, scope_segs, depth):
     edges = []
     if view == "links":
         counts = {}
+        inner_pairs = []
         for src, _l, _lt, dst in inner:
             counts[(src, dst)] = counts.get((src, dst), 0) + 1
+            inner_pairs.append((src, dst))
         nodes = [{"path": n["rel"], "kind": "note"} for n in notes_in]
         nodes.sort(key=lambda n: (_fold_key(n["path"]), n["path"]))
         edges = [{"from": s, "to": d, "links": c}
                  for (s, d), c in counts.items()]
         edges.sort(key=lambda e: (_fold_key(e["from"]), e["from"],
                                   _fold_key(e["to"]), e["to"]))
+        components, cycles, isolated = _graph_structure(
+            nodes, sorted(set(inner_pairs)))
     elif view == "folders":
         present = set()
         for n in notes_in:
@@ -2356,11 +2628,19 @@ def _graph_data(vault, view, scope_segs, depth):
 
         if notes_in:
             walk("", ".")
+    totals = {"nodes": len(nodes), "edges": len(edges),
+              "links_outside_scope": outside}
+    if view == "links":
+        totals["components"] = len(components)
+        totals["cycles"] = len(cycles)
+        totals["isolated"] = len(isolated)
+        return {"notes_version": NOTES_VERSION, "command": "graph",
+                "view": view, "nodes": nodes, "edges": edges,
+                "components": components, "cycles": cycles,
+                "isolated": isolated, "totals": totals, "exit_code": 0}
     return {"notes_version": NOTES_VERSION, "command": "graph",
             "view": view, "nodes": nodes, "edges": edges,
-            "totals": {"nodes": len(nodes), "edges": len(edges),
-                       "links_outside_scope": outside},
-            "exit_code": 0}
+            "totals": totals, "exit_code": 0}
 
 
 def _assign_ids(data, no_names):
@@ -2377,6 +2657,17 @@ def _assign_ids(data, no_names):
            "edges": [{"from": ids[e["from"]], "to": ids[e["to"]],
                       "links": e["links"]} for e in data["edges"]],
            "totals": data["totals"], "exit_code": data["exit_code"]}
+    if "components" in data:
+        out["components"] = [
+            {"id": c["id"], "size": c["size"],
+             "paths": [ids[p] if no_names else p for p in c["paths"]]}
+            for c in data["components"]]
+        out["cycles"] = [
+            {"id": c["id"], "size": c["size"],
+             "paths": [ids[p] if no_names else p for p in c["paths"]]}
+            for c in data["cycles"]]
+        out["isolated"] = [ids[p] if no_names else p
+                           for p in data["isolated"]]
     return out, ids
 
 
@@ -2803,6 +3094,45 @@ def _check_destination(dest):
     return None
 
 
+def _parse_predicate(pred):
+    """Parse one predicate expression (`name:GLOB`, `orphan`, ...).
+
+    Returns (word, arg, reason): reason is None, or a word of the rule-defect
+    vocabulary (the same words a defective `plan --rules` line reports).
+    Shared by `plan --rules` and `find --where`.
+    """
+    word, colon, arg = pred.partition(":")
+    if not colon:
+        if pred in ("orphan", "any"):
+            return pred, "", None
+        if pred in PLAN_PREDICATES:
+            return pred, "", "bad_syntax"
+        return pred, "", "unknown_predicate"
+    arg = arg.strip()
+    if word not in PLAN_PREDICATES or word in ("orphan", "any"):
+        return word, arg, "unknown_predicate"
+    if word in ("name", "path"):
+        if not arg:
+            return word, arg, "bad_glob"
+    elif word == "property":
+        key, eq, value = arg.partition("=")
+        if not eq or not key.strip():
+            return word, arg, "bad_syntax"
+        arg = (key.strip(), value)
+    elif word == "tag":
+        if arg.startswith("#"):
+            arg = arg[1:]
+        while arg.endswith("/"):
+            arg = arg[:-1]
+        arg = _tag_key(arg)
+        if not _valid_tag_name(arg):
+            return word, arg, "bad_syntax"
+    else:  # links-to / linked-from
+        if not arg:
+            return word, arg, "bad_syntax"
+    return word, arg, None
+
+
 def _parse_rules(text):
     """Parse the rules file text; returns (rules, error).
 
@@ -2824,36 +3154,9 @@ def _parse_rules(text):
         reason = _check_destination(dest)
         if reason is not None:
             return rules, {"line": lineno, "reason": reason}
-        word, colon, arg = pred.partition(":")
-        if not colon:
-            if pred in ("orphan", "any"):
-                rules.append((lineno, pred, "", dest))
-                continue
-            if pred in PLAN_PREDICATES:
-                return rules, {"line": lineno, "reason": "bad_syntax"}
-            return rules, {"line": lineno, "reason": "unknown_predicate"}
-        arg = arg.strip()
-        if word not in PLAN_PREDICATES or word in ("orphan", "any"):
-            return rules, {"line": lineno, "reason": "unknown_predicate"}
-        if word in ("name", "path"):
-            if not arg:
-                return rules, {"line": lineno, "reason": "bad_glob"}
-        elif word == "property":
-            key, eq, value = arg.partition("=")
-            if not eq or not key.strip():
-                return rules, {"line": lineno, "reason": "bad_syntax"}
-            arg = (key.strip(), value)
-        elif word == "tag":
-            if arg.startswith("#"):
-                arg = arg[1:]
-            while arg.endswith("/"):
-                arg = arg[:-1]
-            arg = _tag_key(arg)
-            if not _valid_tag_name(arg):
-                return rules, {"line": lineno, "reason": "bad_syntax"}
-        else:  # links-to / linked-from
-            if not arg:
-                return rules, {"line": lineno, "reason": "bad_syntax"}
+        word, arg, reason = _parse_predicate(pred)
+        if reason is not None:
+            return rules, {"line": lineno, "reason": reason}
         rules.append((lineno, word, arg, dest))
     return rules, None
 
@@ -2907,69 +3210,94 @@ def _vault_link_states(vault, moves):
     return states
 
 
-def _plan_rules(vault, rules, scope_segs, strict):
-    """Plan the placement of the in-scope notes; returns the contract dict."""
-    notes_in = [n for n in vault["notes"]
-                if _in_scope(n["rel"], scope_segs)]
-    rows = _resolved_rows(vault)
-    outgoing, incoming = _link_maps(_resolved_rows(vault))
-    outgoing_sets = {}
-    for src, _l, _lt, dst in _resolved_rows(vault):
-        outgoing_sets.setdefault(src, set()).add(dst)
-    rows = _all_link_rows(vault)
+def _predicate_matchers(vault, specs):
+    """One matcher per predicate spec (the same predicate interpretation
+    that `plan --rules` and `find --where` share).
 
+    specs is a list of (word, arg) pairs already validated by
+    `_parse_predicate`. Returns (matchers, rows): one matcher per spec, in
+    the same order, and the resolved note-to-note link rows the matchers
+    were built from.
+    """
+    rows = _resolved_rows(vault)
+    outgoing, incoming = _link_maps(rows)
+    outgoing_sets = {}
+    for src, _l, _lt, dst in rows:
+        outgoing_sets.setdefault(src, set()).add(dst)
     matchers = []
-    for lineno, word, arg, dest in rules:
+    for word, arg in specs:
         if word == "name":
             glob = _fold_key(arg)
-            matchers.append((lineno, dest, lambda n, g=glob:
-                             fnmatch.fnmatchcase(_fold_key(_note_name(
-                                 n["rel"])), g)))
+            matchers.append(lambda n, g=glob:
+                            fnmatch.fnmatchcase(_fold_key(_note_name(
+                                n["rel"])), g))
         elif word == "path":
             glob = _fold_key(arg)
-            matchers.append((lineno, dest, lambda n, g=glob:
-                             fnmatch.fnmatchcase(_fold_key(n["rel"]), g)))
+            matchers.append(lambda n, g=glob:
+                            fnmatch.fnmatchcase(_fold_key(n["rel"]), g))
         elif word == "property":
             key, value = arg
-            matchers.append((lineno, dest, lambda n, k=_fold_key(key),
-                             v=_fold_key(value):
-                             n["dialect"] != "outline" and
-                             n["frontmatter"].get(k) == v))
+            matchers.append(lambda n, k=_fold_key(key),
+                            v=_fold_key(value):
+                            n["dialect"] != "outline" and
+                            n["frontmatter"].get(k) == v)
         elif word == "links-to":
             target = _resolve_note_name(vault["index"], arg)
-            matchers.append((lineno, dest, lambda n, t=target:
-                             t is not None and
-                             t in outgoing_sets.get(n["rel"], ())))
+            matchers.append(lambda n, t=target:
+                            t is not None and
+                            t in outgoing_sets.get(n["rel"], ()))
         elif word == "linked-from":
             target = _resolve_note_name(vault["index"], arg)
-            matchers.append((lineno, dest, lambda n, t=target:
-                             t is not None and
-                             n["rel"] in outgoing_sets.get(t, ())))
+            matchers.append(lambda n, t=target:
+                            t is not None and
+                            n["rel"] in outgoing_sets.get(t, ()))
         elif word == "tag":
-            matchers.append((lineno, dest, lambda n, t=arg:
-                             t in n["tag_data"]["names"] or
-                             any(k.startswith(t + "/")
-                                 for k in n["tag_data"]["names"])))
+            matchers.append(lambda n, t=arg:
+                            t in n["tag_data"]["names"] or
+                            any(k.startswith(t + "/")
+                                for k in n["tag_data"]["names"]))
         elif word == "orphan":
-            matchers.append((lineno, dest, lambda n:
-                             incoming.get(n["rel"], 0) == 0))
+            matchers.append(lambda n: incoming.get(n["rel"], 0) == 0)
         else:  # any
-            matchers.append((lineno, dest, lambda n: True))
+            matchers.append(lambda n: True)
+    return matchers, rows
+
+
+def _plan_rules(vault, rules, scope_segs, strict, explain=False):
+    """Plan the placement of the in-scope notes; returns the contract dict.
+
+    With `explain`, the result also carries `rule_matches` (one row per
+    rule; `matched` is the number of notes the rule decided, so the sum of
+    the matched counts is the notes minus the unmatched ones) and
+    `unmatched_notes` (one row per unmatched note, in vault order).
+    """
+    notes_in = [n for n in vault["notes"]
+                if _in_scope(n["rel"], scope_segs)]
+    specs = [(word, arg) for _lineno, word, arg, _dest in rules]
+    rule_matchers, _rows = _predicate_matchers(vault, specs)
+    matchers = [(rules[i][0], rules[i][3], rule_matchers[i])
+                for i in range(len(rules))]
+    rows = _all_link_rows(vault)
 
     existing = {_fold_key(rel) for rel in vault["files"]}
     taken = set()
     plans = []
     counts = {state: 0 for state in PLAN_STATES}
+    rule_matched = [0] * len(rules)
+    unmatched_notes = []
     for note in notes_in:
         dest = None
         rule = None
-        for lineno, dest_rule, match in matchers:
+        for i, (lineno, dest_rule, match) in enumerate(matchers):
             if match(note):
                 dest = dest_rule
                 rule = lineno
+                rule_matched[i] += 1
                 break
         if dest is None:
             counts["unmatched"] += 1
+            if explain:
+                unmatched_notes.append({"path": note["rel"]})
             continue
         current = _note_folder(note["rel"])
         if _fold_key(dest) == _fold_key(current):
@@ -3011,13 +3339,19 @@ def _plan_rules(vault, rules, scope_segs, strict):
     exit_code = 0
     if strict and (counts["move"] or counts["blocked_collision"]):
         exit_code = 1
-    return {"notes_version": NOTES_VERSION, "command": "plan",
-            "mode": "rules", "exit_code": exit_code,
-            "totals": {"notes": len(notes_in), **counts},
-            "plans": plans, "links_before": _state_counts(
-                [s for s, _t in before]),
-            "links_after": _state_counts([s for s, _t in after]),
-            "transitions": transitions, "changed_links": changed}
+    result = {"notes_version": NOTES_VERSION, "command": "plan",
+              "mode": "rules", "exit_code": exit_code,
+              "totals": {"notes": len(notes_in), **counts},
+              "plans": plans, "links_before": _state_counts(
+                  [s for s, _t in before]),
+              "links_after": _state_counts([s for s, _t in after]),
+              "transitions": transitions, "changed_links": changed}
+    if explain:
+        result["rule_matches"] = [
+            {"rule": rules[i][0], "matched": rule_matched[i]}
+            for i in range(len(rules))]
+        result["unmatched_notes"] = unmatched_notes
+    return result
 
 
 def _plan_order(vault, key, ref_text, scope_segs, reverse):
@@ -3113,6 +3447,8 @@ def _plan_text_rules(data):
         "links_after " + " ".join(
             f"{k}={data['links_after'][k]}" for k in LINK_STATES),
     ]
+    for row in data.get("rule_matches", []):
+        lines.append(f"rule {row['rule']} matched={row['matched']}")
     for b in LINK_STATES:
         for a in LINK_STATES:
             key = f"{b}→{a}"
@@ -3127,6 +3463,8 @@ def _plan_text_rules(data):
         if plan["state"] == "blocked_collision":
             lines.append(f"blocked_collision {plan['path']} -> "
                          f"{plan['destination']} rule={plan['rule']}")
+    for row in data.get("unmatched_notes", []):
+        lines.append(f"unmatched {row['path']}")
     for row in data["changed_links"]:
         lines.append(
             f"changed {row['note']}:{row['line']} {row['link_type']} "
@@ -3151,7 +3489,7 @@ def _plan_text_order(data):
 
 
 def plan_vault(path, *, rules_text=None, order=None, order_file_text=None,
-               scope=None, reverse=False, strict=False,
+               scope=None, reverse=False, strict=False, explain=False,
                include_hidden_dirs=False):
     """Plan the placement or the order of the in-scope notes (the same shape
     as the CLI). Nothing is moved and no file is written."""
@@ -3169,6 +3507,8 @@ def plan_vault(path, *, rules_text=None, order=None, order_file_text=None,
     if reverse and modes[0] != "order":
         return _error_dict("plan", "invalid_option")
     if strict and modes[0] != "rules":
+        return _error_dict("plan", "invalid_option")
+    if explain and modes[0] != "rules":
         return _error_dict("plan", "invalid_option")
     scope_segs = _scope_segments(scope)
     if scope_segs is None:
@@ -3194,7 +3534,7 @@ def plan_vault(path, *, rules_text=None, order=None, order_file_text=None,
             result["reason"] = error["reason"]
             return result
         vault = _load_vault(root, include_hidden_dirs=include_hidden_dirs)
-        return _plan_rules(vault, rules, scope_segs, strict)
+        return _plan_rules(vault, rules, scope_segs, strict, explain=explain)
     vault = _load_vault(root, include_hidden_dirs=include_hidden_dirs)
     if modes[0] == "order":
         if order not in PLAN_ORDER_KEYS:
@@ -3319,6 +3659,7 @@ def _run_plan_command(rest, fmt):
     order_file = None
     reverse = False
     strict = False
+    explain = False
     scope = None
     include_hidden = False
     cleaned = []
@@ -3342,6 +3683,9 @@ def _run_plan_command(rest, fmt):
             i += 1
         elif a == "--strict":
             strict = True
+            i += 1
+        elif a == "--explain":
+            explain = True
             i += 1
         elif a == "--include-hidden-dirs":
             include_hidden = True
@@ -3375,10 +3719,218 @@ def _run_plan_command(rest, fmt):
             return 2
     data = plan_vault(cleaned[0], rules_text=rules_bytes, order=order,
                       order_file_text=order_bytes, scope=scope,
-                      reverse=reverse, strict=strict,
+                      reverse=reverse, strict=strict, explain=explain,
                       include_hidden_dirs=include_hidden)
     _emit_plan(data, fmt)
     return data["exit_code"]
+
+
+# ---------------------------------------------------------------- diagnose, find and diff
+
+
+def diagnose_vault(path, *, include_hidden_dirs=False,
+                   max_file_bytes=DEFAULT_MAX_FILE_BYTES,
+                   max_files=DEFAULT_MAX_FILES, no_names=False):
+    """Observe the health findings of a vault (the same shape as the CLI).
+
+    One finding per broken or ambiguous link, per missing fragment, per
+    orphan note, per group of notes that share a name, per note without any
+    non-blank character and per skipped file. Nothing is written.
+    """
+    root = Path(path)
+    if not root.exists():
+        return _error_dict("diagnose", "input_not_found")
+    if not root.is_dir():
+        return _error_dict("diagnose", "not_a_directory")
+    files, excluded_dirs, symlink_skipped, symlink_rels = _walk_vault(
+        root, include_hidden_dirs)
+    truncated = []
+    if len(files) > max_files:
+        truncated = files[max_files:]
+        files = files[:max_files]
+    vault = _VaultIndex()
+    for rel_path in files:
+        if rel_path.lower().endswith(".md"):
+            vault.notes.append({"rel": rel_path})
+        else:
+            vault.attachments.append({"rel": rel_path})
+    skip_map = _observe_notes(root, vault, max_file_bytes)
+    link_rows, _notes_sorted = _resolve_vault_links(vault, no_names)
+
+    findings = []
+    kind_of_state = {"broken": "broken_link",
+                     "ambiguous": "ambiguous_link",
+                     "fragment_missing": "fragment_missing"}
+    for row in link_rows:
+        finding = {"note": row["note"], "line": row["line"],
+                   "kind": kind_of_state[row["state"]]}
+        if "name" in row:
+            finding["name"] = row["name"]
+        findings.append(finding)
+    for note in vault.notes:
+        if "links" not in note:
+            continue
+        if note.get("backlinks", 0) == 0:
+            findings.append({"note": note["rel"], "line": 0,
+                             "kind": "orphan_note"})
+        if not any(not ch.isspace() for ch in "".join(note["lines"])):
+            findings.append({"note": note["rel"], "line": 0,
+                             "kind": "empty_note"})
+    groups = {}
+    for rel in files:
+        if rel.lower().endswith(".md"):
+            stem = rel.rsplit("/", 1)[-1]
+            if stem.lower().endswith(".md"):
+                stem = stem[:-3]
+            groups.setdefault(_fold_key(stem), []).append(rel)
+    for key in sorted(groups):
+        members = sorted(groups[key])
+        if len(members) >= 2:
+            finding = {"note": members[0], "line": 0,
+                       "kind": "duplicate_name", "paths": members}
+            if not no_names:
+                finding["name"] = key
+            findings.append(finding)
+    for rel in symlink_rels:
+        findings.append({"note": rel, "line": 0, "kind": "skipped_file",
+                         "name": "symlink_skipped"})
+    for rel in truncated:
+        findings.append({"note": rel, "line": 0, "kind": "skipped_file",
+                         "name": "file_limit"})
+    for rel, reason in sorted(skip_map.items()):
+        findings.append({"note": rel, "line": 0, "kind": "skipped_file",
+                         "name": reason})
+    kind_order = {k: i for i, k in enumerate(FINDING_KINDS)}
+    findings.sort(key=lambda f: (f["note"], f["line"], kind_order[f["kind"]],
+                                 f.get("name", "")))
+    counts = {k: 0 for k in FINDING_KINDS}
+    for finding in findings:
+        counts[finding["kind"]] += 1
+    return {"notes_version": NOTES_VERSION, "command": "diagnose",
+            "totals": {"findings": len(findings),
+                       "notes": len(vault.notes),
+                       "excluded_dirs": excluded_dirs},
+            "counts": counts, "findings": findings, "exit_code": 0}
+
+
+def find_vault(path, *, predicates, include_hidden_dirs=False,
+               max_file_bytes=DEFAULT_MAX_FILE_BYTES,
+               max_files=DEFAULT_MAX_FILES):
+    """List the notes that match every predicate (the same shape as the CLI).
+
+    The predicates are the eight words of `plan` (see `_parse_predicate`);
+    several `--where` values are joined with AND. Nothing is written.
+    """
+    root = Path(path)
+    if not root.exists():
+        return _error_dict("find", "input_not_found")
+    if not root.is_dir():
+        return _error_dict("find", "not_a_directory")
+    if not predicates:
+        return _error_dict("find", "invalid_option")
+    specs = []
+    for i, text in enumerate(predicates, 1):
+        word, arg, reason = _parse_predicate(text)
+        if reason is not None:
+            result = _error_dict("find", "invalid_option")
+            result["where"] = i
+            result["reason"] = reason
+            return result
+        specs.append((word, arg))
+    loaded = _load_vault(path, include_hidden_dirs=include_hidden_dirs,
+                         max_file_bytes=max_file_bytes,
+                         max_files=max_files)
+    matchers, _rows = _predicate_matchers(loaded, specs)
+    matched = [n["rel"] for n in loaded["notes"]
+               if all(match(n) for match in matchers)]
+    return {"notes_version": NOTES_VERSION, "command": "find",
+            "totals": {"notes": len(matched)},
+            "notes": [{"path": rel} for rel in matched], "exit_code": 0}
+
+
+def _diff_note_fields(row_a, row_b, tags_a, tags_b):
+    """The differing observation fields of one note (a fixed field order)."""
+    fields = []
+    for state in LINK_STATES:
+        if row_a["links"][state] != row_b["links"][state]:
+            fields.append({"field": f"links.{state}",
+                           "a": row_a["links"][state],
+                           "b": row_b["links"][state]})
+    for lt in LINK_TYPES:
+        if row_a["links_by_type"][lt] != row_b["links_by_type"][lt]:
+            fields.append({"field": f"links_by_type.{lt}",
+                           "a": row_a["links_by_type"][lt],
+                           "b": row_b["links_by_type"][lt]})
+    for key in ("backlinks", "collapsed_blocks", "comments", "math_blocks",
+                "math_inline"):
+        if row_a[key] != row_b[key]:
+            fields.append({"field": key, "a": row_a[key], "b": row_b[key]})
+    if tags_a != tags_b:
+        fields.append({"field": "tags", "a": sorted(tags_a),
+                       "b": sorted(tags_b)})
+    return fields
+
+
+def diff_vaults(path_a, path_b, *, include_hidden_dirs=False,
+                max_file_bytes=DEFAULT_MAX_FILE_BYTES,
+                max_files=DEFAULT_MAX_FILES):
+    """Compare the observations of two vaults (the same shape as the CLI).
+
+    A note is one of `added`, `removed`, `changed` or `same`; `changed`
+    means that the `index` record of the note (the link counts, the counts
+    by kind, the backlinks, the folded blocks, the comments, the math
+    ranges) or its tag set differs. Nothing is written.
+    """
+    for path in (path_a, path_b):
+        root = Path(path)
+        if not root.exists():
+            return _error_dict("diff", "input_not_found")
+        if not root.is_dir():
+            return _error_dict("diff", "not_a_directory")
+    idx_a = index_vault(path_a, include_hidden_dirs=include_hidden_dirs,
+                        max_file_bytes=max_file_bytes,
+                        max_files=max_files)
+    idx_b = index_vault(path_b, include_hidden_dirs=include_hidden_dirs,
+                        max_file_bytes=max_file_bytes,
+                        max_files=max_files)
+    tags_a = tags_vault(path_a, include_hidden_dirs=include_hidden_dirs,
+                        with_notes=True)
+    tags_b = tags_vault(path_b, include_hidden_dirs=include_hidden_dirs,
+                        with_notes=True)
+    tag_sets_a = {row["path"]: {t["name"] for t in row["tags"]}
+                  for row in tags_a["note_tags"]}
+    tag_sets_b = {row["path"]: {t["name"] for t in row["tags"]}
+                  for row in tags_b["note_tags"]}
+    rows_a = {n["path"]: n for n in idx_a["notes"]}
+    rows_b = {n["path"]: n for n in idx_b["notes"]}
+    notes_out = []
+    counts = {state: 0 for state in NOTE_DIFF_STATES}
+    for path in sorted(set(rows_a) | set(rows_b)):
+        fields = None
+        if path not in rows_a:
+            state = "added"
+        elif path not in rows_b:
+            state = "removed"
+        else:
+            fields = _diff_note_fields(rows_a[path], rows_b[path],
+                                       tag_sets_a.get(path, set()),
+                                       tag_sets_b.get(path, set()))
+            state = "changed" if fields else "same"
+        counts[state] += 1
+        row = {"path": path, "state": state}
+        if fields:
+            row["fields"] = fields
+        notes_out.append(row)
+    aggregate = {
+        "link_states": {st: {"a": idx_a["totals"]["link_states"][st],
+                             "b": idx_b["totals"]["link_states"][st]}
+                        for st in LINK_STATES},
+        "orphan_notes": {"a": idx_a["totals"]["orphan_notes"],
+                         "b": idx_b["totals"]["orphan_notes"]},
+    }
+    return {"notes_version": NOTES_VERSION, "command": "diff",
+            "totals": {s: counts[s] for s in NOTE_DIFF_STATES},
+            "aggregate": aggregate, "notes": notes_out, "exit_code": 0}
 
 
 # ---------------------------------------------------------------- output and CLI
@@ -3428,6 +3980,10 @@ def _index_text(data) -> str:
                f"{row['state']}"
         if "name" in row:
             base += f" {row['name']}"
+        if "reason" in row:
+            base += f" reason={row['reason']}"
+            if "candidates" in row:
+                base += " candidates=" + ",".join(row["candidates"])
         lines.append(base)
     return "\n".join(lines) + "\n"
 
@@ -3472,6 +4028,60 @@ def _tags_text(data) -> str:
             lines.append(f"  {tag['name']} "
                          f"occurrences={tag['occurrences']}")
     return "\n".join(lines) + "\n"
+
+
+def _diagnose_text(data) -> str:
+    lines = [f"{k} {data['counts'][k]}" for k in FINDING_KINDS]
+    for finding in data["findings"]:
+        row = f"{finding['note']}:{finding['line']} {finding['kind']}"
+        if "name" in finding:
+            row += f" {finding['name']}"
+        if "paths" in finding:
+            row += " " + ",".join(finding["paths"])
+        lines.append(row)
+    return "\n".join(lines) + "\n"
+
+
+def _find_text(data) -> str:
+    lines = [f"notes {data['totals']['notes']}"]
+    for note in data["notes"]:
+        lines.append(note["path"])
+    return "\n".join(lines) + "\n"
+
+
+def _diff_field_text(field) -> str:
+    if field["field"] == "tags":
+        plus = [t for t in field["b"] if t not in field["a"]]
+        minus = [t for t in field["a"] if t not in field["b"]]
+        return "tags " + ",".join([f"+{t}" for t in plus] +
+                                   [f"-{t}" for t in minus])
+    return f"{field['field']} {field['a']}->{field['b']}"
+
+
+def _diff_text(data) -> str:
+    t = data["totals"]
+    lines = [f"{s} {t[s]}" for s in NOTE_DIFF_STATES]
+    for state in ("added", "removed", "changed"):
+        for row in data["notes"]:
+            if row["state"] != state:
+                continue
+            line = f"{state} {row['path']}"
+            if state == "changed":
+                for field in row["fields"]:
+                    line += " " + _diff_field_text(field)
+            lines.append(line)
+    agg = data["aggregate"]
+    for st in LINK_STATES:
+        pair = agg["link_states"][st]
+        lines.append(f"link_states {st} {pair['a']}->{pair['b']}")
+    orphan = agg["orphan_notes"]
+    lines.append(f"orphan_notes {orphan['a']}->{orphan['b']}")
+    return "\n".join(lines) + "\n"
+
+
+def _convert_check_text(data) -> str:
+    return (f"round_trip {data['round_trip']}\n"
+            f"blocks_shifted {data['blocks_shifted']}\n")
 
 
 def main(argv=None) -> int:
@@ -3532,13 +4142,18 @@ def main(argv=None) -> int:
             if skip_next:
                 skip_next = False
                 continue
-            if a == "--format":
+            if a in ("--format", "--scope"):
                 skip_next = True
                 continue
             if a.startswith("--"):
                 continue
             cleaned.append(a)
         if not cleaned:
+            data = _error_dict("index", "invalid_option")
+            _emit(data, fmt, None)
+            return 2
+        scope = opt_value(rest, "--scope", None)
+        if "--scope" in rest and scope is None:
             data = _error_dict("index", "invalid_option")
             _emit(data, fmt, None)
             return 2
@@ -3551,6 +4166,8 @@ def main(argv=None) -> int:
             max_files=int(opt_value(rest, "--max-files",
                                     str(DEFAULT_MAX_FILES))),
             no_names=has_flag(rest, "--no-names"),
+            scope=scope,
+            explain=has_flag(rest, "--explain"),
         )
         code = data["exit_code"]
         if code == 0 and has_flag(rest, "--strict"):
@@ -3596,6 +4213,7 @@ def main(argv=None) -> int:
         out_path = None
         indent = "2"
         strict = False
+        check = False
         i = 0
         while i < len(rest):
             a = rest[i]
@@ -3618,12 +4236,28 @@ def main(argv=None) -> int:
                 strict = True
                 i += 1
                 continue
+            if a == "--check":
+                check = True
+                i += 1
+                continue
             if a.startswith("--") or a == "-o":
                 i += 1
                 continue
             cleaned.append(a)
             i += 1
-        if not cleaned or to is None or out_path is None:
+        if not cleaned or to is None:
+            data = _error_dict("convert", "invalid_option")
+            _emit(data, fmt, None)
+            return 2
+        if check:
+            if out_path is not None or strict:
+                data = _error_dict("convert", "invalid_option")
+                _emit(data, fmt, None)
+                return 2
+            data = convert_check(cleaned[0], to, indent=indent)
+            _emit(data, fmt, _convert_check_text)
+            return data["exit_code"]
+        if out_path is None:
             data = _error_dict("convert", "invalid_option")
             _emit(data, fmt, None)
             return 2
@@ -3664,6 +4298,98 @@ def main(argv=None) -> int:
         data = tags_vault(cleaned[0], include_hidden_dirs=include_hidden,
                           no_names=no_names, with_notes=with_notes)
         _emit(data, fmt, _tags_text)
+        return data["exit_code"]
+
+    if cmd == "diagnose":
+        cleaned = []
+        skip_next = False
+        for a in rest:
+            if skip_next:
+                skip_next = False
+                continue
+            if a in ("--format", "--max-file-bytes", "--max-files"):
+                skip_next = True
+                continue
+            if a.startswith("--"):
+                continue
+            cleaned.append(a)
+        if not cleaned:
+            data = _error_dict("diagnose", "invalid_option")
+            _emit(data, fmt, None)
+            return 2
+        data = diagnose_vault(
+            cleaned[0],
+            include_hidden_dirs=has_flag(rest, "--include-hidden-dirs"),
+            max_file_bytes=int(opt_value(rest, "--max-file-bytes",
+                                         str(DEFAULT_MAX_FILE_BYTES))),
+            max_files=int(opt_value(rest, "--max-files",
+                                    str(DEFAULT_MAX_FILES))),
+            no_names=has_flag(rest, "--no-names"),
+        )
+        code = data["exit_code"]
+        if code == 0 and has_flag(rest, "--strict"):
+            if any(data["counts"][k] for k in FINDING_KINDS):
+                code = 1
+                data = dict(data)
+                data["exit_code"] = 1
+        _emit(data, fmt, _diagnose_text)
+        return code
+
+    if cmd == "find":
+        cleaned = []
+        where = []
+        include_hidden = False
+        missing_value = False
+        i = 0
+        while i < len(rest):
+            a = rest[i]
+            if a in ("--format", "--where"):
+                if i + 1 >= len(rest):
+                    missing_value = True
+                    break
+                if a == "--where":
+                    where.append(rest[i + 1])
+                i += 2
+                continue
+            if a == "--include-hidden-dirs":
+                include_hidden = True
+                i += 1
+                continue
+            if a.startswith("--"):
+                i += 1
+                continue
+            cleaned.append(a)
+            i += 1
+        if not cleaned or missing_value or not where:
+            data = _error_dict("find", "invalid_option")
+            _emit(data, fmt, None)
+            return 2
+        data = find_vault(cleaned[0], predicates=where,
+                          include_hidden_dirs=include_hidden)
+        _emit(data, fmt, _find_text)
+        return data["exit_code"]
+
+    if cmd == "diff":
+        cleaned = []
+        skip_next = False
+        for a in rest:
+            if skip_next:
+                skip_next = False
+                continue
+            if a == "--format":
+                skip_next = True
+                continue
+            if a.startswith("--"):
+                continue
+            cleaned.append(a)
+        if len(cleaned) != 2:
+            data = _error_dict("diff", "invalid_option")
+            _emit(data, fmt, None)
+            return 2
+        data = diff_vaults(cleaned[0], cleaned[1],
+                           include_hidden_dirs=has_flag(
+                               rest, "--include-hidden-dirs"))
+        _emit(data, fmt, _diff_text)
         return data["exit_code"]
 
     if cmd == "graph":
