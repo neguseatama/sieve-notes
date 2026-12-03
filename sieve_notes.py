@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.3.1 (stage 1: observation and conversion engine).
+"""sieve_notes.py — Sieve Notes 0.4.0 (stage 1: observation and conversion engine).
 
 Command-line tool and library for Markdown note vaults.
 
@@ -13,6 +13,9 @@ Command-line tool and library for Markdown note vaults.
                                       (a new file with `-o`; nothing else is written).
 - `plan PATH`    : a placement plan from rules, or a per-folder order plan
                                       (plans only; nothing is moved).
+- `tags PATH`    : the tags of a vault (the `#tag` marks in bodies and the
+                                      `tags` frontmatter lists, with notes and
+                                      occurrence counts; nothing is written).
 - `--self-check` : verifies the bundled small sample.
 
 Principles: standard library only, deterministic, observation rather than judgment,
@@ -31,7 +34,7 @@ import unicodedata
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.3.1"
+__version__ = "0.4.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -819,6 +822,182 @@ def _scan_lines(lines, math_lines=frozenset(), table_lines=frozenset()):
     return links, comments, block_ids, math_inline
 
 
+# ---------------------------------------------------------------- tags
+
+TAG_KINDS = ("inline", "frontmatter")
+_PERCENT_PAIR_RE = re.compile(r"%%[^%].*?%%|%%%%")
+
+
+def _tag_allowed_char(ch):
+    """A character that may appear inside a tag name: letters, marks and
+    numbers (Unicode `L*`, `M*`, `N*`), the symbol category of emoji (`So`),
+    and `_`, `-`, `/`. Any other character ends the tag."""
+    cat = unicodedata.category(ch)
+    return cat[0] in ("L", "M", "N") or cat == "So" or ch in "_-/"
+
+
+def _tag_key(raw):
+    """The normalized tag name: NFC, then casefold."""
+    return unicodedata.normalize("NFC", raw).casefold()
+
+
+def _valid_tag_name(name):
+    """The name rules: not empty, not digits only, allowed characters."""
+    if not name:
+        return False
+    if all(unicodedata.category(ch) == "Nd" for ch in name):
+        return False
+    return all(_tag_allowed_char(ch) for ch in name)
+
+
+def _scan_tag_names_in_line(line):
+    """The raw tag names of one (already masked) line: a `#` at the line
+    start or right after a blank, followed by allowed characters. The
+    trailing `/` is dropped; an empty or digits-only name is not a tag."""
+    names = []
+    i = 0
+    n = len(line)
+    while i < n:
+        if line[i] != "#" or (i > 0 and not line[i - 1].isspace()):
+            i += 1
+            continue
+        j = i + 1
+        while j < n and _tag_allowed_char(line[j]):
+            j += 1
+        name = line[i + 1:j]
+        while name.endswith("/"):
+            name = name[:-1]
+        if name and not all(unicodedata.category(c) == "Nd" for c in name):
+            names.append(name)
+        i = j
+    return names
+
+
+def _frontmatter_region(lines):
+    """The (first, last) 0-based line indexes of the leading `---` block:
+    `lines[0] == "---"`, closed by another `---` before any blank line.
+    None when there is no such block."""
+    if not lines or lines[0] != "---":
+        return None
+    for i in range(1, len(lines)):
+        if lines[i].strip() == "":
+            return None
+        if lines[i] == "---":
+            return (0, i)
+    return None
+
+
+def _clean_tag_item(item):
+    """Strip the surrounding whitespace, one pair of quotes and one
+    leading `#`, then the trailing `/`; returns the raw name or None."""
+    item = item.strip()
+    if len(item) >= 2 and item[0] == item[-1] and item[0] in "\"'":
+        item = item[1:-1].strip()
+    if item.startswith("#"):
+        item = item[1:]
+    while item.endswith("/"):
+        item = item[:-1]
+    return item or None
+
+
+def _frontmatter_tag_entries(lines):
+    """The `tags` lists of the leading `---` block (document notes only):
+    the `- name` block list and the `[a, b]` one-line list. Returns
+    (raw names, ignored count); the other spellings (`tags: a, b`,
+    nested or differently spelled keys) contribute nothing."""
+    region = _frontmatter_region(lines)
+    if region is None:
+        return [], 0
+    _start, end = region
+    names = []
+    ignored = 0
+
+    def take(item):
+        nonlocal ignored
+        raw = _clean_tag_item(item)
+        if raw is None or not _valid_tag_name(raw):
+            ignored += 1
+        else:
+            names.append(raw)
+
+    i = 1
+    while i < end:
+        line = lines[i]
+        key, sep, value = line.partition(":")
+        if not sep or key.strip() != "tags" or line[:1] in (" ", "\t"):
+            i += 1
+            continue
+        value = value.strip()
+        if value:
+            if value[0] == "[" and value[-1] == "]":
+                inner = value[1:-1]
+                for item in (inner.split(",") if inner.strip() else []):
+                    take(item)
+            # `tags: a` and `tags: a, b` are not read
+            i += 1
+            continue
+        i += 1
+        while i < end:
+            m = _BULLET_RE.match(lines[i])
+            if not m:
+                break
+            take(m.group(2) or "")
+            i += 1
+    return names, ignored
+
+
+def _note_tag_data(lines, dialect, node_view):
+    """The tag observations of one note:
+    {"inline": {key: [occurrences, first raw]}, "frontmatter": {...},
+    "ignored": N, "names": (keys...)}. The body scan covers the lines
+    outside the leading `---` block and the code, display-math and `%%`
+    comment ranges; inline code, inline math and `%%…%%` pairs are
+    blanked first, like the link scan."""
+    inline = {}
+    frontmatter = {}
+    ignored = 0
+    protected = set()
+    table_lines = set()
+    region = _frontmatter_region(lines)
+    if region is not None:
+        start, end = region
+        protected.update(range(start, end + 1))
+        if dialect == "document":
+            raw_names, ignored = _frontmatter_tag_entries(lines)
+            for raw in raw_names:
+                key = _tag_key(raw)
+                slot = frontmatter.setdefault(key, [0, raw])
+                slot[0] += 1
+    for node in node_view:
+        ntype = node["type"]
+        if ntype == "table":
+            table_lines.update(range(node["start"], node["end"] + 1))
+        if ntype == "code" or ntype == "math" or node.get("math_display"):
+            protected.update(range(node["start"], node["end"] + 1))
+        elif ntype == "comment":
+            head = node["lines"][0].lstrip(" \t").removeprefix("- ").lstrip()
+            # a line that opens with a complete `%%…%%` pair is masked
+            # inline (its tail is body text); only true block comments
+            # protect their whole range
+            if not _PERCENT_PAIR_RE.search(head):
+                protected.update(range(node["start"], node["end"] + 1))
+    for idx, line in enumerate(lines, 1):
+        if idx in protected:
+            continue
+        masked = _mask_inline_code(line)
+        spans = _math_spans(masked, idx in table_lines)
+        masked = _mask_spans(masked, spans)
+        masked = _mask_spans(masked, [m.span() for m in
+                                      _PERCENT_PAIR_RE.finditer(masked)])
+        for raw in _scan_tag_names_in_line(masked):
+            key = _tag_key(raw)
+            slot = inline.setdefault(key, [0, raw])
+            slot[0] += 1
+    names = tuple(sorted(set(inline) | set(frontmatter)))
+    return {"inline": inline, "frontmatter": frontmatter,
+            "ignored": ignored, "names": names}
+
+
 def _url_decode(path: str) -> str:
     def repl(m):
         try:
@@ -1483,10 +1662,10 @@ def _outline_to_document_rows(text: str):
                 kept["kept_as_text_block_id"] += 1
             return block
 
-        def math_child_block(child):
-            """A math range inside an item is restored as its own block of
-            literal lines (the lines are kept as they are), so that the
-            round trip reaches a fixed point."""
+        def literal_child_block(child):
+            """A math range or a fenced code block inside an item is
+            restored as its own block of literal lines (the lines are kept
+            as they are), so that the round trip reaches a fixed point."""
             block = [item_text(child)]
             for ln in item_continuation_lines(child):
                 block.append(_strip_units(ln, child["depth"] + 1))
@@ -1495,11 +1674,11 @@ def _outline_to_document_rows(text: str):
         def emit_list_lines(children, indent):
             lines_out = []
             for child in children:
-                if child.get("math_display"):
+                if child.get("math_display") or child["type"] == "code":
                     if lines_out:
                         blocks.append(lines_out)
                         lines_out = []
-                    blocks.append(math_child_block(child))
+                    blocks.append(literal_child_block(child))
                     continue
                 lines_out.append(indent + "- " + item_text(child))
                 for ln in item_continuation_lines(child):
@@ -1765,7 +1944,7 @@ GRAPH_VIEWS = ("links", "folders", "tree")
 GRAPH_FORMATS = ("svg", "dot", "mermaid", "json")
 NODE_KINDS = ("note", "folder")
 PLAN_PREDICATES = ("name", "path", "property", "links-to", "linked-from",
-                   "orphan", "any")
+                   "tag", "orphan", "any")
 PLAN_ORDER_KEYS = ("name", "links", "backlinks", "heading", "size")
 PLAN_STATES = ("move", "stay", "unmatched", "blocked_collision")
 RULE_ERROR_REASONS = ("bad_syntax", "unknown_predicate", "bad_glob",
@@ -1900,6 +2079,7 @@ def _load_vault(path, *, include_hidden_dirs=False,
         if note["dialect"] == "outline":
             nodes, _ = _parse_outline(text)
             flat = _flatten_outline(nodes)
+            node_view = [node for node, _parent in flat]
             headings = []
             for node, _parent in flat:
                 if node["type"] == "heading":
@@ -1908,9 +2088,11 @@ def _load_vault(path, *, include_hidden_dirs=False,
                         headings.append(m.group(2))
         else:
             nodes, _ = _parse_document(text)
+            node_view = nodes
             headings = _heading_texts(nodes)
         note["headings"] = headings
         note["frontmatter"] = _frontmatter_values(lines)
+        note["tag_data"] = _note_tag_data(lines, note["dialect"], node_view)
         readable.append(note)
     vault.notes = readable
     vault.block_ids = {}
@@ -1920,6 +2102,72 @@ def _load_vault(path, *, include_hidden_dirs=False,
     return {"root": root, "files": files, "excluded_dirs": excluded_dirs,
             "skipped": skipped, "notes": vault.notes,
             "attachments": vault.attachments, "index": vault}
+
+
+def tags_vault(path, *, include_hidden_dirs=False, no_names=False,
+               with_notes=False):
+    """Observe the tags of a vault and return a dict in the same shape as
+    the CLI (notes_version: 1). The vault is only read."""
+    root = Path(path)
+    if not root.exists():
+        return _error_dict("tags", "input_not_found")
+    if not root.is_dir():
+        return _error_dict("tags", "not_a_directory")
+    loaded = _load_vault(path, include_hidden_dirs=include_hidden_dirs)
+    agg = {}
+    for note in loaded["notes"]:
+        data = note["tag_data"]
+        for kind in ("frontmatter", "inline"):
+            for key, (occ, first) in data[kind].items():
+                slot = agg.get(key)
+                if slot is None:
+                    slot = agg[key] = {"notes": set(), "occurrences": 0,
+                                       "inline": 0, "frontmatter": 0,
+                                       "first": first}
+                slot["notes"].add(note["rel"])
+                slot["occurrences"] += occ
+                slot[kind] += occ
+    entries = sorted(
+        agg.items(),
+        key=lambda kv: (-kv[1]["occurrences"], kv[0], kv[1]["first"]))
+    display = {}
+    tags_out = []
+    for i, (key, slot) in enumerate(entries, 1):
+        name = f"t{i}" if no_names else key
+        display[key] = name
+        tags_out.append({"name": name, "notes": len(slot["notes"]),
+                         "occurrences": slot["occurrences"],
+                         "inline": slot["inline"],
+                         "frontmatter": slot["frontmatter"]})
+    result = {
+        "notes_version": NOTES_VERSION,
+        "command": "tags",
+        "totals": {
+            "notes": len(loaded["notes"]),
+            "notes_with_tags": sum(1 for note in loaded["notes"]
+                                   if note["tag_data"]["names"]),
+            "tags_distinct": len(tags_out),
+            "tag_occurrences": sum(t["occurrences"] for t in tags_out),
+            "frontmatter_ignored": sum(note["tag_data"]["ignored"]
+                                       for note in loaded["notes"]),
+            "excluded_dirs": loaded["excluded_dirs"],
+            "skipped": loaded["skipped"],
+        },
+        "tags": tags_out,
+        "exit_code": 0,
+    }
+    if with_notes:
+        note_tags = []
+        for note in sorted(loaded["notes"], key=lambda n: n["rel"]):
+            data = note["tag_data"]
+            tags = []
+            for key in sorted(set(data["inline"]) | set(data["frontmatter"])):
+                occ = data["inline"].get(key, (0, ""))[0] + \
+                    data["frontmatter"].get(key, (0, ""))[0]
+                tags.append({"name": display[key], "occurrences": occ})
+            note_tags.append({"path": note["rel"], "tags": tags})
+        result["note_tags"] = note_tags
+    return result
 
 
 def _frontmatter_values(lines):
@@ -2595,6 +2843,14 @@ def _parse_rules(text):
             if not eq or not key.strip():
                 return rules, {"line": lineno, "reason": "bad_syntax"}
             arg = (key.strip(), value)
+        elif word == "tag":
+            if arg.startswith("#"):
+                arg = arg[1:]
+            while arg.endswith("/"):
+                arg = arg[:-1]
+            arg = _tag_key(arg)
+            if not _valid_tag_name(arg):
+                return rules, {"line": lineno, "reason": "bad_syntax"}
         else:  # links-to / linked-from
             if not arg:
                 return rules, {"line": lineno, "reason": "bad_syntax"}
@@ -2689,6 +2945,11 @@ def _plan_rules(vault, rules, scope_segs, strict):
             matchers.append((lineno, dest, lambda n, t=target:
                              t is not None and
                              n["rel"] in outgoing_sets.get(t, ())))
+        elif word == "tag":
+            matchers.append((lineno, dest, lambda n, t=arg:
+                             t in n["tag_data"]["names"] or
+                             any(k.startswith(t + "/")
+                                 for k in n["tag_data"]["names"])))
         elif word == "orphan":
             matchers.append((lineno, dest, lambda n:
                              incoming.get(n["rel"], 0) == 0))
@@ -3190,6 +3451,29 @@ def _convert_text(data) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _tags_text(data) -> str:
+    t = data["totals"]
+    lines = [
+        f"notes {t['notes']}",
+        f"notes_with_tags {t['notes_with_tags']}",
+        f"tags_distinct {t['tags_distinct']}",
+        f"tag_occurrences {t['tag_occurrences']}",
+        f"frontmatter_ignored {t['frontmatter_ignored']}",
+        f"excluded_dirs {t['excluded_dirs']}",
+        "skipped " + " ".join(f"{k}={t['skipped'][k]}"
+                              for k in SKIP_REASONS),
+    ]
+    for tag in data["tags"]:
+        lines.append(f"{tag['name']} notes={tag['notes']} "
+                     f"occurrences={tag['occurrences']}")
+    for note in data.get("note_tags", []):
+        lines.append(f"note {note['path']}")
+        for tag in note["tags"]:
+            lines.append(f"  {tag['name']} "
+                         f"occurrences={tag['occurrences']}")
+    return "\n".join(lines) + "\n"
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if "--version" in argv:
@@ -3346,6 +3630,40 @@ def main(argv=None) -> int:
         data = convert_file(cleaned[0], to, out_path, indent=indent,
                             strict=strict)
         _emit(data, fmt, _convert_text)
+        return data["exit_code"]
+
+    if cmd == "tags":
+        cleaned = []
+        skip_next = False
+        with_notes = False
+        no_names = False
+        include_hidden = False
+        for a in rest:
+            if skip_next:
+                skip_next = False
+                continue
+            if a == "--format":
+                skip_next = True
+                continue
+            if a == "--notes":
+                with_notes = True
+                continue
+            if a == "--no-names":
+                no_names = True
+                continue
+            if a == "--include-hidden-dirs":
+                include_hidden = True
+                continue
+            if a.startswith("--"):
+                continue
+            cleaned.append(a)
+        if not cleaned:
+            data = _error_dict("tags", "invalid_option")
+            _emit(data, fmt, None)
+            return 2
+        data = tags_vault(cleaned[0], include_hidden_dirs=include_hidden,
+                          no_names=no_names, with_notes=with_notes)
+        _emit(data, fmt, _tags_text)
         return data["exit_code"]
 
     if cmd == "graph":
