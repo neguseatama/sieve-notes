@@ -26,6 +26,7 @@ are `#` (with or without leading spaces) and blank lines are ignored:
 path:daily/*            => journal
 property:type=book      => books/read
 links-to:Index          => indexed
+tag:inbox               => inbox
 orphan                  => inbox
 ```
 
@@ -34,7 +35,7 @@ top and the first match wins. The destination is a relative folder path with
 `/` separators (`.` is the root); the file name is never changed. A missing
 rules file is `input_not_found`.
 
-### The seven predicates
+### The eight predicates
 
 | Predicate | Matches when |
 |---|---|
@@ -43,6 +44,7 @@ rules file is `input_not_found`.
 | `property:KEY=VALUE` | the note is a document-form note whose leading `---` block sets `KEY: VALUE` to the single string VALUE (whitespace and one pair of surrounding quotes are stripped; the comparison is case-insensitive). Lists, flow collections and empty values count as no value; outline-form notes never match |
 | `links-to:NAME` | the note holds at least one resolved link to the note that NAME resolves to (the same resolution as a wikilink). When NAME does not resolve to exactly one note, the predicate matches nothing |
 | `linked-from:NAME` | the note receives at least one resolved link from that note (same rule) |
+| `tag:NAME` | the note carries the tag `NAME` or a nested tag below `NAME/` (`tag:inbox` matches `inbox` and `inbox/to-read`, not `inboxes`). NAME is read like a frontmatter item: one leading `#` and the trailing `/` are dropped, then NFC and casefold; the name must satisfy the tag name rules of `docs/tags.md`, otherwise the rule is `bad_syntax`. Both tag kinds count (body and frontmatter) |
 | `orphan` | the note has no incoming resolved links from other notes (the same definition as the orphan count of `index`) |
 | `any` | always |
 

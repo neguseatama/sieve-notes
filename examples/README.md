@@ -1,6 +1,6 @@
 # Examples
 
-The three vaults in this folder are small, hand-made samples. They are not
+The four vaults in this folder are small, hand-made samples. They are not
 output of a real note-taking application.
 
 - `vault_wikilink/` — a vault in the wikilink form (aliases, headings, block
@@ -10,6 +10,8 @@ output of a real note-taking application.
   `- ` bullet; `id:: <value>`, `collapsed:: true`, `((id))` block references,
   block properties and inline `%%…%%` comments).
 - `vault_mixed/` — a vault that mixes both forms.
+- `vault_tags/` — a small vault for the `tags` command (inline `#tag` marks
+  and frontmatter `tags` lists, nesting and a Japanese tag).
 
 Try them:
 
@@ -17,6 +19,7 @@ Try them:
 $ python sieve_notes.py index examples/vault_wikilink
 $ python sieve_notes.py blocks examples/vault_outline/meeting.md
 $ python sieve_notes.py convert examples/vault_mixed/overview.md --to outline -o overview-outline.md
+$ python sieve_notes.py tags examples/vault_tags
 ```
 
 The sample used by `--self-check` is not in this folder. It is bundled as
