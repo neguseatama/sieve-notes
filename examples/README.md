@@ -16,6 +16,14 @@ output of a real note-taking application.
   cycle, a two-note cycle, a note with a broken link, an ambiguous name and
   a missing heading, a duplicated name in two folders, and four notes that
   nothing links to.
+- `vault_apply/` — the material for `apply` and `undo`: a CRLF note, a BOM
+  note and a CP932 note whose links are rewritten byte-safely, the
+  protected regions (a fence, inline code, math and a comment), the
+  relative and percent-encoded link forms, a `blocked_collision` pair of
+  same-named notes, and (with `rules-stop-unsupported.txt`) a link whose
+  ambiguity a move would resolve, which stops the run with
+  `unsupported_link`. `rules-success.txt` is the rules file of the
+  successful run; every case is documented in `docs/apply.md`.
 
 Try them:
 
@@ -27,6 +35,7 @@ $ python sieve_notes.py tags examples/vault_tags
 $ python sieve_notes.py diagnose examples/vault_health
 $ python sieve_notes.py graph examples/vault_health --format json
 $ python sieve_notes.py find examples/vault_wikilink --where tag:plan
+$ python sieve_notes.py apply examples/vault_apply --rules examples/vault_apply/rules-success.txt
 ```
 
 The sample used by `--self-check` is not in this folder. It is bundled as

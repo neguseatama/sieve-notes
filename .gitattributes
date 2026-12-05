@@ -4,3 +4,8 @@
 # return the same bytes on every OS, so the files are normalized on commit
 # and always checked out with LF, never with CRLF.
 * text=auto eol=lf
+# The apply fixture ships one CRLF note and one CP932 note on purpose
+# (docs/apply.md): their bytes are the test material, so they are excluded
+# from the LF normalization above and checked out as committed.
+examples/vault_apply/crlf-note.md -text
+examples/vault_apply/cp932-note.md -text

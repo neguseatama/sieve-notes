@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.5.0 (stage 1: observation and conversion engine).
+"""sieve_notes.py — Sieve Notes 0.6.0 (stage 1: observation, conversion and
+the safe execution of plans).
 
 Command-line tool and library for Markdown note vaults.
 
@@ -29,15 +30,25 @@ Command-line tool and library for Markdown note vaults.
 - `tags PATH`    : the tags of a vault (the `#tag` marks in bodies and the
                                       `tags` frontmatter lists, with notes and
                                       occurrence counts; nothing is written).
+- `apply PATH`   : executes a `plan --rules` placement safely: the links that
+                                      would break are rewritten so that every
+                                      link keeps pointing at the same note.
+                                      The default is a dry run; `--execute` writes
+                                      and requires `--undo-log FILE` outside the
+                                      vault.
+- `undo LOG`     : reverses an executed `apply` from its undo log (the vault
+                                      must be untouched since the execution).
 - `--self-check` : verifies the bundled small sample.
 
 Principles: standard library only, deterministic, observation rather than judgment,
-original files are never modified, closed vocabulary, exit codes 0 / 1 / 2.
+only `apply --execute` and `undo` modify the vault, closed vocabulary, exit codes
+0 / 1 / 2.
 Text decoding: UTF-8 with BOM, then strict UTF-8, then strict CP932, then reject;
 implemented with the standard library alone.
 """
 
 import fnmatch
+import hashlib
 import json
 import os
 import re
@@ -47,7 +58,7 @@ import unicodedata
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -81,6 +92,12 @@ DEFAULT_MAX_FILES = 20_000
 
 ERROR_WORDS = ("input_not_found", "not_a_directory", "output_exists",
                "dialect_mismatch", "already_in_target", "read_failed")
+ACTION_WORDS = ("dry_run", "executed", "undone", "already_undone", "blocked")
+REWRITE_RESULTS = ("rewritten", "kept")
+APPLY_STOP_REASONS = ("verification_failed", "source_changed",
+                      "unsupported_link", "unsupported_encoding",
+                      "target_outside_vault", "undo_state_changed",
+                      "write_failed")
 
 # ---------------------------------------------------------------- reading
 
@@ -842,6 +859,126 @@ def _scan_lines(lines, math_lines=frozenset(), table_lines=frozenset()):
             if value:
                 block_ids.add(value)
     return links, comments, block_ids, math_inline
+
+
+def _scan_occurrences(lines, math_lines=frozenset(), table_lines=frozenset()):
+    """Link occurrences with their character spans (for `apply`).
+
+    The filter is the one `_scan_lines` applies (code fences, inline code,
+    display and inline math are excluded), but every match also carries the
+    character span of the link target inside the line, so a rewrite can
+    replace exactly those characters. Returns (line_no, link_type, start,
+    end, raw_target) with end exclusive; the raw target comes from the
+    original line, never from the masked copy.
+    """
+    occurrences = []
+    fence = None
+    close_re = None
+    for idx, line in enumerate(lines, 1):
+        if idx in math_lines:
+            continue
+        if fence is None:
+            m = _FENCE_OPEN_RE.match(line)
+            if m:
+                fence = m.group(1)[0]
+                close_re = re.compile(
+                    r"^ {0,3}" + re.escape(m.group(1)[0]) +
+                    r"{%d,}\s*$" % len(m.group(1)))
+                continue
+        else:
+            if close_re.match(line):
+                fence = None
+            continue
+        masked = _mask_inline_code(line)
+        spans = _math_spans(masked, idx in table_lines)
+        masked = _mask_spans(masked, spans)
+        for m in _LINK_RE.finditer(masked):
+            if m.group(1) is not None:
+                occurrences.append((idx, "embed", m.start(1) + 3,
+                                    m.end(1) - 2, line[m.start(1) + 3:
+                                                       m.end(1) - 2]))
+            elif m.group(2) is not None:
+                occurrences.append((idx, "wikilink", m.start(2), m.end(2),
+                                    line[m.start(2):m.end(2)]))
+            elif m.group(4) is not None:
+                occurrences.append((idx, "markdown_link", m.start(4),
+                                    m.end(4), line[m.start(4):m.end(4)]))
+            elif m.group(6) is not None:
+                occurrences.append((idx, "markdown_link", m.start(6),
+                                    m.end(6), line[m.start(6):m.end(6)]))
+            elif m.group(7) is not None:
+                occurrences.append((idx, "block_ref", m.start(7), m.end(7),
+                                    line[m.start(7):m.end(7)]))
+    return occurrences
+
+
+def _decode_note_data(data):
+    """The decode policy with the winning codec made explicit.
+
+    Returns (text, codec, prefix) where prefix is the byte length of the
+    BOM the codec consumed (3 for a UTF-8 BOM, else 0), or (None, None, 0)
+    when the bytes are not decodable.
+    """
+    if data[:4] in (b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff") or \
+            data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return None, None, 0
+    for codec in ("utf-8-sig", "utf-8", "cp932"):
+        try:
+            text = data.decode(codec)
+        except UnicodeDecodeError:
+            continue
+        prefix = 3 if codec == "utf-8-sig" and \
+            data.startswith(b"\xef\xbb\xbf") else 0
+        return text, codec, prefix
+    return None, None, 0
+
+
+def _body_codec(codec):
+    """The encoding of the bytes after the BOM (utf-8-sig re-adds a BOM to
+    every encoded chunk, so the offsets use the bare codec)."""
+    return "utf-8" if codec == "utf-8-sig" else codec
+
+
+def _norm_byte_offsets(raw, codec):
+    """Per normalized character: the byte offset inside the body bytes.
+
+    `_normalize_text` folds CRLF and CR to LF, so a character of the
+    normalized text can stand for two raw bytes; the offsets are computed
+    by walking the raw text once. The offsets are needed to splice new link
+    bytes into the original file without touching any other byte.
+    """
+    body = _body_codec(codec)
+    offsets = []
+    out = []
+    byte_pos = 0
+    i = 0
+    n = len(raw)
+    while i < n:
+        ch = raw[i]
+        if ch == "\r":
+            out.append("\n")
+            offsets.append(byte_pos)
+            if i + 1 < n and raw[i + 1] == "\n":
+                byte_pos += 2
+                i += 2
+            else:
+                byte_pos += 1
+                i += 1
+            continue
+        out.append(ch)
+        offsets.append(byte_pos)
+        byte_pos += len(ch.encode(body))
+        i += 1
+    return "".join(out), offsets
+
+
+def _splice_bytes(data, edits):
+    """Apply (byte_start, byte_end, replacement) edits, highest first; every
+    byte outside the edits stays as it is."""
+    buf = data
+    for start, end, rep in sorted(edits, key=lambda e: e[0], reverse=True):
+        buf = buf[:start] + rep + buf[end:]
+    return buf
 
 
 # ---------------------------------------------------------------- tags
@@ -2063,9 +2200,45 @@ def _self_check():
                 return 1, "P2 fixed point mismatch"
             for words, expected in ((FINDING_KINDS, 7), (LINK_REASONS, 9),
                                     (NOTE_DIFF_STATES, 4),
-                                    (ROUND_TRIP_RESULTS, 2)):
+                                    (ROUND_TRIP_RESULTS, 2),
+                                    (ACTION_WORDS, 5),
+                                    (REWRITE_RESULTS, 2),
+                                    (APPLY_STOP_REASONS, 7)):
                 if len(words) != expected or len(set(words)) != expected:
                     return 1, f"vocabulary {words[0]}"
+            # the apply / undo round trip on a small vault (the counts are
+            # part of the check)
+            root2 = root / "apply-vault"
+            root2.mkdir()
+            write_vault_files(root2, _SELF_CHECK_APPLY_VAULT)
+            apply_rules = "path:notes/a.md => sub\n".encode("utf-8")
+            dry = apply_vault(root2, rules_text=apply_rules)
+            if dry.get("error") or dry["action"] != "dry_run" or \
+                    dry["exit_code"] != 0:
+                return 1, "apply dry run"
+            if dry["totals"] != {"moves": 1, "rewritten_links": 1,
+                                 "rewritten_notes": 1}:
+                return 1, f"apply dry counts {dry['totals']}"
+            log_path = root / "undo-log.json"
+            done = apply_vault(root2, rules_text=apply_rules, execute=True,
+                               undo_log_path=str(log_path))
+            if done.get("error") or done["action"] != "executed" or \
+                    done["exit_code"] != 0:
+                return 1, "apply execute"
+            if not (root2 / "sub" / "a.md").exists() or \
+                    (root2 / "a.md").exists():
+                return 1, "apply move layout"
+            undo1 = undo_apply_log(log_path)
+            if undo1["exit_code"] != 0 or undo1["action"] != "undone":
+                return 1, "undo"
+            for rel in ("notes/a.md", "notes/b.md"):
+                if (root2 / rel).read_bytes() != \
+                        _SELF_CHECK_APPLY_VAULT[rel].encode("utf-8"):
+                    return 1, f"undo bytes {rel}"
+            undo2 = undo_apply_log(log_path)
+            if undo2["exit_code"] != 0 or \
+                    undo2["action"] != "already_undone":
+                return 1, "undo twice"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -2079,6 +2252,12 @@ _SELF_CHECK_OUTLINE_SAMPLE = (
     "\t  id:: abc-123\n"
     "- 項目 3\n"
 )
+
+
+_SELF_CHECK_APPLY_VAULT = {
+    "notes/a.md": "# a\n",
+    "notes/b.md": "# b\n- [[a]] name-only\n- [[./a]] dot form\n",
+}
 
 
 def write_vault_files(root: Path, files, binaries=None):
@@ -3933,6 +4112,1079 @@ def diff_vaults(path_a, path_b, *, include_hidden_dirs=False,
             "aggregate": aggregate, "notes": notes_out, "exit_code": 0}
 
 
+# ---------------------------------------------------------------- apply and undo
+
+# Characters that a rewritten link path must carry percent-encoded: they
+# would break the link form itself, or survive decoding in a wrong form.
+# Spaces, parentheses and `#` break the Markdown form; brackets and `|`
+# break the wikilink form; a bare `%` decodes wrongly in both.
+_MD_UNSAFE = frozenset({" ", "(", ")", "#", "%"})
+_WIKI_UNSAFE = frozenset({"[", "]", "|", "#", "%"})
+_PCT_RE = re.compile(r"%([0-9A-Fa-f]{2})")
+
+
+def _encoded_style_chars(path_raw):
+    """The characters the original path carried percent-encoded; a rewrite
+    keeps that encoding style."""
+    chars = set()
+    for m in _PCT_RE.finditer(path_raw):
+        try:
+            chars.add(bytes([int(m.group(1), 16)]).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            continue
+    return chars
+
+
+def _encode_path_piece(text, style_chars, unsafe):
+    """One piece of a rewritten path: characters the original encoded stay
+    encoded, characters that would break the link form are encoded, and
+    every other character stays raw."""
+    out = []
+    for ch in text:
+        if ch in style_chars or ch in unsafe:
+            out.append("".join("%%%02X" % b for b in ch.encode("utf-8")))
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _relpath_posix(folder_segs, file_segs):
+    """The path of a file as seen from a folder, in POSIX form, always
+    starting with `./` or `../`."""
+    target_folder = file_segs[:-1]
+    common = 0
+    while common < len(folder_segs) and common < len(target_folder) and \
+            folder_segs[common] == target_folder[common]:
+        common += 1
+    parts = [".."] * (len(folder_segs) - common) + file_segs[common:]
+    rel = "/".join(parts)
+    if not rel.startswith("../"):
+        rel = "./" + rel
+    return rel
+
+
+def _split_target(raw):
+    """Split a raw link target into (path, fragment, alias), all verbatim.
+
+    The alias starts at the first `|`, the fragment at the first `#` of the
+    path part — the same order `_classify_link_target` resolves with."""
+    head, sep_alias, alias = raw.partition("|")
+    path, sep_frag, frag = head.partition("#")
+    return path, (frag if sep_frag else None), (alias if sep_alias else None)
+
+
+def _path_kind(path_raw):
+    """(kind, has_md_suffix) of the raw path part; the same `.md` rule
+    `_classify_link_target` applies to the raw base."""
+    base = path_raw.rsplit("/", 1)[-1]
+    if base.lower().endswith(".md"):
+        return "note", True
+    if "." in base:
+        return "attach", False
+    return "note", False
+
+
+def _move_dest_folder(new_rel):
+    """The folder that holds the moved file ('.' at the vault root)."""
+    return new_rel.rsplit("/", 1)[0] if "/" in new_rel else "."
+
+
+def _is_relative_style(raw):
+    path_raw, _frag, _alias = _split_target(raw)
+    decoded = _normalize_link_path(path_raw, "")
+    return decoded.startswith(("./", "../")) or decoded in (".", "..")
+
+
+def _attachment_target_rel(decoded, index):
+    """The one attachment a decoded attach path resolves to, or None."""
+    joined = "/".join(_path_segments(decoded))
+    if "/" in joined:
+        hits = index.resolve_attachment_target(joined)
+    else:
+        hits = index.resolve_attachment_basename(joined)
+    return hits[0]["rel"] if len(hits) == 1 else None
+
+
+def _decide_one(link_type, raw, rel_old, rel_new, moves, index_pre,
+                index_post_raw, source_moved):
+    """The rewrite decision for one link occurrence.
+
+    Returns (new_raw, result_word) with result `rewritten` or `kept`, or
+    the stop word `unsupported_link` when no string can keep the link
+    pointing at the same note (a move that would repair a broken link or
+    resolve an ambiguity cannot be expressed by rewriting)."""
+    if link_type == "block_ref":
+        return raw, "kept"          # `((id))` carries no path
+    path_raw, frag, alias = _split_target(raw)
+    decoded = _normalize_link_path(path_raw, rel_old).strip()
+    if not decoded or _SCHEME_RE.match(decoded):
+        return raw, "kept"          # the self form and external URLs follow
+    kind, _has_md = _path_kind(path_raw)
+    state_pre, target_pre, _r, cands_pre = _resolve_detailed(
+        link_type, raw, rel_old, index_pre)
+    state_post, target_post, _r2, cands_post = _resolve_detailed(
+        link_type, raw, rel_new, index_post_raw)
+    same = state_pre == state_post
+    if same and state_pre in ("resolved", "fragment_missing"):
+        same = moves.get(target_pre, target_pre) == target_post
+    elif same and state_pre == "ambiguous":
+        same = tuple(sorted(moves.get(c, c) for c in cands_pre)) == \
+            tuple(sorted(cands_post))
+    style_rewrite = link_type == "markdown_link" and source_moved
+    if same and not style_rewrite:
+        return raw, "kept"
+    if not same and state_pre in ("broken", "ambiguous"):
+        return "unsupported_link"
+    if kind == "attach":
+        target_new_rel = _attachment_target_rel(decoded, index_pre)
+        if target_new_rel is None:
+            return raw, "kept"      # broken or ambiguous: the state is kept
+    else:
+        if target_pre is None:
+            return "unsupported_link"
+        target_new_rel = moves.get(target_pre, target_pre)
+    style_chars = _encoded_style_chars(path_raw)
+    unsafe = _MD_UNSAFE if link_type == "markdown_link" else _WIKI_UNSAFE
+    base_raw = path_raw.rsplit("/", 1)[-1]
+    relative = decoded.startswith(("./", "../")) or decoded in (".", "..")
+    if link_type == "markdown_link" or relative:
+        # Markdown links and `./` `../` links stand relative to the folder
+        # of the note that holds them; recompute from the new location.
+        folder_segs = rel_new.rsplit("/", 1)[0].split("/") \
+            if "/" in rel_new else []
+        rel = _relpath_posix(folder_segs, target_new_rel.split("/"))
+        cut = rel.rfind("/")
+        prefix = rel[:cut + 1] if cut >= 0 else ""
+        new_path = _encode_path_piece(prefix, style_chars, unsafe) + base_raw
+    else:
+        # a path-form wikilink or embed is rewritten to the vault-relative
+        # path of the target after the move (the file name is kept verbatim)
+        folder = _note_folder(target_new_rel)
+        prefix = "" if folder == "." else _encode_path_piece(
+            folder + "/", style_chars, unsafe)
+        new_path = prefix + base_raw
+    new_raw = new_path
+    if frag is not None:
+        new_raw += "#" + frag
+    if alias is not None:
+        new_raw += "|" + alias
+    return new_raw, ("rewritten" if new_raw != raw else "kept")
+
+
+def _apply_load_vault(root, include_hidden_dirs=False):
+    """The vault for `apply` and `undo`: the plan load, plus the per-note
+    scan data the index would produce (display math and table protections
+    included) and the byte bookkeeping for the splices.
+
+    Returns (vault, notes_meta); notes_meta carries, per note path, the raw
+    bytes, the codec, the BOM prefix, the byte offsets of the normalized
+    text, and the protected occurrences. Nothing is written back."""
+    vault = _load_vault(root, include_hidden_dirs=include_hidden_dirs)
+    notes_meta = {}
+    for note in vault["notes"]:
+        p = root.joinpath(*note["rel"].split("/"))
+        data, _reason = _read_note_bytes(p, DEFAULT_MAX_FILE_BYTES)
+        text, codec, prefix = _decode_note_data(data)
+        meta = {"data": data, "codec": codec, "prefix": prefix,
+                "offs": None, "occ": [], "lines": None, "error": None}
+        if codec is not None:
+            body = _body_codec(codec)
+            if text.encode(body) != data[prefix:]:
+                # the codec does not round trip byte for byte (a CP932
+                # quirk); a byte splice could silently shift the offsets
+                meta["error"] = "unsupported_encoding"
+            else:
+                norm, offs = _norm_byte_offsets(text, codec)
+                lines = norm.split("\n")
+                if lines and lines[-1] == "":
+                    lines.pop()
+                meta["offs"] = offs
+                meta["lines"] = lines
+                if note["dialect"] == "outline":
+                    nodes, _ = _parse_outline(norm)
+                    node_view = [nd for nd, _parent in
+                                 _flatten_outline(nodes)]
+                else:
+                    nodes, _ = _parse_document(norm)
+                    node_view = nodes
+                protected = set()
+                table_lines = set()
+                for node in node_view:
+                    if node["type"] == "table":
+                        table_lines.update(
+                            range(node["start"], node["end"] + 1))
+                    if node["type"] == "math" or node.get("math_display"):
+                        protected.update(
+                            range(node["start"], node["end"] + 1))
+                meta["occ"] = _scan_occurrences(lines, protected,
+                                                table_lines)
+        notes_meta[note["rel"]] = meta
+    return vault, notes_meta
+
+
+def _apply_links(vault, notes_meta):
+    """Replace the links the plan load saw with the occurrences the
+    index scan produces, and build the resolution index."""
+    for note in vault["notes"]:
+        note["links"] = [(ln, lt, raw)
+                         for ln, lt, _s, _e, raw in
+                         notes_meta[note["rel"]]["occ"]]
+    index = _VaultIndex()
+    index.notes = vault["notes"]
+    index.attachments = vault["attachments"]
+    index.block_ids = {}
+    for note in vault["notes"]:
+        for bid in note["block_ids"]:
+            index.block_ids.setdefault(bid, []).append(note["rel"])
+    return index
+
+
+def _virtual_index(vault, moves, new_targets):
+    """The vault as it stands after the moves, with every rewritten link
+    target applied (a mapping note path -> one entry per link in scan
+    order; None keeps the original target).
+
+    Note contents (headings, block IDs) travel unchanged; only the paths
+    and the rewritten target strings change, which is what resolution
+    depends on."""
+    index = _VaultIndex()
+    for note in vault["notes"]:
+        rel = moves.get(note["rel"], note["rel"])
+        replacements = new_targets.get(note["rel"], [])
+        links = []
+        for pos, (line_no, link_type, raw) in enumerate(note["links"]):
+            value = raw
+            if pos < len(replacements) and replacements[pos] is not None:
+                value = replacements[pos]
+            links.append((line_no, link_type, value))
+        index.notes.append({k: v for k, v in note.items() if k != "rel"} |
+                           {"rel": rel, "links": links})
+    index.attachments = vault["attachments"]
+    index.block_ids = {}
+    for note in index.notes:
+        for bid in note["block_ids"]:
+            index.block_ids.setdefault(bid, []).append(note["rel"])
+    return index
+
+
+def _vault_link_rows(notes, index):
+    """Every link as (rel, line, type, raw, state, target, reason,
+    candidates), resolved against `index`, in scan order."""
+    rows = []
+    for note in notes:
+        for line_no, link_type, raw in note["links"]:
+            state, target, reason, cands = _resolve_detailed(
+                link_type, raw, note["rel"], index)
+            rows.append((note["rel"], line_no, link_type, raw, state,
+                         target, reason, cands))
+    return rows
+
+
+def _row_key(row):
+    return (row[0], row[1], row[2], row[3])
+
+
+def _row_equal(moves, before, after):
+    """One link keeps its state and its target (the before-run paths mapped
+    through the moves); ambiguous rows compare their candidate sets."""
+    rel_b, line_b, lt_b, _raw_b, state_b, target_b, _r_b, cands_b = before
+    rel_a, line_a, lt_a, _raw_a, state_a, target_a, _r_a, cands_a = after
+    if (moves.get(rel_b, rel_b), line_b, lt_b) != (rel_a, line_a, lt_a):
+        return False
+    if state_b != state_a:
+        return False
+    if state_b in ("resolved", "fragment_missing"):
+        return moves.get(target_b, target_b) == target_a
+    if state_b == "ambiguous":
+        return tuple(sorted(moves.get(c, c) for c in cands_b)) == \
+            tuple(sorted(cands_a))
+    return True
+
+
+def _states_equal(moves, rows_before, rows_after):
+    """Every link of the two runs agrees. The before rows are sorted in the
+    space of the paths after the moves (stable sort keeps the scan order of
+    links that share a line), so the two runs pair up row by row."""
+    if len(rows_before) != len(rows_after):
+        return False
+    before = sorted(rows_before,
+                    key=lambda r: (moves.get(r[0], r[0]), r[1], r[2]))
+    after = sorted(rows_after, key=lambda r: (r[0], r[1], r[2]))
+    return all(_row_equal(moves, b, a) for b, a in zip(before, after))
+
+
+def _check_move_destinations(root, moves):
+    """The destination checks of the pre-verification: no symlink anywhere
+    in a destination path (`target_outside_vault`) and nothing that would
+    keep the destination from being created (`verification_failed`)."""
+    blocked = []
+    for old in sorted(moves):
+        new = moves[old]
+        parts = new.split("/")
+        acc = root
+        stop = None
+        for seg in parts[:-1]:
+            acc = acc / seg
+            if os.path.islink(acc):
+                stop = "target_outside_vault"
+                break
+            if acc.exists() and not acc.is_dir():
+                stop = "verification_failed"
+                break
+        if stop is None:
+            final = root.joinpath(*parts)
+            if os.path.islink(final):
+                stop = "target_outside_vault"
+            elif final.is_dir():
+                stop = "verification_failed"
+        if stop is not None:
+            blocked.append((stop, {"path": new}))
+    return blocked
+
+
+def _apply_plan_phase(vault, notes_meta, rules, root):
+    """The dry-run computation: the moves of the rules, the rewrite of every
+    affected link, and the virtual verification.
+
+    Returns (moves, plans, rewrites, blocked, new_targets, rows_check);
+    blocked holds (word, locator) pairs and rows_check is the sorted link
+    rows of the verified virtual vault (the state the execution must
+    reproduce)."""
+    plan = _plan_rules(vault, rules, [], False)
+    moves = {}
+    plans = []
+    for row in plan["plans"]:
+        entry = dict(row)
+        if row["state"] == "move":
+            base = row["path"].rsplit("/", 1)[-1]
+            new_rel = row["destination"] + "/" + base
+            moves[row["path"]] = new_rel
+            entry["new_path"] = new_rel
+        plans.append(entry)
+    blocked = _check_move_destinations(root, moves)
+    index_pre = _apply_links(vault, notes_meta)
+    rows_pre = _vault_link_rows(index_pre.notes, index_pre)
+    index_post_raw = _virtual_index(vault, moves, {})
+    rewrites = []
+    new_targets = {}
+    for note in vault["notes"]:
+        rel_old = note["rel"]
+        rel_new = moves.get(rel_old, rel_old)
+        meta = notes_meta[rel_old]
+        replacements = [None] * len(note["links"])
+        changed = False
+        pos = 0
+        for line_no, link_type, start, end, raw in meta["occ"]:
+            outcome = _decide_one(link_type, raw, rel_old, rel_new, moves,
+                                  index_pre, index_post_raw,
+                                  rel_old != rel_new)
+            if isinstance(outcome, str):
+                blocked.append((outcome, {"note": rel_new, "line": line_no,
+                                          "link_type": link_type}))
+            else:
+                new_raw, result = outcome
+                if new_raw != raw:
+                    failed = meta["error"] is not None
+                    if not failed:
+                        try:
+                            new_raw.encode(_body_codec(meta["codec"]))
+                        except UnicodeEncodeError:
+                            failed = True
+                    if failed:
+                        blocked.append(("unsupported_encoding",
+                                        {"note": rel_new, "line": line_no,
+                                         "link_type": link_type}))
+                    else:
+                        replacements[pos] = new_raw
+                        changed = True
+                        rewrites.append({
+                            "note": rel_new, "note_old": rel_old,
+                            "line": line_no, "link_type": link_type,
+                            "start": start, "end": end, "before": raw,
+                            "after": new_raw, "result": "rewritten"})
+                elif result == "kept" and rel_old != rel_new and (
+                        link_type == "markdown_link" or
+                        _is_relative_style(raw)):
+                    rewrites.append({
+                        "note": rel_new, "note_old": rel_old,
+                        "line": line_no, "link_type": link_type,
+                        "start": start, "end": end, "before": raw,
+                        "after": new_raw, "result": "kept"})
+            pos += 1
+        if changed:
+            new_targets[rel_old] = replacements
+    # the virtual verification with the rewrites applied; occurrences the
+    # decision already stopped carry their own word and are not re-reported
+    index_check = _virtual_index(vault, moves, new_targets)
+    rows_post = _vault_link_rows(index_check.notes, index_check)
+    decided = {(b[1].get("note"), b[1].get("line"), b[1].get("link_type"))
+               for b in blocked if "line" in b[1]}
+    if not _states_equal(moves, rows_pre, rows_post):
+        before = sorted(rows_pre,
+                        key=lambda r: (moves.get(r[0], r[0]), r[1], r[2]))
+        after = sorted(rows_post, key=lambda r: (r[0], r[1], r[2]))
+        for b, a in zip(before, after):
+            if not _row_equal(moves, b, a) and                     (a[0], a[1], a[2]) not in decided:
+                blocked.append(("verification_failed",
+                                {"note": a[0], "line": a[1],
+                                 "link_type": a[2]}))
+    rewrites.sort(key=lambda r: (r["note"], r["line"], r["link_type"],
+                                 r["start"]))
+    blocked.sort(key=lambda b: (b[0], b[1].get("path",
+                                               b[1].get("note", "")),
+                               b[1].get("line", 0)))
+    rows_check = sorted(rows_post, key=_row_key)
+    return moves, plans, rewrites, blocked, new_targets, rows_check
+
+
+def _hash_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def _vault_hashes(root):
+    """The file list and the sha256 of every file, symlinks skipped."""
+    files, _excluded, _links, _rels = _walk_vault(root, True)
+    hashes = {}
+    for rel in files:
+        try:
+            data = root.joinpath(*rel.split("/")).read_bytes()
+        except OSError:
+            data = b""
+        hashes[rel] = _hash_bytes(data)
+    return files, hashes
+
+
+def _atomic_write(path, data):
+    """Write bytes through a temporary file in the same folder and replace
+    the target in one step."""
+    fd, tmp = tempfile.mkstemp(dir=str(Path(path).parent),
+                               prefix=".sieve-tmp")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _line_bases_of(lines):
+    """The character offset of every line inside the normalized text."""
+    bases = []
+    acc = 0
+    for line in lines:
+        bases.append(acc)
+        acc += len(line) + 1
+    return bases
+
+
+def _spliced_note_bytes(root, rel, rows_of_note):
+    """The file bytes with every rewrite of the note spliced in; the bytes
+    outside the rewritten link spans stay verbatim. Returns (old, new)."""
+    data = root.joinpath(*rel.split("/")).read_bytes()
+    text, codec, prefix = _decode_note_data(data)
+    body = _body_codec(codec)
+    norm, offs = _norm_byte_offsets(text, codec)
+    lines = norm.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    bases = _line_bases_of(lines)
+    edits = []
+    for row in rows_of_note:
+        base = bases[row["line"] - 1]
+        start = base + row["start"]
+        end = base + row["end"]
+        edits.append((prefix + offs[start], prefix + offs[end],
+                      row["after"].encode(body)))
+    return data, _splice_bytes(data, edits)
+
+
+def _rollback(steps, created_dirs):
+    """Undo the executed steps, newest first; returns the paths that could
+    not be restored (the leftover state)."""
+    leftover = []
+    for step in reversed(steps):
+        kind, first, second = step
+        try:
+            if kind == "move":
+                os.rename(second, first)
+            else:
+                _atomic_write(first, second)
+        except OSError:
+            leftover.append(str(second if kind == "move" else first))
+    for d in sorted(created_dirs, key=lambda p: len(p.parts),
+                    reverse=True):
+        try:
+            d.rmdir()
+        except OSError:
+            pass
+    return leftover
+
+
+def _action_contract(command, action, plans, rewrites, blocked, leftover,
+                     no_names, exit_code=0):
+    """The report contract of `apply` and `undo` (the shape the CLI
+    emits)."""
+    moved = [p for p in plans if p.get("state") == "move"]
+    public_rewrites = []
+    for row in rewrites:
+        entry = {k: v for k, v in row.items() if k != "note_old"}
+        if no_names:
+            entry.pop("before", None)
+            entry.pop("after", None)
+        public_rewrites.append(entry)
+    return {
+        "notes_version": NOTES_VERSION,
+        "command": command,
+        "action": action,
+        "exit_code": exit_code,
+        "totals": {
+            "moves": len(moved),
+            "rewritten_links": sum(1 for r in rewrites
+                                   if r["result"] == "rewritten"),
+            "rewritten_notes": len({r["note"] for r in rewrites
+                                    if r["result"] == "rewritten"}),
+        },
+        "plans": plans,
+        "rewrites": public_rewrites,
+        "blocked": [{"word": word, **locator} for word, locator in blocked],
+        "leftover": leftover,
+    }
+
+
+def _undo_log_payload(internal, hashes):
+    """The undo log: the moves, the position and the strings of every
+    rewrite, and the hash of every vault file right after the run. Note
+    bodies are not part of the log."""
+    # the log records the span of the after string in the line as it stands
+    # right after the run (later rewrites of one line shift earlier spans)
+    by_line = {}
+    for row in internal["rewrites"]:
+        by_line.setdefault((row["note"], row["line"]), []).append(row)
+    rewrites = []
+    for key in sorted(by_line):
+        delta = 0
+        for row in sorted(by_line[key], key=lambda r: r["start"]):
+            rewrites.append({
+                "note": row["note"], "line": row["line"],
+                "start": row["start"] + delta,
+                "end": row["start"] + delta + len(row["after"]),
+                "link_type": row["link_type"],
+                "before": row["before"], "after": row["after"]})
+            delta += len(row["after"]) - len(row["before"])
+    rewrites.sort(key=lambda r: (r["note"], r["line"], r["start"]))
+    moves = [{"from": old, "to": internal["moves"][old]}
+             for old in sorted(internal["moves"])]
+    return {
+        "notes_version": NOTES_VERSION,
+        "kind": "sieve-notes-undo-log",
+        "state": "executed",
+        "vault": internal["vault_arg"],
+        "moves": moves,
+        "rewrites": rewrites,
+        "hashes": hashes,
+    }
+
+
+def apply_plan_vault(path, *, rules_text, include_hidden_dirs=False,
+                     no_names=False):
+    """The dry run of `apply`: the moves of the rules and the links a
+    rewrite would touch, with every pre-verification performed on a virtual
+    vault. Nothing is written. The result carries the internal plan for
+    `apply_execute_vault`."""
+    root = Path(path)
+    if not root.exists():
+        return _error_dict("apply", "input_not_found")
+    if not root.is_dir():
+        return _error_dict("apply", "not_a_directory")
+    data, reason = _decode_policy(rules_text)
+    if data is None:
+        return _error_dict("apply", "unsupported_encoding")
+    rules, error = _parse_rules(data)
+    if error is not None:
+        result = _error_dict("apply", "invalid_rules")
+        result["line"] = error["line"]
+        result["reason"] = error["reason"]
+        return result
+    vault, notes_meta = _apply_load_vault(root, include_hidden_dirs)
+    (moves, plans, rewrites, blocked, new_targets,
+     rows_check) = _apply_plan_phase(vault, notes_meta, rules, root)
+    if blocked:
+        return _action_contract("apply", "blocked", plans, [], blocked, [],
+                                no_names, exit_code=1)
+    files, hashes = _vault_hashes(root)
+    result = _action_contract("apply", "dry_run", plans, rewrites, [], [],
+                              no_names)
+    result["_internal"] = {
+        "root": str(root),
+        "vault_arg": str(path),
+        "include_hidden_dirs": include_hidden_dirs,
+        "files": files,
+        "hashes": hashes,
+        "moves": moves,
+        "rewrites": rewrites,
+        "new_targets": new_targets,
+        "rows_check": rows_check,
+    }
+    return result
+
+
+def apply_execute_vault(path, plan_data, *, undo_log_path, no_names=False):
+    """Execute a dry-run plan: the source gate (every file still carries the
+    hash the plan recorded), the writes with a full rollback on failure, the
+    verification of the real vault, and the undo log outside the vault."""
+    internal = plan_data.get("_internal")
+    if plan_data.get("error") or internal is None or \
+            plan_data["action"] == "blocked":
+        return plan_data
+    root = Path(internal["root"])
+    moves = internal["moves"]
+    plans = plan_data["plans"]
+    rewrites = internal["rewrites"]
+    # the source gate: every file must still be the one the plan saw
+    files_now, hashes_now = _vault_hashes(root)
+    changed = []
+    before_set = set(internal["files"])
+    after_set = set(files_now)
+    for rel in sorted((before_set | after_set) - (before_set & after_set)):
+        changed.append(("source_changed", {"path": rel}))
+    for rel in sorted(before_set & after_set):
+        if internal["hashes"][rel] != hashes_now[rel]:
+            changed.append(("source_changed", {"path": rel}))
+    for word, locator in _check_move_destinations(root, moves):
+        changed.append((word, locator))
+    if changed:
+        changed.sort(key=lambda b: (b[0], b[1].get("path",
+                                                   b[1].get("note", "")),
+                                    b[1].get("line", 0)))
+        return _action_contract("apply", "blocked", plans, [], changed, [],
+                                no_names, exit_code=1)
+    steps = []
+    created_dirs = []
+    try:
+        # 1. rewrite the note contents in place; the bytes outside the link
+        #    spans stay verbatim
+        by_note = {}
+        for row in rewrites:
+            by_note.setdefault(row["note_old"], []).append(row)
+        for rel in sorted(by_note):
+            old_bytes, new_bytes = _spliced_note_bytes(root, rel,
+                                                       by_note[rel])
+            target = root.joinpath(*rel.split("/"))
+            _atomic_write(target, new_bytes)
+            steps.append(("rewrite", target, old_bytes))
+        # 2. create the destination folders, then move
+        dests = sorted({_move_dest_folder(new) for new in moves.values()
+                        if _move_dest_folder(new) != "."})
+        for dest in dests:
+            d = root.joinpath(*dest.split("/"))
+            if not d.exists():
+                d.mkdir(parents=True)
+                created_dirs.append(d)
+        for old in sorted(moves):
+            src = root.joinpath(*old.split("/"))
+            dst = root.joinpath(*moves[old].split("/"))
+            os.rename(src, dst)
+            steps.append(("move", src, dst))
+    except OSError:
+        leftover = _rollback(steps, created_dirs)
+        return _action_contract("apply", "blocked", plans, [],
+                                [("write_failed", {"path": "-"})], leftover,
+                                no_names, exit_code=1)
+    # 3. the verification on the real vault (index semantics)
+    real_vault, real_meta = _apply_load_vault(
+        root, internal["include_hidden_dirs"])
+    index_real = _apply_links(real_vault, real_meta)
+    rows_real = _vault_link_rows(index_real.notes, index_real)
+    files_post, hashes_post = _vault_hashes(root)
+    if not _states_equal({}, internal["rows_check"], rows_real):
+        check = internal["rows_check"]
+        real = sorted(rows_real, key=_row_key)
+        rows = []
+        for b, a in zip(check, real):
+            if not _row_equal({}, b, a):
+                rows.append(("verification_failed",
+                             {"note": a[0], "line": a[1],
+                              "link_type": a[2]}))
+        log_written = True
+        try:
+            _write_undo_log(undo_log_path,
+                            _undo_log_payload(internal, hashes_post))
+        except OSError:
+            log_written = False
+        result = _action_contract("apply", "executed", plans, rewrites, rows,
+                                  [], no_names, exit_code=1)
+        if log_written:
+            result["undo_log"] = undo_log_path
+        else:
+            result["blocked"].append({"word": "write_failed",
+                                      "path": "-"})
+        return result
+    # 4. the undo log (the caller checked the placement outside the vault)
+    try:
+        _write_undo_log(undo_log_path,
+                        _undo_log_payload(internal, hashes_post))
+    except OSError:
+        return _action_contract("apply", "executed", plans, rewrites,
+                                [("write_failed", {"path": "-"})], [],
+                                no_names, exit_code=1)
+    result = _action_contract("apply", "executed", plans, rewrites, [], [],
+                              no_names)
+    result["undo_log"] = undo_log_path
+    return result
+
+
+def apply_vault(path, *, rules_text, execute=False, undo_log_path=None,
+                no_names=False, include_hidden_dirs=False):
+    """Plan, verify and (with `execute`) perform the placement with the link
+    rewrites. With `execute=True` the vault is modified only when every
+    check passes; any stop leaves the vault untouched."""
+    plan_data = apply_plan_vault(path, rules_text=rules_text,
+                                 include_hidden_dirs=include_hidden_dirs,
+                                 no_names=no_names)
+    if plan_data.get("error") or not execute:
+        return plan_data
+    return apply_execute_vault(path, plan_data, undo_log_path=undo_log_path,
+                               no_names=no_names)
+
+
+def _rows_for_contents(root, rel_map, overrides):
+    """The link rows of a virtual vault: the walked files with their paths
+    mapped through rel_map and the note bytes taken from `overrides`
+    (current path -> bytes) when present. Resolution runs against the
+    mapped structure."""
+    files, _excluded, _links, _rels = _walk_vault(root, False)
+    index = _VaultIndex()
+    notes = []
+    for rel in files:
+        vrel = rel_map.get(rel, rel)
+        if rel.lower().endswith(".md"):
+            data = overrides.get(rel)
+            if data is None:
+                data = root.joinpath(*rel.split("/")).read_bytes()
+            text, _codec, _prefix = _decode_note_data(data)
+            norm = _normalize_text(text)
+            lines = norm.split("\n")
+            if lines and lines[-1] == "":
+                lines.pop()
+            if detect_dialect(norm) == "outline":
+                nodes, _ = _parse_outline(norm)
+                flat = _flatten_outline(nodes)
+                node_view = [nd for nd, _parent in flat]
+                headings = []
+                for node, _parent in flat:
+                    if node["type"] == "heading":
+                        m = _HEADING_RE.match(node.get("heading_text") or "")
+                        if m:
+                            headings.append(m.group(2))
+            else:
+                nodes, _ = _parse_document(norm)
+                node_view = nodes
+                headings = _heading_texts(nodes)
+            protected = set()
+            table_lines = set()
+            for node in node_view:
+                if node["type"] == "table":
+                    table_lines.update(range(node["start"],
+                                             node["end"] + 1))
+                if node["type"] == "math" or node.get("math_display"):
+                    protected.update(range(node["start"], node["end"] + 1))
+            links, _c, block_ids, _m = _scan_lines(lines, protected,
+                                                   table_lines)
+            notes.append({"rel": vrel, "links": links, "headings": headings,
+                          "block_ids": block_ids})
+        else:
+            index.attachments.append({"rel": vrel})
+    index.notes = notes
+    index.block_ids = {}
+    for note in notes:
+        for bid in note["block_ids"]:
+            index.block_ids.setdefault(bid, []).append(note["rel"])
+    return _vault_link_rows(notes, index)
+
+
+def undo_apply_log(log_path, *, no_names=False):
+    """Reverse an executed `apply` from its undo log. The vault must be
+    byte-identical to the state right after the execution (the log carries
+    the hashes of every file); one differing file stops the undo before
+    anything is written."""
+    p = Path(log_path)
+    if not p.exists():
+        return _error_dict("undo", "input_not_found")
+    try:
+        data = p.read_bytes()
+    except OSError:
+        return _error_dict("undo", "input_not_found")
+    text, _codec, _prefix = _decode_note_data(data)
+    if text is None:
+        return _error_dict("undo", "unsupported_encoding")
+    try:
+        log = json.loads(text)
+    except ValueError:
+        return _error_dict("undo", "invalid_option")
+    if not isinstance(log, dict) or \
+            log.get("kind") != "sieve-notes-undo-log" or \
+            log.get("state") not in ("executed", "undone") or \
+            not isinstance(log.get("moves"), list) or \
+            not isinstance(log.get("rewrites"), list) or \
+            not isinstance(log.get("hashes"), dict):
+        return _error_dict("undo", "invalid_option")
+    if log["state"] == "undone":
+        return _action_contract("undo", "already_undone", [], [], [], [],
+                                no_names)
+    root = Path(log.get("vault", ""))
+    if not root.exists() or not root.is_dir():
+        return _error_dict("undo", "input_not_found")
+    files_now, hashes_now = _vault_hashes(root)
+    changed = []
+    logged = set(log["hashes"])
+    current = set(files_now)
+    for rel in sorted((logged | current) - (logged & current)):
+        changed.append(("undo_state_changed", {"path": rel}))
+    for rel in sorted(logged & current):
+        if log["hashes"][rel] != hashes_now[rel]:
+            changed.append(("undo_state_changed", {"path": rel}))
+    if changed:
+        changed.sort(key=lambda b: b[1]["path"])
+        return _action_contract("undo", "blocked", [], [], changed, [],
+                                no_names, exit_code=1)
+    moves = {m["to"]: m["from"] for m in log["moves"]}
+    undo_moves = [{"path": m["to"], "new_path": m["from"],
+                   "state": "move"} for m in log["moves"]]
+    by_note = {}
+    for row in sorted(log["rewrites"],
+                      key=lambda r: (r["note"], r["line"], r["start"])):
+        by_note.setdefault(row["note"], []).append(row)
+    # the undone bytes in memory: the after strings replaced by the before
+    # strings at the recorded positions, every other byte verbatim
+    new_bytes_map = {}
+    span_error = False
+    for rel in sorted(by_note):
+        note_data = root.joinpath(*rel.split("/")).read_bytes()
+        text_note, codec_note, prefix_note = _decode_note_data(note_data)
+        if text_note is None:
+            span_error = True
+            break
+        body = _body_codec(codec_note)
+        norm, offs = _norm_byte_offsets(text_note, codec_note)
+        lines = norm.split("\n")
+        if lines and lines[-1] == "":
+            lines.pop()
+        bases = _line_bases_of(lines)
+        edits = []
+        for row in by_note[rel]:
+            base = bases[row["line"] - 1]
+            start = base + row["start"]
+            end = base + row["end"]
+            if norm[start:end] != row["after"]:
+                span_error = True
+                break
+            edits.append((prefix_note + offs[start], prefix_note + offs[end],
+                          row["before"].encode(body)))
+        if span_error:
+            break
+        new_bytes_map[rel] = _splice_bytes(note_data, edits)
+    if span_error:
+        return _action_contract("undo", "blocked", [], [],
+                                [("undo_state_changed", {"path": "-"})], [],
+                                no_names, exit_code=1)
+    # the virtual check: the undone vault resolves like the executed one
+    executed_vault, executed_meta = _apply_load_vault(root)
+    index_executed = _apply_links(executed_vault, executed_meta)
+    rows_executed = _vault_link_rows(index_executed.notes,
+                                     index_executed)
+    rel_map = {rel: moves.get(rel, rel) for rel in files_now}
+    rows_undone = _rows_for_contents(root, rel_map, new_bytes_map)
+    if not _states_equal(moves, rows_executed, rows_undone):
+        return _action_contract("undo", "blocked", [], [],
+                                [("verification_failed", {"path": "-"})],
+                                [], no_names, exit_code=1)
+    # write: the rewrites first (the files still sit at the post-move
+    # paths), then the moves in reverse
+    steps = []
+    try:
+        for rel in sorted(new_bytes_map):
+            target = root.joinpath(*rel.split("/"))
+            old_bytes = target.read_bytes()
+            _atomic_write(target, new_bytes_map[rel])
+            steps.append(("rewrite", target, old_bytes))
+        for m in log["moves"]:
+            src = root.joinpath(*m["to"].split("/"))
+            dst = root.joinpath(*m["from"].split("/"))
+            os.rename(src, dst)
+            steps.append(("move", src, dst))
+    except OSError:
+        leftover = []
+        for step in reversed(steps):
+            try:
+                if step[0] == "move":
+                    os.rename(step[2], step[1])
+                else:
+                    _atomic_write(step[1], step[2])
+            except OSError:
+                leftover.append(str(step[1] if step[0] == "rewrite"
+                                   else step[2]))
+        return _action_contract("undo", "blocked", [], [],
+                                [("write_failed", {"path": "-"})], leftover,
+                                no_names, exit_code=1)
+    new_log = dict(log)
+    new_log["state"] = "undone"
+    _write_undo_log(p, new_log)
+    rewrites = []
+    for row in sorted(log["rewrites"],
+                      key=lambda r: (r["note"], r["line"], r["start"])):
+        entry = {"note": row["note"], "line": row["line"],
+                 "link_type": row["link_type"], "result": "rewritten",
+                 "before": row["after"], "after": row["before"]}
+        if no_names:
+            entry.pop("before", None)
+            entry.pop("after", None)
+        rewrites.append(entry)
+    return _action_contract("undo", "undone", undo_moves, rewrites, [], [],
+                            no_names)
+
+
+def _write_undo_log(path, payload):
+    _atomic_write(Path(path), _dump_json(payload))
+
+
+def _action_text(data):
+    """The text report of `apply` and `undo`: the action word, the counts,
+    the move rows, the rewrite rows, and (when stopped) the blocked rows."""
+    lines = ["%s %s" % (data["command"], data["action"]),
+             "moves %d" % data["totals"]["moves"],
+             "rewritten_links %d" % data["totals"]["rewritten_links"],
+             "rewritten_notes %d" % data["totals"]["rewritten_notes"]]
+    for row in data.get("plans", []):
+        if row.get("state") == "move":
+            lines.append("move %s -> %s" % (row["path"], row["new_path"]))
+        elif row.get("state") == "blocked_collision":
+            lines.append("blocked_collision %s -> %s"
+                         % (row["path"], row["destination"]))
+    for row in data.get("rewrites", []):
+        line = "rewrite %s:%d %s %s" % (row["note"], row["line"],
+                                        row["link_type"], row["result"])
+        if "before" in row:
+            line += " from=%s to=%s" % (row["before"], row["after"])
+        lines.append(line)
+    for row in data.get("blocked", []):
+        if "line" in row:
+            lines.append("blocked %s %s:%d %s"
+                         % (row["word"], row["note"], row["line"],
+                            row["link_type"]))
+        else:
+            lines.append("blocked %s %s" % (row["word"], row["path"]))
+    for path in data.get("leftover", []):
+        lines.append("leftover %s" % path)
+    return "\n".join(lines) + "\n"
+
+
+def _emit_action(data, fmt):
+    if data.get("error"):
+        if fmt == "json":
+            _write_out(_dump_json(data))
+        else:
+            line = "sieve-notes: error: %s" % data["error"]
+            if data["error"] == "invalid_rules":
+                line += " line=%d reason=%s" % (data["line"],
+                                                data["reason"])
+            _write_out((line + "\n").encode("utf-8"))
+        return
+    payload = {k: v for k, v in data.items() if k != "_internal"}
+    if fmt == "json":
+        _write_out(_dump_json(payload))
+    else:
+        _write_out(_action_text(payload).encode("utf-8"))
+
+
+def _run_apply_command(rest, fmt):
+    rules = None
+    undo_log = None
+    execute = False
+    no_names = False
+    include_hidden = False
+    cleaned = []
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a in ("--order", "--order-file"):
+            _emit_action(_error_dict("apply", "invalid_option"), fmt)
+            return 2
+        if a == "--rules":
+            rules = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 2
+        elif a == "--undo-log":
+            undo_log = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 2
+        elif a == "--execute":
+            execute = True
+            i += 1
+        elif a == "--no-names":
+            no_names = True
+            i += 1
+        elif a == "--include-hidden-dirs":
+            include_hidden = True
+            i += 1
+        elif a.startswith("-"):
+            i += 1
+        else:
+            cleaned.append(a)
+            i += 1
+    if not cleaned or rules is None or rules == "" or \
+            fmt not in ("text", "json") or \
+            (execute and (undo_log is None or undo_log == "")) or \
+            (not execute and undo_log is not None):
+        _emit_action(_error_dict("apply", "invalid_option"), fmt)
+        return 2
+    try:
+        rules_bytes = Path(rules).read_bytes()
+    except OSError:
+        _emit_action(_error_dict("apply", "input_not_found"), fmt)
+        return 2
+    vault_arg = cleaned[0]
+    if undo_log is not None:
+        vault_abs = os.path.abspath(vault_arg)
+        log_abs = os.path.abspath(undo_log)
+        if log_abs == vault_abs or log_abs.startswith(vault_abs + os.sep):
+            _emit_action(_error_dict("apply", "invalid_option"), fmt)
+            return 2
+        if Path(undo_log).exists():
+            _emit_action(_error_dict("apply", "output_exists"), fmt)
+            return 2
+    data = apply_vault(vault_arg, rules_text=rules_bytes, execute=execute,
+                       undo_log_path=undo_log, no_names=no_names,
+                       include_hidden_dirs=include_hidden)
+    _emit_action(data, fmt)
+    return data["exit_code"]
+
+
+def _run_undo_command(rest, fmt):
+    no_names = False
+    cleaned = []
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a == "--no-names":
+            no_names = True
+            i += 1
+        elif a.startswith("-"):
+            i += 1
+        else:
+            cleaned.append(a)
+            i += 1
+    if not cleaned or fmt not in ("text", "json"):
+        _emit_action(_error_dict("undo", "invalid_option"), fmt)
+        return 2
+    data = undo_apply_log(cleaned[0], no_names=no_names)
+    _emit_action(data, fmt)
+    return data["exit_code"]
+
+
 # ---------------------------------------------------------------- output and CLI
 
 
@@ -4130,7 +5382,8 @@ def main(argv=None) -> int:
             _write_out(text_fn(data).encode("utf-8"))
 
     fmt = opt_value(rest, "--format", "text")
-    if cmd not in ("graph", "plan") and fmt not in ("text", "json"):
+    if cmd not in ("graph", "plan", "apply", "undo") and \
+            fmt not in ("text", "json"):
         data = _error_dict(cmd, "invalid_option")
         _emit(data, "json", None)
         return 2
@@ -4396,6 +5649,10 @@ def main(argv=None) -> int:
         return _run_graph_command(rest)
     if cmd == "plan":
         return _run_plan_command(rest, fmt)
+    if cmd == "apply":
+        return _run_apply_command(rest, fmt)
+    if cmd == "undo":
+        return _run_undo_command(rest, fmt)
 
     _write_out(_dump_json(_error_dict(cmd, "invalid_option")))
     return 2

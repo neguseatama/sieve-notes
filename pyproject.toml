@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sieve-notes"
-version = "0.5.0"
-description = "Deterministic observation and conversion for Markdown note vaults: note relations, block trees, document-outline round trips, link graphs and placement plans"
+version = "0.6.0"
+description = "Deterministic observation, conversion and the safe execution of plans for Markdown note vaults: note relations, block trees, document-outline round trips, link graphs, placement plans and an undoable apply"
 readme = "README.md"
 authors = [{ name = "Kai IWASAKI" }]
 license = "MIT"

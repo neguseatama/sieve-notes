@@ -1,3 +1,15 @@
+## [0.6.0] - 2026-12-05
+
+### Added
+
+- The `apply` command executes a `plan --rules` placement safely: the links that would break are rewritten so that every link keeps pointing at the same note (path-form wikilinks and embeds move to the target's new vault path, Markdown and `./`/`../` links are recomputed relative to the note's new folder, name-only links and `((id))` references are kept, external URLs and the self form are left alone). The default is a dry run; `--execute` writes and requires `--undo-log FILE` outside the vault (`invalid_option` inside it). Before anything is written, the rewritten vault is assembled in memory and re-resolved (the link states must be identical), the destinations are checked (no same-name file, nothing outside the vault, no symlinks), the sources are hash-checked against the plan, and the rewritten text must survive the file's own encoding; any stop exits 1 without writing.
+- The `undo` command reverses an executed `apply` from its log (the moves, the position and the strings of every rewrite, and the hash of every file right after the run — no note bodies). A vault that changed since the execution (`undo_state_changed`) is left alone; a second `undo` reports `already_undone`.
+- `docs/apply.md` documents the rewrite table for every accepted link form, the four pre-verification checks, the log format and the words of this version; `examples/vault_apply` collects the byte-preservation and stop cases (CRLF, BOM, CP932, protected regions, collisions, stops).
+
+### Fixed
+
+- `docs/resolution.md` and `docs/vocabulary.md` said external URLs, `[text](#section)` and `[[]]` are not counted; the engine has counted them since 0.4.0 (as `broken`, self-link and `broken` respectively). The docs now match the implementation, and `apply` documents that external URLs are not rewritten and compare as unchanged.
+
 ## [0.5.0] - 2026-12-03
 
 ### Added
