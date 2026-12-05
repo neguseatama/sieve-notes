@@ -1,17 +1,18 @@
-# Sieve Notes v0.5.0
+# Sieve Notes v0.6.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
 Markdown のノートを集めたフォルダ（ノート用アプリの保管庫。以下 vault）を
-読み、次の 6 つを、決定論的に出すコマンドラインの道具です。
+読み、観測・計画・変換を、決定論的に出すコマンドラインの道具です。
 
 1. **ノートの関係の観測** — 一覧・リンク・被リンク・切れたリンク・孤立したノート。
 2. **ブロックの木** — 見出し・段落・リスト・コード・表などを、閉じた語彙の木に落とします（本文は出しません）。
 3. **ドキュメント ⇄ アウトラインの変換** — 構造木を介した純粋な変換。元のファイルは変えず、新しいファイルに書き出します。
 4. **リンク関係の図** — ノートのつながりを、図（`svg`）や、既存の描画ツール向けの文章（`dot`・`mermaid`）、機械向けの形（`json`）で出します。
 5. **置き場所と並び順の計画** — どのノートをどこに置けるか、各フォルダのノートがどんな順に並ぶかを、動かす前に出します。
-6. **タグ** — 本文の `#タグ` と frontmatter の `tags` が、タグごと・ノートごとに何回使われているかを、観測として出します。
+6. **タグの観測** — 本文の `#タグ` と frontmatter の `tags` が、タグごと・ノートごとに何回使われているかを、観測として出します。
 7. **vault の所見と比較** — 手を入れる前に直すべき所見の一覧（`diagnose`）、述語に合うノートの一覧（`find`）、2 つの vault の観察の比較（`diff`）。
+8. **計画の安全な実行** — `apply` は `plan --rules` の置き場所を実行し、切れるリンクを書き直します（既定は予行、`undo` 用のログ付き）。すべてのリンクは同じノートを指し続けます。
 
 標準ライブラリだけで動きます（実行時の依存は 1 つもありません）。
 Python 3.10 以上。オフラインで動き、利用の記録を送りません。
@@ -191,6 +192,53 @@ name:plan               => projects
 この例では `index.md` のパス付きのリンク 4 件が切れ、動く側のノートの
 名前だけの `[[index]]` は切れません。`unmatched` は、どの規則にも
 合わなかったノートの件数です。
+
+`apply` は計画を安全に実行します: 切れるリンクを書き直すので、すべてのリンクは
+同じノートを指し続けます。既定は予行で、`--execute` が書き込みます（vault の外の
+`--undo-log FILE` が必須）。`undo` はそのログから実行を取り消します（実行後に
+vault が変わっていないことが条件です）:
+
+```console
+$ sieve-notes apply examples/vault_wikilink --rules rules.txt
+apply dry_run
+moves 3
+rewritten_links 4
+rewritten_notes 1
+move daily/2026-11-28.md -> tagged/2026-11-28.md
+move ideas/plan.md -> hub/plan.md
+move index.md -> tagged/index.md
+rewrite tagged/index.md:3 wikilink rewritten from=daily/2026-11-28|きょうの記録 to=tagged/2026-11-28|きょうの記録
+rewrite tagged/index.md:4 wikilink rewritten from=ideas/plan#進め方 to=hub/plan#進め方
+rewrite tagged/index.md:5 wikilink rewritten from=ideas/plan#^step-1 to=hub/plan#^step-1
+rewrite tagged/index.md:8 markdown_link rewritten from=ideas/plan.md to=../hub/plan.md
+```
+
+`rules.txt` の中身:
+
+```
+tag:plan => tagged
+links-to:index => hub
+orphan => lonely
+```
+
+名前だけの `[[index]]` と埋め込みは書き直す必要がなく、`index.md` の
+パス付きのリンク 4 件が新しい場所へ書き直ります。実行のあとには vault を
+検証し、undo ログで `undo` が元のバイト列を正確に戻せます:
+
+```console
+$ sieve-notes undo ../sieve-undo.json
+undo undone
+moves 3
+rewritten_links 4
+rewritten_notes 1
+move tagged/2026-11-28.md -> daily/2026-11-28.md
+move hub/plan.md -> ideas/plan.md
+move tagged/index.md -> index.md
+rewrite tagged/index.md:3 wikilink rewritten from=tagged/2026-11-28|きょうの記録 to=daily/2026-11-28|きょうの記録
+rewrite tagged/index.md:4 wikilink rewritten from=hub/plan#進め方 to=ideas/plan#進め方
+rewrite tagged/index.md:5 wikilink rewritten from=hub/plan#^step-1 to=ideas/plan#^step-1
+rewrite tagged/index.md:8 markdown_link rewritten from=../hub/plan.md to=ideas/plan.md
+```
 
 同梱の例の vault（`examples/vault_tags`）のタグ:
 

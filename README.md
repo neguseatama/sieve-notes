@@ -1,4 +1,4 @@
-# Sieve Notes v0.5.0
+# Sieve Notes v0.6.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -15,11 +15,14 @@ note-taking app, called a vault below) and deterministically produces:
    for existing drawing tools (`dot`, `mermaid`) or for machines (`json`).
 5. **Placement and order plans** — where each note could be placed, and in
    which order the notes of a folder would stand, before anything is moved.
-6. **Tags** — how often each `#tag` mark and each frontmatter `tags` entry
-   is used, per tag and per note, as an observation.
+6. **Tag observation** — how often each `#tag` mark and each frontmatter
+   `tags` entry is used, per tag and per note, as an observation.
 7. **Vault health and comparisons** — the findings worth fixing before you
    touch anything (`diagnose`), the notes that match predicates (`find`),
    and the observation difference between two vaults (`diff`).
+8. **The safe execution of plans** — `apply` carries out a `plan --rules`
+   placement and rewrites the links that would break so that every link
+   keeps pointing at the same note (a dry run first, `undo` from the log).
 
 It runs on the standard library alone (no runtime dependencies).
 Python 3.10 or later. It works offline and sends no telemetry.
@@ -201,6 +204,55 @@ you what would happen to the links if the moves were carried out — here the
 four path-form links of `index.md` would break, while the name-only
 `[[index]]` links of the moved notes keep working. `unmatched` counts the
 notes that no rule matched.
+
+`apply` executes a plan safely: the links that would break are rewritten,
+so that every link keeps pointing at the same note. The default is a dry
+run; `--execute` writes and needs `--undo-log FILE` outside the vault, and
+`undo` reverses the run from that log (the vault must be untouched since
+the execution):
+
+```console
+$ sieve-notes apply examples/vault_wikilink --rules rules.txt
+apply dry_run
+moves 3
+rewritten_links 4
+rewritten_notes 1
+move daily/2026-11-28.md -> tagged/2026-11-28.md
+move ideas/plan.md -> hub/plan.md
+move index.md -> tagged/index.md
+rewrite tagged/index.md:3 wikilink rewritten from=daily/2026-11-28|きょうの記録 to=tagged/2026-11-28|きょうの記録
+rewrite tagged/index.md:4 wikilink rewritten from=ideas/plan#進め方 to=hub/plan#進め方
+rewrite tagged/index.md:5 wikilink rewritten from=ideas/plan#^step-1 to=hub/plan#^step-1
+rewrite tagged/index.md:8 markdown_link rewritten from=ideas/plan.md to=../hub/plan.md
+```
+
+with `rules.txt`:
+
+```
+tag:plan => tagged
+links-to:index => hub
+orphan => lonely
+```
+
+The name-only `[[index]]` links and the embeds need no rewrite; the four
+path-form links of `index.md` are rewritten to the new locations. The
+executed run verifies the vault afterwards, and the undo log lets
+`undo` restore the exact previous bytes:
+
+```console
+$ sieve-notes undo ../sieve-undo.json
+undo undone
+moves 3
+rewritten_links 4
+rewritten_notes 1
+move tagged/2026-11-28.md -> daily/2026-11-28.md
+move hub/plan.md -> ideas/plan.md
+move tagged/index.md -> index.md
+rewrite tagged/index.md:3 wikilink rewritten from=tagged/2026-11-28|きょうの記録 to=daily/2026-11-28|きょうの記録
+rewrite tagged/index.md:4 wikilink rewritten from=hub/plan#進め方 to=ideas/plan#進め方
+rewrite tagged/index.md:5 wikilink rewritten from=hub/plan#^step-1 to=ideas/plan#^step-1
+rewrite tagged/index.md:8 markdown_link rewritten from=../hub/plan.md to=ideas/plan.md
+```
 
 The tags of the bundled example vault (`examples/vault_tags`):
 

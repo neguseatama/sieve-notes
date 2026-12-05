@@ -1,6 +1,6 @@
 # Link resolution rules
 
-The rules by which Sieve Notes 0.5.0 resolves links. The official
+The rules by which Sieve Notes 0.6.0 resolves links. The official
 documentation listed in `docs/formats.md` is the basis for these rules. Where
 the documentation is silent, the rule written here is the default.
 
@@ -52,10 +52,24 @@ rule above is used.
 
 ## Not counted
 
-- External URLs (with a scheme such as `http://`, and `mailto:` and similar).
 - Links inside code blocks (within fences) and inline code (between backticks).
-- The Markdown-form `[text](#section)` (an in-page reference without a path).
-- Empty targets (`[[]]`, `[ ]`).
+- Links inside display and inline math ranges.
+
+## Counted, with special states
+
+The engine has counted the following forms since 0.4.0 (an earlier version of
+this section said they are not counted — the implementation is the rule):
+
+- External URLs (with a scheme such as `http://`, and `mailto:` and similar)
+  are counted as links whose target cannot exist: `broken` with
+  `no_such_note` (or `no_such_attachment` when the base carries a dot).
+- The Markdown-form `[text](#section)` (an in-page reference without a path)
+  is counted and resolves to the note that holds the link itself, so the
+  state is `resolved` or `fragment_missing` like any other fragment check.
+- Empty targets (`[[]]`, `[[|alias]]`) are counted as `broken` with the
+  reason `empty_target`.
+- Links inside `%%` comment pairs and HTML comments are counted like any
+  other link of the line (only code and math are protected).
 
 ## Other rules
 
@@ -67,6 +81,11 @@ rule above is used.
   backlink (it is counted in the link count).
 - The word `file_limit` (files beyond `--max-files`) belongs to the closed
   vocabulary in `docs/vocabulary.md`.
+- `apply` rewrites what the engine counts and keeps what it keeps: links
+  inside code and math are never rewritten, links inside comments are
+  rewritten like any other link, and external URLs are not rewritten (their
+  state and target compare as unchanged in the pre-verification). The
+  rewrite rules for every accepted form are in `docs/apply.md`.
 
 ## Link reasons (`index --explain`)
 

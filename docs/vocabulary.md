@@ -1,19 +1,21 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.5.0 are limited to the
+The words that appear in the output of Sieve Notes 0.6.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
 
 - `wikilink` — `[[…]]`
 - `embed` — `![[…]]`
-- `markdown_link` — `[text](path)` (relative paths only; external URLs are not links here)
+- `markdown_link` — `[text](path)` (external URLs are counted too, with a
+  `broken` state)
 - `block_ref` — the `((id))` form
 
-External URLs are not counted. Links inside code blocks and inline code are
-not counted. Links inside math ranges are not counted either (see Math
-below). The form `![alt](image.png)` is counted as `markdown_link`; the
-word `embed` is reserved for `![[…]]`.
+Links inside code blocks, inline code and math ranges are not counted (see
+Math below). External URLs, `[text](#section)` (a self reference) and empty
+targets (`[[]]`) are counted — see the "Counted, with special states" list
+in `docs/resolution.md`. The form `![alt](image.png)` is counted as
+`markdown_link`; the word `embed` is reserved for `![[…]]`.
 
 ## Link states
 
@@ -144,6 +146,44 @@ link-state words joined by `→`) and `changed_links` (`note`, `line`,
 `link_type`, `from`, `to`). With `--explain` it also carries `rule_matches`
 (`rule`, `matched`) and `unmatched_notes` (`path`). For `order` it carries
 `key`, `folders` and `unresolved_lines`. See `docs/plan.md`.
+
+## Apply and undo words (exactly five, two results)
+
+The action word is the second word of the first output line of `apply` and
+`undo`:
+
+- `dry_run` — the default run of `apply`: nothing is written
+- `executed` — the run of `apply --execute`: the vault was written
+- `undone` — the vault was restored by `undo`
+- `already_undone` — the log was already undone (exit code 0, nothing happens)
+- `blocked` — the run stopped before anything was written (exit code 1)
+
+The result word of every `rewrite` row:
+
+- `rewritten` — the link string changed
+- `kept` — the link was re-expressed without changing its string
+
+The stop reasons (exit code 1, the `blocked` rows; exactly seven):
+
+- `verification_failed` — the pre-verification or the post-execution check
+  found a link whose state or target cannot stay the same, or a destination
+  that cannot be created
+- `source_changed` — a vault file changed (or appeared or vanished) between
+  the plan and the execution
+- `unsupported_link` — a move would change the state of a link that no
+  rewrite can keep pointing at the same note (a repaired broken link, a
+  resolved ambiguity)
+- `unsupported_encoding` — a rewritten string cannot be written in the
+  file's own encoding (a CP932 quirk included)
+- `target_outside_vault` — a destination path contains a symlink
+- `undo_state_changed` — the vault differs from the state right after the
+  execution (compared file by file with the logged hashes)
+- `write_failed` — an operating-system write or move failed; the executed
+  steps were rolled back, `leftover` rows name what could not be restored
+
+The row words `move`, `rewrite`, `blocked_collision`, `blocked` and
+`leftover` open the report rows; `blocked_collision` is the plan word (a
+blocked note does not move).
 
 ## Finding kinds (`diagnose`, exactly seven)
 
