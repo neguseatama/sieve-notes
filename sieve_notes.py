@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.6.0 (stage 1: observation, conversion and
-the safe execution of plans).
+"""sieve_notes.py — Sieve Notes 0.7.0 (stage 1: observation, conversion,
+the safe execution of plans, and the editor engine).
 
 Command-line tool and library for Markdown note vaults.
 
@@ -47,6 +47,7 @@ Text decoding: UTF-8 with BOM, then strict UTF-8, then strict CP932, then reject
 implemented with the standard library alone.
 """
 
+import errno
 import fnmatch
 import hashlib
 import json
@@ -58,7 +59,7 @@ import unicodedata
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -98,6 +99,19 @@ APPLY_STOP_REASONS = ("verification_failed", "source_changed",
                       "unsupported_link", "unsupported_encoding",
                       "target_outside_vault", "undo_state_changed",
                       "write_failed")
+
+# ---- 0.7.0: the editor vocabulary (closed sets, see docs/editor.md)
+NOTE_MODES = ("editable", "read_only")
+NEWLINE_KINDS = ("lf", "crlf", "none", "mixed")
+READ_ONLY_REASONS = ("symlink", "outside_vault", "too_large",
+                     "unsupported_encoding", "mixed_newline", "unreadable")
+SAVE_RESULTS = ("saved", "external_change", "unencodable", "write_failed",
+                "read_only")
+WRITE_FAILED_REASONS = ("permission", "locked", "no_space", "other")
+CREATE_RESULTS = ("exists", "invalid_name")
+NAME_ERRORS = ("empty", "reserved_char", "reserved_name",
+               "trailing_dot_or_space", "too_long")
+RECOVERY_REJECTS = ("recovery_inside_vault",)
 
 # ---------------------------------------------------------------- reading
 
@@ -1195,6 +1209,69 @@ def _resolve_segments(segs, source_folder_segs):
     return out
 
 
+def _match_keys(entry, strip_md):
+    """(exact key, basename key) of a note or attachment, cached on the
+    dict together with the path and the strip flag they were computed
+    from, so a moved copy re-computes instead of reusing a stale key."""
+    rel = entry["rel"]
+    cached = entry.get("_match_keys")
+    if cached is not None and cached[0] == rel and cached[1] == strip_md:
+        return cached[2], cached[3]
+    base = rel.rsplit("/", 1)[-1]
+    if strip_md and rel.lower().endswith(".md"):
+        exact_rel = rel[:-3]
+        base = base[:-3]
+    else:
+        exact_rel = rel
+    exact = _fold_key(exact_rel)
+    base_key = _fold_key(base)
+    entry["_match_keys"] = (rel, strip_md, exact, base_key)
+    return exact, base_key
+
+
+def _link_lookup_key(link_type, raw_target, source_rel):
+    """The static lookup key of one link: the key whose match set can
+    contain the note the link resolves to. None when the link looks
+    nothing up (external URLs, empty targets, attachments and the self
+    form never contribute to a note's backlinks)."""
+    if link_type == "block_ref":
+        target = raw_target.strip()
+        return "^" + target if target else None
+    kind, path_part, _fragment = _classify_link_target(raw_target)
+    if kind != "note":
+        return None
+    path_part = _normalize_link_path(path_part, source_rel)
+    if _SCHEME_RE.match(path_part):
+        return None
+    segs = _path_segments(path_part)
+    if path_part.startswith(("./", "../")) or path_part in (".", ".."):
+        source_folder = source_rel.rsplit("/", 1)[0] if "/" in source_rel \
+            else ""
+        joined = "/".join(_resolve_segments(segs,
+                                            _path_segments(source_folder)))
+    else:
+        joined = "/".join(segs)
+    if not joined:
+        return None
+    return _fold_key(joined)
+
+
+def _note_lookup_keys(relpath, block_ids):
+    """The lookup keys that can match one note: the folded vault path and
+    every suffix at a component boundary (the two forms the name matching
+    compares), plus one key per block ID."""
+    rel_no_ext = relpath[:-3] if relpath.lower().endswith(".md") else relpath
+    full = _fold_key(rel_no_ext)
+    keys = {full}
+    pos = full.find("/")
+    while pos != -1:
+        keys.add(full[pos + 1:])
+        pos = full.find("/", pos + 1)
+    for bid in block_ids:
+        keys.add("^" + bid)
+    return keys
+
+
 class _VaultIndex:
     """Result of scanning a vault (notes, attachments, and resolution inputs)."""
 
@@ -1214,18 +1291,13 @@ class _VaultIndex:
         key = _fold_key(path_part)
         hits = []
         for note in self.notes:
-            rel_no_ext = note["rel"][:-3] if note["rel"].lower().endswith(
-                ".md") else note["rel"]
-            if _fold_key(rel_no_ext) == key:
+            if _match_keys(note, True)[0] == key:
                 hits.append(note)
         if hits:
             return hits
         # match at the end of the path (on component boundaries)
         for note in self.notes:
-            rel_no_ext = note["rel"][:-3] if note["rel"].lower().endswith(
-                ".md") else note["rel"]
-            rel_key = _fold_key(rel_no_ext)
-            if rel_key.endswith("/" + key):
+            if _match_keys(note, True)[0].endswith("/" + key):
                 hits.append(note)
         return hits
 
@@ -1235,30 +1307,23 @@ class _VaultIndex:
         key = _fold_key(path_part)
         hits = []
         for att in self.attachments:
-            if _fold_key(att["rel"]) == key:
+            if _match_keys(att, False)[0] == key:
                 hits.append(att)
         if hits:
             return hits
         for att in self.attachments:
-            if _fold_key(att["rel"]).endswith("/" + key):
+            if _match_keys(att, False)[0].endswith("/" + key):
                 hits.append(att)
         return hits
 
     def resolve_attachment_basename(self, base):
         key = _fold_key(base)
-        return [a for a in self.attachments if _fold_key(
-            a["rel"].rsplit("/", 1)[-1]) == key]
+        return [a for a in self.attachments
+                if _match_keys(a, False)[1] == key]
 
     def resolve_note_basename(self, base):
         key = _fold_key(base)
-        hits = []
-        for note in self.notes:
-            base_rel = note["rel"].rsplit("/", 1)[-1]
-            if base_rel.lower().endswith(".md"):
-                base_rel = base_rel[:-3]
-            if _fold_key(base_rel) == key:
-                hits.append(note)
-        return hits
+        return [n for n in self.notes if _match_keys(n, True)[1] == key]
 
 
 def _classify_link_target(target: str):
@@ -1453,53 +1518,7 @@ def _observe_notes(root, vault, max_file_bytes):
             skip_map[rel_path] = "unsupported_encoding"
             continue
         text = _normalize_text(text)
-        lines = text.split("\n")
-        if lines and lines[-1] == "":
-            lines = lines[:-1]
-        dialect = detect_dialect(text)
-        if dialect == "outline":
-            nodes, _ = _parse_outline(text)
-            flat = _flatten_outline(nodes)
-            headings = []
-            for node, _parent in flat:
-                if node["type"] == "heading":
-                    m = _HEADING_RE.match(node.get("heading_text") or "")
-                    if m:
-                        headings.append(m.group(2))
-        else:
-            nodes, _ = _parse_document(text)
-            headings = _heading_texts(nodes)
-        if dialect == "outline":
-            node_view = [node for node, _parent in flat]
-        else:
-            node_view = nodes
-        protected = set()
-        table_lines = set()
-        math_blocks_count = 0
-        for node in node_view:
-            if node["type"] == "table":
-                table_lines.update(range(node["start"], node["end"] + 1))
-            if node["type"] == "math" or node.get("math_display"):
-                math_blocks_count += 1
-                protected.update(range(node["start"], node["end"] + 1))
-        links, inline_comments, block_ids, math_inline = _scan_lines(
-            lines, protected, table_lines)
-        folded = 0
-        for node in node_view:
-            if node["type"] == "callout" and node.get("folded"):
-                folded += 1
-            if node["type"] == "properties" and \
-                    node.get("prop_key", "").casefold() == "collapsed":
-                folded += 1
-        comments = inline_comments
-        for node in node_view:
-            if node["type"] == "comment":
-                comments += 1
-        note.update({"lines": lines, "headings": headings,
-                     "block_ids": block_ids, "links": links,
-                     "collapsed": folded, "comments": comments,
-                     "math_blocks": math_blocks_count,
-                     "math_inline": math_inline})
+        note.update(_parse_note_text(text))
     vault.block_ids = {}
     for note in vault.notes:
         for bid in note.get("block_ids", set()):
@@ -2239,6 +2258,81 @@ def _self_check():
             if undo2["exit_code"] != 0 or \
                     undo2["action"] != "already_undone":
                 return 1, "undo twice"
+            # ---- 0.7.0: the editor vocabulary counts, the token estimate
+            # and the recovery decision, and one safe save round trip
+            for words, expected in ((NOTE_MODES, 2), (NEWLINE_KINDS, 4),
+                                    (READ_ONLY_REASONS, 6),
+                                    (SAVE_RESULTS, 5),
+                                    (WRITE_FAILED_REASONS, 4),
+                                    (CREATE_RESULTS, 2),
+                                    (NAME_ERRORS, 5),
+                                    (RECOVERY_REJECTS, 1)):
+                if len(words) != expected or len(set(words)) != expected:
+                    return 1, f"vocabulary {words[0]}"
+            for got, expected in ((estimate_tokens(""), 0),
+                                  (estimate_tokens("a"), 1),
+                                  (estimate_tokens("hello world"), 3),
+                                  (estimate_tokens("こんにちは"), 8),
+                                  (estimate_tokens("日本語 text"), 6)):
+                if got != expected:
+                    return 1, f"estimate_tokens {got} != {expected}"
+            for changes, idle, cl, il, expected in (
+                    (20, 0, 20, 120, True), (19, 119, 20, 120, False),
+                    (1, 120, 20, 120, True), (0, 999, 20, 120, False),
+                    (21, 0, 20, 120, True), (19, 120, 20, 120, True)):
+                if should_write_recovery(changes, idle, change_limit=cl,
+                                         idle_limit=il) != expected:
+                    return 1, "should_write_recovery"
+            made = create_note(root, "editor-target.md", "# target\n")
+            if made.get("error") or made["result"] != "saved":
+                return 1, "create_note"
+            made = create_note(root, "editor-check.md", "# editor\n\n- [[editor-target]]\n")
+            if made.get("error") or made["result"] != "saved":
+                return 1, "create_note"
+            opened = open_note(root, "editor-check.md")
+            if opened["mode"] != "editable" or \
+                    opened["encoding"] != "utf-8" or opened["bom"] or \
+                    opened["newline"] != "lf":
+                return 1, "open_note"
+            saved = save_note(root, "editor-check.md", opened["text"],
+                              expected_sha256=opened["sha256"],
+                              encoding=opened["encoding"],
+                              bom=opened["bom"], newline=opened["newline"])
+            if saved["result"] != "saved" or \
+                    saved["sha256"] != opened["sha256"]:
+                return 1, "save_note"
+            stale = save_note(root, "editor-check.md", opened["text"],
+                              expected_sha256="0" * 64, encoding="utf-8",
+                              bom=False, newline="lf")
+            if stale["result"] != "external_change":
+                return 1, "external_change"
+            inside = write_recovery(root, root, "editor-check.md",
+                                    opened["text"],
+                                    base_sha256=opened["sha256"])
+            if inside.get("error") != "recovery_inside_vault":
+                return 1, "recovery_inside_vault"
+            with tempfile.TemporaryDirectory() as rec_td:
+                rec = Path(rec_td) / "recovery"
+                wrote = write_recovery(rec, root, "editor-check.md",
+                                       opened["text"],
+                                       base_sha256=opened["sha256"])
+                if wrote["result"] != "saved":
+                    return 1, "write_recovery"
+                listed = list_recovery(rec, vault=root)
+                if len(listed["recovery"]) != 1 or \
+                        listed["recovery"][0]["base_unchanged"] is not True:
+                    return 1, "list_recovery"
+                dropped = discard_recovery(rec, root, "editor-check.md")
+                if dropped.get("discarded") is not True:
+                    return 1, "discard_recovery"
+                if list_recovery(rec)["recovery"]:
+                    return 1, "discard_recovery"
+            fresh = build_vault_index(root)
+            row = fresh.resolve_note("editor-check.md", opened["text"])
+            if row["links"]["resolved"] != 1 or row["backlinks"] != 0:
+                return 1, "resolve_note"
+            if fresh.backlinks("editor-target.md") != 1:
+                return 1, "backlinks"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -4657,10 +4751,11 @@ def _action_contract(command, action, plans, rewrites, blocked, leftover,
     }
 
 
-def _undo_log_payload(internal, hashes):
-    """The undo log: the moves, the position and the strings of every
-    rewrite, and the hash of every vault file right after the run. Note
-    bodies are not part of the log."""
+def _undo_log_payload(internal, hashes, created_dirs=()):
+    """The undo log: the moves, the folders the run created, the position
+    and the strings of every rewrite, and the hash of every vault file
+    right after the run. Note bodies are not part of the log. Logs written
+    before 0.7.0 carry no `created_dirs`; the undo reads both shapes."""
     # the log records the span of the after string in the line as it stands
     # right after the run (later rewrites of one line shift earlier spans)
     by_line = {}
@@ -4686,6 +4781,7 @@ def _undo_log_payload(internal, hashes):
         "state": "executed",
         "vault": internal["vault_arg"],
         "moves": moves,
+        "created_dirs": sorted(set(created_dirs)),
         "rewrites": rewrites,
         "hashes": hashes,
     }
@@ -4766,6 +4862,7 @@ def apply_execute_vault(path, plan_data, *, undo_log_path, no_names=False):
                                 no_names, exit_code=1)
     steps = []
     created_dirs = []
+    created_dir_rels = []
     try:
         # 1. rewrite the note contents in place; the bytes outside the link
         #    spans stay verbatim
@@ -4778,14 +4875,19 @@ def apply_execute_vault(path, plan_data, *, undo_log_path, no_names=False):
             target = root.joinpath(*rel.split("/"))
             _atomic_write(target, new_bytes)
             steps.append(("rewrite", target, old_bytes))
-        # 2. create the destination folders, then move
+        # 2. create the destination folders, then move; every folder the
+        #    run creates is recorded so the undo can take the empty ones
+        #    back out
         dests = sorted({_move_dest_folder(new) for new in moves.values()
                         if _move_dest_folder(new) != "."})
         for dest in dests:
-            d = root.joinpath(*dest.split("/"))
-            if not d.exists():
-                d.mkdir(parents=True)
-                created_dirs.append(d)
+            parts = dest.split("/")
+            for i in range(1, len(parts) + 1):
+                d = root.joinpath(*parts[:i])
+                if not d.exists():
+                    d.mkdir()
+                    created_dirs.append(d)
+                    created_dir_rels.append("/".join(parts[:i]))
         for old in sorted(moves):
             src = root.joinpath(*old.split("/"))
             dst = root.joinpath(*moves[old].split("/"))
@@ -4814,7 +4916,8 @@ def apply_execute_vault(path, plan_data, *, undo_log_path, no_names=False):
         log_written = True
         try:
             _write_undo_log(undo_log_path,
-                            _undo_log_payload(internal, hashes_post))
+                            _undo_log_payload(internal, hashes_post,
+                                              created_dir_rels))
         except OSError:
             log_written = False
         result = _action_contract("apply", "executed", plans, rewrites, rows,
@@ -4828,7 +4931,8 @@ def apply_execute_vault(path, plan_data, *, undo_log_path, no_names=False):
     # 4. the undo log (the caller checked the placement outside the vault)
     try:
         _write_undo_log(undo_log_path,
-                        _undo_log_payload(internal, hashes_post))
+                        _undo_log_payload(internal, hashes_post,
+                                          created_dir_rels))
     except OSError:
         return _action_contract("apply", "executed", plans, rewrites,
                                 [("write_failed", {"path": "-"})], [],
@@ -5032,6 +5136,14 @@ def undo_apply_log(log_path, *, no_names=False):
         return _action_contract("undo", "blocked", [], [],
                                 [("write_failed", {"path": "-"})], leftover,
                                 no_names, exit_code=1)
+    # the folders the apply created and that stand empty now are taken back
+    # out (deepest first; a folder that is not empty is left alone). Logs
+    # written before 0.7.0 record no folders, so they change nothing.
+    for rel in sorted(log.get("created_dirs", []), reverse=True):
+        try:
+            root.joinpath(*rel.split("/")).rmdir()
+        except OSError:
+            pass
     new_log = dict(log)
     new_log["state"] = "undone"
     _write_undo_log(p, new_log)
@@ -5183,6 +5295,951 @@ def _run_undo_command(rest, fmt):
     data = undo_apply_log(cleaned[0], no_names=no_names)
     _emit_action(data, fmt)
     return data["exit_code"]
+
+
+# ---------------------------------------------------------------- editor
+
+EDITOR_ENCODINGS = ("utf-8", "cp932")
+_TOKEN_ASCII_COST = 1
+_TOKEN_OTHER_COST = 6
+_TOKEN_DIVISOR = 4
+_UNLOCKED_WINERRORS = (32, 33)   # sharing and lock violation
+
+
+def _editor_error(word):
+    """The closed error dict of the editor functions (no command name)."""
+    return {"notes_version": NOTES_VERSION, "error": word, "exit_code": 2}
+
+
+def _editor_vault_checks(vault):
+    """The entry checks every editor function shares: the vault must be an
+    existing directory. Returns an error dict or None."""
+    root = Path(vault)
+    if not root.exists():
+        return _editor_error("input_not_found")
+    if not root.is_dir():
+        return _editor_error("not_a_directory")
+    return None
+
+
+def _editor_relpath_checks(relpath):
+    """A relative path must be a non-empty string. Returns an error dict or
+    None."""
+    if not isinstance(relpath, str) or not relpath:
+        return _editor_error("invalid_option")
+    return None
+
+
+def _editor_target(root, relpath):
+    """The normalized absolute path of a vault-relative note path."""
+    parts = relpath.split("/")
+    return Path(os.path.normpath(str(root.joinpath(*parts))))
+
+
+def _editor_symlink_component(root, relpath):
+    """The first symbolic link on the path (the final name included), or
+    None. A link anywhere on the path keeps every write away from places
+    the caller cannot see."""
+    parts = relpath.split("/")
+    for i in range(1, len(parts) + 1):
+        p = root.joinpath(*parts[:i])
+        if p.is_symlink():
+            return p
+    return None
+
+
+def _editor_place_gate(root, relpath):
+    """The placement checks that do not need the file: no symbolic link on
+    the path, and the normalized path stays inside the vault. Returns a
+    reason word or None."""
+    if _editor_symlink_component(root, relpath) is not None:
+        return "symlink"
+    target = _editor_target(root, relpath)
+    vault_root = Path(os.path.normpath(str(root)))
+    if target == vault_root or vault_root not in target.parents:
+        return "outside_vault"
+    return None
+
+
+def _editor_decode_gate(data):
+    """The content checks of a readable note: the shared decode policy and
+    the line-break shape. Returns (text, codec, prefix, reason); the text
+    is None when reason is not None."""
+    text, codec, prefix = _decode_note_data(data)
+    if text is None:
+        return None, None, 0, "unsupported_encoding"
+    if _newline_kind(text) == "mixed":
+        return None, None, 0, "mixed_newline"
+    return text, codec, prefix, None
+
+
+def _newline_kind(text):
+    """The line-break shape of a decoded text: `lf`, `crlf`, `none` or
+    `mixed` (LF and CRLF together, or a lone CR)."""
+    if "\r" not in text:
+        return "lf" if "\n" in text else "none"
+    has_crlf = "\r\n" in text
+    stripped = text.replace("\r\n", "")
+    if has_crlf and "\n" not in stripped and "\r" not in stripped:
+        return "crlf"
+    return "mixed"
+
+
+def _line_column_of(text, index):
+    """The 1-based line and the 1-based column (in code points) of the
+    character at `index`."""
+    line = text.count("\n", 0, index) + 1
+    column = index - text.rfind("\n", 0, index)
+    return line, column
+
+
+def _write_failed_cause(exc):
+    """The closed cause word of an OS error during a write."""
+    if isinstance(exc, PermissionError):
+        if getattr(exc, "winerror", None) in _UNLOCKED_WINERRORS:
+            return "locked"
+        return "permission"
+    if getattr(exc, "errno", None) == errno.ENOSPC:
+        return "no_space"
+    return "other"
+
+
+def _editor_write(target, data, inherit_from):
+    """Write bytes through a temporary file in the same folder, read them
+    back, inherit the permissions of `inherit_from` (when given) and
+    replace the target in one step.
+
+    Returns None on success or a cause word of WRITE_FAILED_REASONS; the
+    target is then untouched and no temporary file is left behind."""
+    try:
+        fd, tmp = tempfile.mkstemp(dir=str(target.parent),
+                                   prefix=".sieve-tmp")
+    except OSError as exc:
+        return _write_failed_cause(exc)
+    cause = None
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        with open(tmp, "rb") as fh:
+            if fh.read() != data:
+                cause = "other"
+        if cause is None and inherit_from is not None:
+            try:
+                os.chmod(tmp, os.stat(inherit_from).st_mode & 0o7777)
+            except OSError as exc:
+                cause = _write_failed_cause(exc)
+        if cause is None:
+            os.replace(tmp, target)
+    except OSError as exc:
+        cause = _write_failed_cause(exc)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    finally:
+        if cause is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+    return cause
+
+
+def _editor_view(data, text, codec, prefix):
+    """The content fields of an editable note: the normalized text, the
+    encoding and BOM the decode policy won, the line-break shape and the
+    hash of the bytes on disk."""
+    return {
+        "text": _normalize_text(text),
+        "encoding": "cp932" if codec == "cp932" else "utf-8",
+        "bom": prefix == 3,
+        "newline": _newline_kind(text),
+        "sha256": _hash_bytes(data),
+    }
+
+
+def _editor_read_only(relpath, reason):
+    """The read-only result of the save family."""
+    return {"notes_version": NOTES_VERSION, "path": relpath,
+            "result": "read_only", "reason": reason}
+
+
+def open_note(vault, relpath):
+    """Open one note for editing.
+
+    Returns the content fields an editor needs — `text` (the line breaks
+    normalized to `\\n`), `encoding` (`utf-8` or `cp932`), `bom`, `newline`
+    (`lf`, `crlf` or `none`; a file with mixed line breaks is refused),
+    `sha256` (the hash of the bytes on disk) and `mode` (`editable`). A
+    note the editor must not save back comes as `mode` `read_only` with a
+    `reason` of the closed six-word vocabulary (`symlink`, `outside_vault`,
+    `too_large`, `unsupported_encoding`, `mixed_newline`, `unreadable`) and
+    without content fields. A path that does not name a file reports the
+    error word `input_not_found`. Reading never writes."""
+    error = _editor_vault_checks(vault)
+    if error is not None:
+        return error
+    error = _editor_relpath_checks(relpath)
+    if error is not None:
+        return error
+    root = Path(vault)
+    reason = _editor_place_gate(root, relpath)
+    if reason is not None:
+        result = {"notes_version": NOTES_VERSION, "path": relpath,
+                  "mode": "read_only", "reason": reason, "text": None,
+                  "encoding": None, "bom": None, "newline": None,
+                  "sha256": None}
+        return result
+    target = _editor_target(root, relpath)
+    if not target.exists():
+        return _editor_error("input_not_found")
+    data, reason = _read_note_bytes(target, DEFAULT_MAX_FILE_BYTES)
+    if reason is not None:
+        result = {"notes_version": NOTES_VERSION, "path": relpath,
+                  "mode": "read_only", "reason": reason, "text": None,
+                  "encoding": None, "bom": None, "newline": None,
+                  "sha256": None}
+        return result
+    text, codec, prefix, decode_reason = _editor_decode_gate(data)
+    if decode_reason is not None:
+        result = {"notes_version": NOTES_VERSION, "path": relpath,
+                  "mode": "read_only", "reason": decode_reason, "text": None,
+                  "encoding": None, "bom": None, "newline": None,
+                  "sha256": None}
+        if decode_reason == "mixed_newline":
+            result["newline"] = "mixed"
+        return result
+    view = _editor_view(data, text, codec, prefix)
+    return {"notes_version": NOTES_VERSION, "path": relpath,
+            "mode": "editable", **view}
+
+
+def _editor_encoding_checks(encoding, bom, newline):
+    """The option checks of the save family. Returns an error dict or
+    None."""
+    if encoding not in EDITOR_ENCODINGS:
+        return _editor_error("invalid_option")
+    if not isinstance(bom, bool):
+        return _editor_error("invalid_option")
+    if encoding == "cp932" and bom:
+        return _editor_error("invalid_option")
+    if newline not in ("lf", "crlf", "none"):
+        return _editor_error("invalid_option")
+    return None
+
+
+def _encode_for_save(text, encoding, bom, newline):
+    """Encode a text for saving; the text is normalized first, so a buffer
+    that still carries CR or CRLF saves as the editor would have typed it.
+    A BOM is the three UTF-8 bytes the note was opened with (UTF-8 only).
+
+    Returns (data, None) or (None, (line, column)) of the first character
+    the encoding cannot carry (a character outside the codec, or one the
+    codec does not carry back unchanged)."""
+    body = _normalize_text(text)
+    try:
+        probe = body.encode(encoding)
+    except UnicodeEncodeError as exc:
+        return None, _line_column_of(body, exc.start)
+    if probe.decode(encoding) != body:
+        back = probe.decode(encoding)
+        i = 0
+        while i < min(len(back), len(body)) and back[i] == body[i]:
+            i += 1
+        return None, _line_column_of(body, min(i, len(body) - 1))
+    if newline == "crlf":
+        probe = body.replace("\n", "\r\n").encode(encoding)
+    if bom:
+        return b"\xef\xbb\xbf" + probe, None
+    return probe, None
+
+
+def save_note(vault, relpath, text, *, expected_sha256, encoding, bom,
+              newline, overwrite=False):
+    """Save one note back to its place, changing nothing but the text.
+
+    The save refuses (`external_change`, nothing written) unless the bytes
+    on disk still carry the `expected_sha256` that `open_note` reported;
+    `overwrite=True` skips that check for a change the user confirmed. The
+    text is encoded with the `encoding`, `bom` and `newline` the note was
+    opened with; a character the codec cannot carry refuses the save
+    (`unencodable`, with the line and column of the first one). The bytes
+    go through a temporary file in the same folder, are read back, inherit
+    the permissions of the note and replace it in one step; every failure
+    leaves the note byte-identical and reports `write_failed` with a cause
+    (`permission`, `locked`, `no_space` or `other`). A note `open_note`
+    calls `read_only` cannot be saved (`read_only`, with the same reason),
+    and a note that vanished from the disk is an external change like any
+    other.
+
+    Result words: `saved` (with the new `sha256`), `external_change`,
+    `unencodable`, `write_failed`, `read_only`."""
+    error = _editor_vault_checks(vault)
+    if error is not None:
+        return error
+    error = _editor_relpath_checks(relpath)
+    if error is not None:
+        return error
+    if not isinstance(text, str) or not isinstance(expected_sha256, str):
+        return _editor_error("invalid_option")
+    error = _editor_encoding_checks(encoding, bom, newline)
+    if error is not None:
+        return error
+    root = Path(vault)
+    reason = _editor_place_gate(root, relpath)
+    if reason is not None:
+        return _editor_read_only(relpath, reason)
+    target = _editor_target(root, relpath)
+    try:
+        stat = target.stat()
+    except OSError:
+        stat = None
+    if stat is None:
+        # the note is gone from the disk; that is an external change like
+        # any other (with overwrite=True the save recreates it)
+        if not overwrite:
+            return {"notes_version": NOTES_VERSION, "path": relpath,
+                    "result": "external_change"}
+    else:
+        data, reason = _read_note_bytes(target, DEFAULT_MAX_FILE_BYTES)
+        if reason == "too_large":
+            return _editor_read_only(relpath, "too_large")
+        if reason == "unreadable":
+            return _editor_read_only(relpath, "unreadable")
+        _text, _codec, _prefix, decode_reason = _editor_decode_gate(data)
+        if decode_reason is not None:
+            return _editor_read_only(relpath, decode_reason)
+        if not overwrite and _hash_bytes(data) != expected_sha256:
+            return {"notes_version": NOTES_VERSION, "path": relpath,
+                    "result": "external_change"}
+    encoded, position = _encode_for_save(text, encoding, bom, newline)
+    if position is not None:
+        return {"notes_version": NOTES_VERSION, "path": relpath,
+                "result": "unencodable", "line": position[0],
+                "column": position[1]}
+    cause = _editor_write(target, encoded,
+                          target if stat is not None else None)
+    if cause is not None:
+        return {"notes_version": NOTES_VERSION, "path": relpath,
+                "result": "write_failed", "cause": cause}
+    return {"notes_version": NOTES_VERSION, "path": relpath,
+            "result": "saved", "sha256": _hash_bytes(encoded)}
+
+
+def _note_name_error(relpath):
+    """The first name-rule break of a vault-relative note path, or None.
+
+    The rules are the names every system accepts: no empty segment, none of
+    the reserved characters, no control character, no Windows reserved name
+    (with or without an extension), no trailing dot or space, and no
+    segment over 255 UTF-8 bytes."""
+    for seg in relpath.split("/"):
+        if seg == "":
+            return "empty"
+        if seg == ".":
+            return "reserved_name"
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in seg):
+            return "reserved_char"
+        if any(ch in ':*?"<>|\\' for ch in seg):
+            return "reserved_char"
+        if seg.split(".")[0].upper() in _WINDOWS_RESERVED:
+            return "reserved_name"
+        if seg.endswith(".") or seg.endswith(" "):
+            return "trailing_dot_or_space"
+        if len(seg.encode("utf-8")) > 255:
+            return "too_long"
+    return None
+
+
+def _editor_outside_result(relpath):
+    return {"notes_version": NOTES_VERSION, "path": relpath,
+            "result": "read_only", "reason": "outside_vault"}
+
+
+def _editor_new_path_checks(relpath):
+    """The path checks of a new note: a non-string path is invalid_option,
+    an empty one is the name rule's `empty`."""
+    if not isinstance(relpath, str):
+        return _editor_error("invalid_option")
+    if not relpath:
+        return {"notes_version": NOTES_VERSION, "path": relpath,
+                "result": "invalid_name", "reason": "empty"}
+    return None
+
+
+def _editor_destination_checks(root, relpath):
+    """The placement checks of a new note path: inside the vault (a `..`
+    segment, an absolute path or a drive path is outside), the name rules,
+    and no symbolic link on the parent chain. Returns
+    (target, error_result); exactly one is None."""
+    if relpath.startswith("/") or \
+            (len(relpath) >= 2 and relpath[1] == ":"):
+        return None, _editor_outside_result(relpath)
+    target = _editor_target(root, relpath)
+    vault_root = Path(os.path.normpath(str(root)))
+    if target == vault_root or vault_root not in target.parents:
+        return None, _editor_outside_result(relpath)
+    word = _note_name_error(relpath)
+    if word is not None:
+        return None, {"notes_version": NOTES_VERSION, "path": relpath,
+                      "result": "invalid_name", "reason": word}
+    parts = relpath.split("/")
+    for i in range(1, len(parts)):
+        if root.joinpath(*parts[:i]).is_symlink():
+            return None, {"notes_version": NOTES_VERSION, "path": relpath,
+                          "result": "read_only", "reason": "symlink"}
+    return target, None
+
+
+def _editor_name_taken(root, target):
+    """True when the target name or one that differs only in case is
+    already taken in its folder (a case-insensitive file system would
+    overwrite it, so no system may create it)."""
+    if target.exists() or target.is_symlink():
+        return True
+    parent = target.parent
+    if not parent.is_dir():
+        return False
+    key = _fold_key(target.name)
+    try:
+        names = list(os.listdir(parent))
+    except OSError:
+        return False
+    return any(_fold_key(name) == key for name in names)
+
+
+def _editor_mkdir_parents(target, relpath):
+    """Create the parent folders of a new note path. Returns an error dict
+    or None."""
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return {"notes_version": NOTES_VERSION, "path": relpath,
+                "result": "write_failed", "cause": _write_failed_cause(exc)}
+    return None
+
+
+def _editor_save_result(relpath, result, **extra):
+    return {"notes_version": NOTES_VERSION, "path": relpath,
+            "result": result, **extra}
+
+
+def save_note_as(vault, new_relpath, text, *, encoding, bom, newline):
+    """Save the text under a new note path. An existing file (or one that
+    differs only in case) is never written (`exists`); the portable name
+    rules apply (`invalid_name`); the parent folders are created when
+    missing. Result words as in `save_note`, plus `exists` and
+    `invalid_name`."""
+    error = _editor_vault_checks(vault)
+    if error is not None:
+        return error
+    error = _editor_new_path_checks(new_relpath)
+    if error is not None:
+        return error
+    if not isinstance(text, str):
+        return _editor_error("invalid_option")
+    error = _editor_encoding_checks(encoding, bom, newline)
+    if error is not None:
+        return error
+    root = Path(vault)
+    target, placed = _editor_destination_checks(root, new_relpath)
+    if placed is not None:
+        return placed
+    if _editor_name_taken(root, target):
+        return _editor_save_result(new_relpath, "exists")
+    error = _editor_mkdir_parents(target, new_relpath)
+    if error is not None:
+        return error
+    encoded, position = _encode_for_save(text, encoding, bom, newline)
+    if position is not None:
+        return _editor_save_result(new_relpath, "unencodable",
+                                   line=position[0], column=position[1])
+    cause = _editor_write(target, encoded, None)
+    if cause is not None:
+        return _editor_save_result(new_relpath, "write_failed", cause=cause)
+    return _editor_save_result(new_relpath, "saved",
+                               sha256=_hash_bytes(encoded))
+
+
+def create_note(vault, relpath, text="", *, newline="lf"):
+    """Create a new note. New notes are UTF-8 without a BOM; `newline`
+    chooses the line breaks (`lf` or `crlf`; `none` writes the text as it
+    stands). The name rules of `save_note_as` apply, an existing name (or
+    one that differs only in case) is refused (`exists`), and a path
+    outside the vault — a `..` segment, an absolute path, or a parent
+    folder that is a symbolic link — is refused (`outside_vault`). The
+    parent folders are created when missing."""
+    error = _editor_vault_checks(vault)
+    if error is not None:
+        return error
+    error = _editor_new_path_checks(relpath)
+    if error is not None:
+        return error
+    if not isinstance(text, str):
+        return _editor_error("invalid_option")
+    error = _editor_encoding_checks("utf-8", False, newline)
+    if error is not None:
+        return error
+    root = Path(vault)
+    target, placed = _editor_destination_checks(root, relpath)
+    if placed is not None:
+        return placed
+    if _editor_name_taken(root, target):
+        return _editor_save_result(relpath, "exists")
+    error = _editor_mkdir_parents(target, relpath)
+    if error is not None:
+        return error
+    encoded, position = _encode_for_save(text, "utf-8", False, newline)
+    if position is not None:
+        return _editor_save_result(relpath, "unencodable",
+                                   line=position[0], column=position[1])
+    cause = _editor_write(target, encoded, None)
+    if cause is not None:
+        return _editor_save_result(relpath, "write_failed", cause=cause)
+    return _editor_save_result(relpath, "saved", sha256=_hash_bytes(encoded))
+
+
+def _recovery_name(vault, relpath):
+    """The fixed recovery file name of one note: the hash of the absolute
+    vault path and the note path, so the same note always maps to the same
+    file and no note name appears in the file name."""
+    key = str(Path(vault).resolve()) + "\n" + relpath
+    return hashlib.sha256(key.encode("utf-8")).hexdigest() + ".json"
+
+
+def _recovery_dir_check(recovery_dir, vault):
+    """A recovery folder inside the vault would make the engine write into
+    the vault by itself; that is refused."""
+    inside = Path(os.path.normpath(str(Path(vault).resolve())))
+    recovery = Path(os.path.normpath(str(Path(recovery_dir).resolve())))
+    if recovery == inside or inside in recovery.parents:
+        return {"notes_version": NOTES_VERSION,
+                "error": "recovery_inside_vault", "exit_code": 2}
+    return None
+
+
+def write_recovery(recovery_dir, vault, relpath, text, *, base_sha256):
+    """Write the recovery file of one note into a folder outside the vault.
+
+    The file carries the note path, the hash the editor opened the note
+    with and the text, as JSON with ascending keys (`ensure_ascii` off);
+    it is written through a temporary file and replaced in one step, like
+    every save. The same note always maps to the same file name. Returns
+    the file name, or the closed words for a folder inside the vault
+    (`recovery_inside_vault`) or a failed write."""
+    error = _recovery_dir_check(recovery_dir, vault)
+    if error is not None:
+        return error
+    error = _editor_relpath_checks(relpath)
+    if error is not None:
+        return error
+    if not isinstance(text, str) or not isinstance(base_sha256, str):
+        return _editor_error("invalid_option")
+    name = _recovery_name(vault, relpath)
+    payload = {"base_sha256": base_sha256, "relpath": relpath, "text": text}
+    data = (json.dumps(payload, ensure_ascii=False, sort_keys=True,
+                       indent=2) + "\n").encode("utf-8")
+    folder = Path(recovery_dir)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return {"notes_version": NOTES_VERSION, "file": name,
+                "result": "write_failed", "cause": _write_failed_cause(exc)}
+    cause = _editor_write(folder / name, data, None)
+    if cause is not None:
+        return {"notes_version": NOTES_VERSION, "file": name,
+                "result": "write_failed", "cause": cause}
+    return {"notes_version": NOTES_VERSION, "file": name,
+            "result": "saved"}
+
+
+def list_recovery(recovery_dir, vault=None):
+    """List the recovery files of a folder by file name.
+
+    Every entry carries the file name, the note path, the base hash and the
+    text. With `vault`, an entry of that vault also carries `base_unchanged`
+    — whether the original note on disk still carries the base hash (a note
+    that moved on, or is gone, reports False) — while entries of other
+    vaults report None there. Files that are not recovery files are
+    ignored. Nothing is written. With `vault`, a folder inside the vault is
+    refused like every recovery call."""
+    if vault is not None:
+        error = _recovery_dir_check(recovery_dir, vault)
+        if error is not None:
+            return error
+    entries = []
+    folder = Path(recovery_dir)
+    if folder.is_dir():
+        for path in sorted(folder.iterdir(), key=lambda p: p.name):
+            if not path.is_file():
+                continue
+            try:
+                payload = json.loads(path.read_bytes().decode("utf-8"))
+            except (OSError, UnicodeDecodeError, ValueError):
+                continue
+            if not isinstance(payload, dict) or \
+                    not isinstance(payload.get("relpath"), str) or \
+                    not isinstance(payload.get("base_sha256"), str) or \
+                    not isinstance(payload.get("text"), str):
+                continue
+            entry = {"file": path.name,
+                     "relpath": payload["relpath"],
+                     "base_sha256": payload["base_sha256"],
+                     "text": payload["text"],
+                     "base_unchanged": None}
+            if vault is not None and \
+                    path.name == _recovery_name(vault, entry["relpath"]):
+                try:
+                    original = Path(vault).joinpath(
+                        *entry["relpath"].split("/")).read_bytes()
+                    entry["base_unchanged"] = \
+                        _hash_bytes(original) == entry["base_sha256"]
+                except OSError:
+                    entry["base_unchanged"] = False
+            entries.append(entry)
+    return {"notes_version": NOTES_VERSION,
+            "recovery_dir": str(recovery_dir), "recovery": entries}
+
+
+def discard_recovery(recovery_dir, vault, relpath):
+    """Discard the recovery file of one note (the editor calls this when
+    the note was saved or the user drops the recovery). Returns whether a
+    file was removed; a failed removal reports `write_failed` with its
+    cause."""
+    error = _recovery_dir_check(recovery_dir, vault)
+    if error is not None:
+        return error
+    error = _editor_relpath_checks(relpath)
+    if error is not None:
+        return error
+    name = _recovery_name(vault, relpath)
+    path = Path(recovery_dir) / name
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        return {"notes_version": NOTES_VERSION, "file": name,
+                "discarded": False}
+    except OSError as exc:
+        return {"notes_version": NOTES_VERSION, "file": name,
+                "result": "write_failed", "cause": _write_failed_cause(exc)}
+    return {"notes_version": NOTES_VERSION, "file": name,
+            "discarded": True}
+
+
+def should_write_recovery(changes_since_last, idle_seconds, *,
+                          change_limit, idle_limit):
+    """The pure decision to flush a recovery file: enough changes since the
+    last one, or any change and enough idle time. The clock is never read —
+    the caller owns both numbers."""
+    return (changes_since_last >= change_limit or
+            (changes_since_last > 0 and idle_seconds >= idle_limit))
+
+
+def estimate_tokens(text):
+    """The size estimate a display can show while the user types: every
+    ASCII code point counts 1 and every other code point counts 6, and the
+    sum divided by 4 is rounded up (about 0.25 token per ASCII and 1.5
+    tokens per other character). An empty text is 0. The value is a rough
+    guide, not a measurement; the wording around it belongs to the display."""
+    if not isinstance(text, str):
+        return _editor_error("invalid_option")
+    total = 0
+    for ch in text:
+        total += _TOKEN_ASCII_COST if ord(ch) < 128 else _TOKEN_OTHER_COST
+    return (total + _TOKEN_DIVISOR - 1) // _TOKEN_DIVISOR
+
+
+def _parse_note_text(text):
+    """Parse one decoded, normalized note body into the per-note view every
+    observer shares: lines, headings, block IDs, links and the per-note
+    counters. The extraction of the loop body of `_observe_notes`; the
+    incremental observation reuses it, so a buffer resolves exactly like
+    the file it stands for."""
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    dialect = detect_dialect(text)
+    if dialect == "outline":
+        nodes, _ = _parse_outline(text)
+        flat = _flatten_outline(nodes)
+        headings = []
+        for node, _parent in flat:
+            if node["type"] == "heading":
+                m = _HEADING_RE.match(node.get("heading_text") or "")
+                if m:
+                    headings.append(m.group(2))
+        node_view = [node for node, _parent in flat]
+    else:
+        nodes, _ = _parse_document(text)
+        headings = _heading_texts(nodes)
+        node_view = nodes
+    protected = set()
+    table_lines = set()
+    math_blocks_count = 0
+    for node in node_view:
+        if node["type"] == "table":
+            table_lines.update(range(node["start"], node["end"] + 1))
+        if node["type"] == "math" or node.get("math_display"):
+            math_blocks_count += 1
+            protected.update(range(node["start"], node["end"] + 1))
+    links, inline_comments, block_ids, math_inline = _scan_lines(
+        lines, protected, table_lines)
+    folded = 0
+    for node in node_view:
+        if node["type"] == "callout" and node.get("folded"):
+            folded += 1
+        if node["type"] == "properties" and \
+                node.get("prop_key", "").casefold() == "collapsed":
+            folded += 1
+    comments = inline_comments
+    for node in node_view:
+        if node["type"] == "comment":
+            comments += 1
+    return {"lines": lines, "headings": headings, "block_ids": block_ids,
+            "links": links, "collapsed": folded, "comments": comments,
+            "math_blocks": math_blocks_count, "math_inline": math_inline}
+
+
+class VaultIndex:
+    """The one-pass index behind the incremental observation.
+
+    Built once from the vault (the same walk, the same reading and the same
+    exclusion rules as `index`), it answers the questions of an editor for
+    one note without reading the other notes again: `resolve_note` resolves
+    one buffer against the index, `update_note` folds a saved note into the
+    index, `backlinks` reports the backlinks of the stored view and
+    `rebuild` starts over from the disk. Nothing here writes a file."""
+
+    def __init__(self, root, *, include_hidden_dirs=False,
+                 max_file_bytes=DEFAULT_MAX_FILE_BYTES,
+                 max_files=DEFAULT_MAX_FILES):
+        self._root = Path(root)
+        self._include_hidden_dirs = include_hidden_dirs
+        self._max_file_bytes = max_file_bytes
+        self._max_files = max_files
+        self._vault = _VaultIndex()
+        self._skipped = {}
+        self._load()
+
+    def _load(self):
+        files, excluded_dirs, _symlinks, _rels = _walk_vault(
+            self._root, self._include_hidden_dirs)
+        self._excluded_dirs = excluded_dirs
+        if len(files) > self._max_files:
+            files = files[:self._max_files]
+        vault = self._vault
+        vault.notes = []
+        vault.attachments = []
+        for rel in files:
+            if rel.lower().endswith(".md"):
+                vault.notes.append({"rel": rel})
+            else:
+                vault.attachments.append({"rel": rel})
+        self._skipped = _observe_notes(self._root, vault,
+                                       self._max_file_bytes)
+        for note in vault.notes:
+            if "links" in note:
+                note["_link_keys"] = [
+                    _link_lookup_key(lt, raw, note["rel"])
+                    for _ln, lt, raw in note["links"]]
+
+    def _parse_buffer(self, relpath, text):
+        norm = _normalize_text(text)
+        note = {"rel": relpath, **_parse_note_text(norm)}
+        note["_link_keys"] = [_link_lookup_key(lt, raw, relpath)
+                              for _ln, lt, raw in note["links"]]
+        return note
+
+    def _swap_note(self, note):
+        """Put one note's parsed view into the index in place and return
+        the callable that restores the stored view."""
+        vault = self._vault
+        slot = None
+        for i, stored in enumerate(vault.notes):
+            if stored["rel"] == note["rel"]:
+                slot = i
+                break
+        stored_note = vault.notes[slot] if slot is not None else None
+        if slot is None:
+            vault.notes.append(note)
+        else:
+            vault.notes[slot] = note
+        old_block_ids = vault.block_ids
+        vault.block_ids = {}
+        for stored in vault.notes:
+            for bid in stored.get("block_ids", set()):
+                vault.block_ids.setdefault(bid, []).append(stored["rel"])
+
+        def restore():
+            if slot is None:
+                vault.notes.remove(note)
+            else:
+                vault.notes[slot] = stored_note
+            vault.block_ids = old_block_ids
+        return restore
+
+    def _resolve_rows(self, note):
+        """The outgoing links of one note, resolved against the index: the
+        state counts, the per-type counts and the broken rows in the order
+        and the shape of `index --explain`."""
+        counts = {state: 0 for state in LINK_STATES}
+        by_type = {lt: 0 for lt in LINK_TYPES}
+        rows = []
+        for line_no, link_type, raw_target in note["links"]:
+            state, _target, reason, candidates = _resolve_detailed(
+                link_type, raw_target, note["rel"], self._vault)
+            counts[state] += 1
+            by_type[link_type] += 1
+            if state == "resolved":
+                continue
+            name = raw_target.split("|", 1)[0].strip()
+            row = {"note": note["rel"], "line": line_no,
+                   "link_type": link_type, "state": state}
+            if name:
+                row["name"] = name
+            row["reason"] = reason
+            if candidates:
+                row["candidates"] = list(candidates)
+            rows.append(row)
+        rows.sort(key=lambda r: (r["line"], r["link_type"], r["state"],
+                                 r.get("name", "")))
+        return counts, by_type, rows
+
+    def _count_backlinks(self, relpath, block_ids):
+        """The backlinks of one note, resolved against the index as it
+        stands. A link can only resolve to the note when its lookup key
+        matches one of the note's keys (the folded path, a suffix of it at
+        a component boundary, or a block ID), so only those stored links
+        are resolved — the result is exact while the cost stays with the
+        contributors. Self links are excluded."""
+        keys = _note_lookup_keys(relpath, block_ids)
+        total = 0
+        for stored in self._vault.notes:
+            if stored["rel"] == relpath:
+                continue
+            links = stored.get("links")
+            if not links:
+                continue
+            for link, key in zip(links, stored.get("_link_keys", [])):
+                if key is None or key not in keys:
+                    continue
+                state, target = _resolve_one(link[1], link[2],
+                                             stored["rel"], self._vault)
+                if state == "resolved" and target == relpath:
+                    total += 1
+        return total
+
+    def _note_row(self, relpath, note, counts, by_type, rows, backlinks):
+        return {
+            "notes_version": NOTES_VERSION,
+            "path": relpath,
+            "links": counts,
+            "links_by_type": by_type,
+            "backlinks": backlinks,
+            "collapsed_blocks": note["collapsed"],
+            "comments": note["comments"],
+            "math_blocks": note["math_blocks"],
+            "math_inline": note["math_inline"],
+            "broken_links": rows,
+        }
+
+    def resolve_note(self, relpath, text):
+        """Resolve one buffer against the index and return the row
+        `index --explain` prints for a note with exactly this content: the
+        state and per-type counts, the backlinks, the per-note counters and
+        one `broken_links` row per link that is not resolved (the same
+        words, reasons and candidates). No other note is read again; the
+        stored view is put back before the call returns. Nothing is
+        written."""
+        error = _editor_relpath_checks(relpath)
+        if error is not None:
+            return error
+        if not isinstance(text, str):
+            return _editor_error("invalid_option")
+        note = self._parse_buffer(relpath, text)
+        restore = self._swap_note(note)
+        try:
+            counts, by_type, rows = self._resolve_rows(note)
+            backlinks = self._count_backlinks(relpath, note["block_ids"])
+        finally:
+            restore()
+        return self._note_row(relpath, note, counts, by_type, rows,
+                              backlinks)
+
+    def update_note(self, relpath, text):
+        """Fold a saved note into the index (the editor calls this after
+        every save): the headings, block IDs, links and per-note counters
+        of the note take the saved content, and every other note stays as
+        it is. A path the index does not know yet joins it. Returns the row
+        `resolve_note` returns for the same text."""
+        error = _editor_relpath_checks(relpath)
+        if error is not None:
+            return error
+        if not isinstance(text, str):
+            return _editor_error("invalid_option")
+        note = self._parse_buffer(relpath, text)
+        vault = self._vault
+        slot = None
+        for i, stored in enumerate(vault.notes):
+            if stored["rel"] == relpath:
+                slot = i
+                break
+        if slot is None:
+            vault.notes.append(note)
+        else:
+            vault.notes[slot] = note
+        vault.block_ids = {}
+        for stored in vault.notes:
+            for bid in stored.get("block_ids", set()):
+                vault.block_ids.setdefault(bid, []).append(stored["rel"])
+        return self.resolve_note(relpath, text)
+
+    def backlinks(self, relpath):
+        """The backlinks of one note as the stored view of the whole vault
+        stands (the saved contents; a save updates them through
+        `update_note`, a change outside the editor through `rebuild`)."""
+        error = _editor_relpath_checks(relpath)
+        if error is not None:
+            return error
+        stored = None
+        for note in self._vault.notes:
+            if note["rel"] == relpath:
+                stored = note
+                break
+        block_ids = stored["block_ids"] if stored is not None and \
+            "block_ids" in stored else set()
+        return self._count_backlinks(relpath, block_ids)
+
+    def rebuild(self):
+        """Read the vault again and rebuild every stored view (the same one
+        pass as a fresh build). Nothing is written."""
+        self._load()
+
+
+def build_vault_index(vault, *, include_hidden_dirs=False,
+                      max_file_bytes=DEFAULT_MAX_FILE_BYTES,
+                      max_files=DEFAULT_MAX_FILES):
+    """Build the one-pass index the editor questions (`VaultIndex`).
+
+    The same walk, the same reading, the same exclusion and skip rules and
+    the same per-note parse as `index` — one pass over the vault, nothing
+    written. Returns the `VaultIndex`, or the closed error dict of the
+    entry checks (`input_not_found`, `not_a_directory`,
+    `invalid_option`)."""
+    error = _editor_vault_checks(vault)
+    if error is not None:
+        return error
+    for value in (max_file_bytes, max_files):
+        if not isinstance(value, int) or isinstance(value, bool) or \
+                value < 0:
+            return _editor_error("invalid_option")
+    return VaultIndex(vault, include_hidden_dirs=include_hidden_dirs,
+                      max_file_bytes=max_file_bytes,
+                      max_files=max_files)
 
 
 # ---------------------------------------------------------------- output and CLI

@@ -1,4 +1,4 @@
-# Sieve Notes v0.6.0
+# Sieve Notes v0.7.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -13,6 +13,7 @@ Markdown のノートを集めたフォルダ（ノート用アプリの保管�
 6. **タグの観測** — 本文の `#タグ` と frontmatter の `tags` が、タグごと・ノートごとに何回使われているかを、観測として出します。
 7. **vault の所見と比較** — 手を入れる前に直すべき所見の一覧（`diagnose`）、述語に合うノートの一覧（`find`）、2 つの vault の観察の比較（`diff`）。
 8. **計画の安全な実行** — `apply` は `plan --rules` の置き場所を実行し、切れるリンクを書き直します（既定は予行、`undo` 用のログ付き）。すべてのリンクは同じノートを指し続けます。
+9. **エディタのためのエンジン** — エディタとなるプログラムが使うライブラリの核：本文以外のバイトを 1 つも変えずにノートを開き・保存し・作成し、vault の外に復旧用ファイルを置き、全体の観測と同じ値で 1 ノートずつのリンクの状態を出し、表示用のトークンの目安を出せます。
 
 標準ライブラリだけで動きます（実行時の依存は 1 つもありません）。
 Python 3.10 以上。オフラインで動き、利用の記録を送りません。
@@ -438,7 +439,13 @@ orphan => lonely
 Python からは `index_vault` / `diagnose_vault` / `find_vault` /
 `diff_vaults` / `block_tree` / `convert_text` / `convert_check` /
 `graph_vault` / `plan_vault` / `tags_vault` の 10 個の関数が同じ形
-（`notes_version: 1`）を返します。
+（`notes_version: 1`）を返します。エディタのためのエンジンもライブラリ
+として使えます: `open_note` / `save_note` / `save_note_as` / `create_note`
+は本文以外のバイトを 1 つも変えずにノートを読み書きし、`write_recovery` /
+`list_recovery` / `discard_recovery` は vault の外に復旧用ファイルを置き、
+`build_vault_index`（`resolve_note` / `update_note` / `backlinks` /
+`rebuild`）は全体の観測と同じ値を 1 ノートずつで出し、`estimate_tokens`
+は表示用の目安を出します。契約の詳細は `docs/editor.md` にあります。
 
 ## 対応する書式
 
@@ -463,7 +470,8 @@ Python からは `index_vault` / `diagnose_vault` / `find_vault` /
 `docs/plan.md`（置き場所と並び順の計画）・
 `docs/tags.md`（タグと `tag:` 述語）・
 `docs/diagnose.md`（vault の所見）・`docs/find.md`（述語での一覧）・
-`docs/diff.md`（vault の比較）。
+`docs/diff.md`（vault の比較）・`docs/editor.md`（エディタのための
+エンジン: 安全な読み書きと復旧と増分観測）。
 
 ## ライセンス
 

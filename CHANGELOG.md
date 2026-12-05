@@ -1,3 +1,16 @@
+## [0.7.0] - 2026-12-05
+
+### Added
+
+- The editor engine as a library API (no new command, no change to any existing output): `open_note` opens a note with its true bytes reported — the normalized text, the `encoding` (`utf-8` or `cp932`, the shared decode policy), the BOM, the line-break shape (`lf`/`crlf`/`none`), the `sha256` of the bytes on disk and the `mode`; a note the editor must not save back is `read_only` with a reason of a closed six-word vocabulary (`symlink`, `outside_vault`, `too_large`, `unsupported_encoding`, `mixed_newline`, `unreadable`).
+- The safe save family: `save_note` refuses unless the disk still carries the hash the open reported (`external_change`; `overwrite=True` for a confirmed change), encodes the text with the opened `encoding`/`bom`/`newline` (`unencodable` names the line and column of the first character the codec cannot carry), writes through a temporary file in the same folder, verifies the bytes, inherits the permissions and replaces in one step — every failure leaves the note byte-identical and reports `write_failed` with a cause (`permission`/`locked`/`no_space`/`other`). `save_note_as` and `create_note` add the portable name rules (`empty`, `reserved_char`, `reserved_name`, `trailing_dot_or_space`, `too_long`) and never write an existing name or one that differs only in case (`exists`).
+- Recovery files outside the vault: `write_recovery`/`list_recovery`/`discard_recovery` keep one fixed hash-named JSON per note (a folder inside the vault is `recovery_inside_vault`), `list_recovery` reports whether the original still carries the base hash (`base_unchanged`), and `should_write_recovery` is the pure flush decision that reads no clock.
+- The incremental observation: `build_vault_index` walks the vault once (the same walk, reading and per-note parse as `index`) and returns a `VaultIndex` whose `resolve_note` returns, for any buffer, exactly the row `index --explain` prints for a note with that content (states, types, backlinks, counters, `broken_links` with reasons and candidates) without reading the other notes again; `update_note` folds a save into the index, `backlinks` reads the stored view, and `rebuild()` re-reads the whole vault. `estimate_tokens` is the display-side size guide (ASCII 1, other 6, divided by 4 and rounded up; an empty text is 0). `docs/editor.md` documents the contract, and `docs/vocabulary.md` lists the new closed word sets.
+
+### Fixed
+
+- `undo` now takes the folders an executed `apply` created back out of the vault — only the ones that stand empty (a folder still holding something is left alone). The undo log records the created folders (`created_dirs`); logs written before 0.7.0 carry no such list and keep undoing unchanged.
+
 ## [0.6.0] - 2026-12-05
 
 ### Added

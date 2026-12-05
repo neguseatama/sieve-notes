@@ -1,4 +1,4 @@
-# Sieve Notes v0.6.0
+# Sieve Notes v0.7.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -23,6 +23,11 @@ note-taking app, called a vault below) and deterministically produces:
 8. **The safe execution of plans** — `apply` carries out a `plan --rules`
    placement and rewrites the links that would break so that every link
    keeps pointing at the same note (a dry run first, `undo` from the log).
+9. **The editor engine** — the library core an editor program uses: open,
+   save and create notes without touching any byte outside the text,
+   recovery files outside the vault, incremental observation that always
+   agrees with the whole-vault view, and a token size estimate for the
+   display.
 
 It runs on the standard library alone (no runtime dependencies).
 Python 3.10 or later. It works offline and sends no telemetry.
@@ -453,7 +458,14 @@ orphan => lonely
 From Python, the ten functions `index_vault` / `diagnose_vault` /
 `find_vault` / `diff_vaults` / `block_tree` / `convert_text` /
 `convert_check` / `graph_vault` / `plan_vault` / `tags_vault` return the
-same shape (`notes_version: 1`).
+same shape (`notes_version: 1`). The editor engine is a library API too:
+`open_note` / `save_note` / `save_note_as` / `create_note` read and write
+a note without touching any byte outside its text, `write_recovery` /
+`list_recovery` / `discard_recovery` keep the recovery files outside the
+vault, `build_vault_index` answers the per-note questions of an editor
+(`resolve_note` / `update_note` / `backlinks` / `rebuild`) with the same
+values the whole-vault observation prints, and `estimate_tokens` gives
+the display a size guide. `docs/editor.md` documents the contract.
 
 ## Supported formats
 
@@ -478,7 +490,9 @@ check), `docs/graph.md` (the link graph and its components),
 `docs/plan.md` (the placement and order plans),
 `docs/tags.md` (the tags and the `tag:` predicate),
 `docs/diagnose.md` (the health findings), `docs/find.md` (the predicate
-search) and `docs/diff.md` (the vault comparison).
+search), `docs/diff.md` (the vault comparison) and `docs/editor.md` (the
+editor engine: safe reading and writing, recovery, incremental
+observation).
 
 ## License
 

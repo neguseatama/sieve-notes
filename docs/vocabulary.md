@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.6.0 are limited to the
+The words that appear in the output of Sieve Notes 0.7.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -184,6 +184,69 @@ The stop reasons (exit code 1, the `blocked` rows; exactly seven):
 The row words `move`, `rewrite`, `blocked_collision`, `blocked` and
 `leftover` open the report rows; `blocked_collision` is the plan word (a
 blocked note does not move).
+
+## Editor words (0.7.0, closed sets)
+
+The library core an editor program uses (`docs/editor.md`) adds these
+words; every set is closed and no other word is emitted.
+
+The values of `mode` (exactly two):
+
+- `editable` — the note can be opened and saved back
+- `read_only` — the note cannot be saved; `reason` carries why
+
+The values of `newline` (exactly four):
+
+- `lf` — LF line breaks only
+- `crlf` — CRLF line breaks only
+- `none` — no line break at all
+- `mixed` — LF and CRLF together, or a lone CR
+
+The reasons of a `read_only` note and save (exactly six):
+
+- `symlink` — the note or a folder on its path is a symbolic link
+- `outside_vault` — the path escapes the vault
+- `too_large` — the file is over the engine's file size limit
+- `unsupported_encoding` — the bytes are not UTF-8 and not CP932
+- `mixed_newline` — the line breaks are mixed, or a lone CR stands in the file
+- `unreadable` — the operating system refuses to read the file
+
+The results of a save (exactly five):
+
+- `saved` — the bytes were written (the result carries the new `sha256`)
+- `external_change` — the note on disk no longer carries the expected hash;
+  nothing was written
+- `unencodable` — a character cannot be carried by the encoding (the result
+  carries the `line` and `column` of the first one)
+- `write_failed` — a write step failed; the `cause` carries why
+- `read_only` — the target cannot be saved (with a `reason` as above)
+
+The causes of `write_failed` (exactly four):
+
+- `permission` — the operating system denied the write
+- `locked` — a sharing or lock violation (Windows `winerror` 32 / 33)
+- `no_space` — the device reports no space
+- `other` — every other operating-system error
+
+The extra results of `save_note_as` and `create_note` (exactly two):
+
+- `exists` — the name (or one that differs only in case) is taken
+- `invalid_name` — the name breaks a portable-name rule; the `reason`
+  carries the rule word
+
+The reasons of `invalid_name` (exactly five):
+
+- `empty` — an empty path or an empty segment
+- `reserved_char` — a reserved character or a control character in a segment
+- `reserved_name` — a Windows reserved name, or a `.` segment
+- `trailing_dot_or_space` — a segment ending in `.` or a space
+- `too_long` — a segment over 255 UTF-8 bytes
+
+The recovery reject (exactly one):
+
+- `recovery_inside_vault` — a recovery folder inside the vault is refused
+
+The encodings of the reading core (exactly two): `utf-8` and `cp932`.
 
 ## Finding kinds (`diagnose`, exactly seven)
 
