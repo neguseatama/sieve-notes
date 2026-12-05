@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.7.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.7.1 (stage 1: observation, conversion,
 the safe execution of plans, and the editor engine).
 
 Command-line tool and library for Markdown note vaults.
@@ -59,7 +59,7 @@ import unicodedata
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.7.0"
+__version__ = "0.7.1"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -2238,7 +2238,7 @@ def _self_check():
             if dry["totals"] != {"moves": 1, "rewritten_links": 1,
                                  "rewritten_notes": 1}:
                 return 1, f"apply dry counts {dry['totals']}"
-            log_path = root / "undo-log.json"
+            log_path = root.parent / "undo-log.json"
             done = apply_vault(root2, rules_text=apply_rules, execute=True,
                                undo_log_path=str(log_path))
             if done.get("error") or done["action"] != "executed" or \
@@ -2276,6 +2276,19 @@ def _self_check():
                                   (estimate_tokens("日本語 text"), 6)):
                 if got != expected:
                     return 1, f"estimate_tokens {got} != {expected}"
+            for got, expected in (
+                    (text_metrics(""), (0, 0, 0, 0)),
+                    (text_metrics("a\n"), (1, 1, 2, 1)),
+                    (text_metrics("あ\n"), (1, 1, 4, 2)),
+                    (text_metrics("あ\n", encoding="cp932",
+                                  newline="crlf"), (1, 1, 4, 2)),
+                    (text_metrics("あ\n", encoding="utf-8", bom=True,
+                                  newline="crlf"), (1, 1, 8, 2)),
+                    (text_metrics("あ😀", encoding="cp932"),
+                     (2, 1, None, 3))):
+                if got != dict(zip(("chars", "lines", "bytes", "tokens"),
+                                   expected)):
+                    return 1, "text_metrics"
             for changes, idle, cl, il, expected in (
                     (20, 0, 20, 120, True), (19, 119, 20, 120, False),
                     (1, 120, 20, 120, True), (0, 999, 20, 120, False),
@@ -2333,6 +2346,25 @@ def _self_check():
                 return 1, "resolve_note"
             if fresh.backlinks("editor-target.md") != 1:
                 return 1, "backlinks"
+            listed = fresh.note_paths()
+            if listed != sorted(listed) or "editor-check.md" not in listed \
+                    or "editor-target.md" not in listed:
+                return 1, "note_paths"
+            if fresh.attachment_paths() != ["fig.png"]:
+                return 1, "attachment_paths"
+            made = create_note(root, "case/n.md")
+            if made["result"] != "saved":
+                return 1, "create_note case folder"
+            if create_note(root, "CASE/other.md")["result"] != "exists":
+                return 1, "folder case collision"
+            if (root / "CASE").exists():
+                return 1, "CASE folder created"
+            made = create_note(root, "a:b.md")
+            if made["result"] != "invalid_name" or \
+                    made["reason"] != "reserved_char":
+                return 1, "colon name"
+            if create_note(root, "../x.md").get("reason") != "outside_vault":
+                return 1, "dotdot outside"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -5630,6 +5662,21 @@ def save_note(vault, relpath, text, *, expected_sha256, encoding, bom,
             "result": "saved", "sha256": _hash_bytes(encoded)}
 
 
+def _note_reserved_char_error(relpath):
+    """The reserved-character rule alone: a control character or one of
+    the reserved punctuation characters in any segment. The placement
+    checks of a new note run it before the inside/outside decision, so a
+    name the rules refuse is reported as a name (`invalid_name` /
+    `reserved_char`) and not as a shape of the path (`a:b.md` is a name
+    with a colon, not a drive path)."""
+    for seg in relpath.split("/"):
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in seg):
+            return "reserved_char"
+        if any(ch in ':*?"<>|\\' for ch in seg):
+            return "reserved_char"
+    return None
+
+
 def _note_name_error(relpath):
     """The first name-rule break of a vault-relative note path, or None.
 
@@ -5672,10 +5719,15 @@ def _editor_new_path_checks(relpath):
 
 
 def _editor_destination_checks(root, relpath):
-    """The placement checks of a new note path: inside the vault (a `..`
-    segment, an absolute path or a drive path is outside), the name rules,
-    and no symbolic link on the parent chain. Returns
-    (target, error_result); exactly one is None."""
+    """The placement checks of a new note path: the reserved-character
+    rule first (before any judgment of the path's shape), then inside the
+    vault (a `..` segment, an absolute path or a drive path is outside),
+    the rest of the name rules, and no symbolic link on the parent chain.
+    Returns (target, error_result); exactly one is None."""
+    word = _note_reserved_char_error(relpath)
+    if word is not None:
+        return None, {"notes_version": NOTES_VERSION, "path": relpath,
+                      "result": "invalid_name", "reason": word}
     if relpath.startswith("/") or \
             (len(relpath) >= 2 and relpath[1] == ":"):
         return None, _editor_outside_result(relpath)
@@ -5710,6 +5762,32 @@ def _editor_name_taken(root, target):
     except OSError:
         return False
     return any(_fold_key(name) == key for name in names)
+
+
+def _editor_folder_case_taken(root, relpath):
+    """True when a parent folder of a new note path differs only in case
+    from a folder that already exists on the disk (a case-insensitive file
+    system would merge the two, so no system may create them). An exact
+    folder is descended into; a chain that does not exist yet has nothing
+    to collide with."""
+    parts = relpath.split("/")
+    current = Path(root)
+    for seg in parts[:-1]:
+        if not current.is_dir():
+            return False
+        key = _fold_key(seg)
+        try:
+            names = os.listdir(current)
+        except OSError:
+            return False
+        if seg in names:
+            current = current / seg
+            continue
+        if any(_fold_key(name) == key and (current / name).is_dir()
+               for name in names):
+            return True
+        return False
+    return False
 
 
 def _editor_mkdir_parents(target, relpath):
@@ -5749,6 +5827,8 @@ def save_note_as(vault, new_relpath, text, *, encoding, bom, newline):
     target, placed = _editor_destination_checks(root, new_relpath)
     if placed is not None:
         return placed
+    if _editor_folder_case_taken(root, new_relpath):
+        return _editor_save_result(new_relpath, "exists")
     if _editor_name_taken(root, target):
         return _editor_save_result(new_relpath, "exists")
     error = _editor_mkdir_parents(target, new_relpath)
@@ -5788,6 +5868,8 @@ def create_note(vault, relpath, text="", *, newline="lf"):
     target, placed = _editor_destination_checks(root, relpath)
     if placed is not None:
         return placed
+    if _editor_folder_case_taken(root, relpath):
+        return _editor_save_result(relpath, "exists")
     if _editor_name_taken(root, target):
         return _editor_save_result(relpath, "exists")
     error = _editor_mkdir_parents(target, relpath)
@@ -5951,6 +6033,45 @@ def estimate_tokens(text):
     for ch in text:
         total += _TOKEN_ASCII_COST if ord(ch) < 128 else _TOKEN_OTHER_COST
     return (total + _TOKEN_DIVISOR - 1) // _TOKEN_DIVISOR
+
+
+def text_metrics(text, *, encoding="utf-8", bom=False, newline="lf"):
+    """Measure the body an editor keeps in its buffer, in integers only.
+
+    The counts are pure data for a display to word as it likes — no
+    wording around them, no rounding beyond the token estimate, no clock
+    and no screen:
+
+    - `chars` counts the code points of the text without the line-break
+      characters (`\\n` and `\\r`).
+    - `lines` is 0 for an empty text; otherwise the number of `\\n` plus
+      one, minus one when the text ends with a line break (`"a\\n"` is 1,
+      `"a\\nb"` is 2, `"\\n"` is 1). A lone `\\r` is not a line break
+      here — exactly what a buffer shows.
+    - `bytes` is what a save of this text would write with the given
+      `encoding`, `bom` and `newline` (the same encoding path as
+      `save_note`, so the BOM and CRLF line breaks count), or `None` when
+      a character cannot be encoded — the same criterion as
+      `unencodable`.
+    - `tokens` is the value of `estimate_tokens(text)`.
+
+    The return value is a dict with exactly these four keys. A misuse — a
+    non-string text, an unknown `encoding`, a non-bool `bom`, `cp932`
+    with a BOM, or `newline` outside `lf` / `crlf` / `none` — is the
+    existing word `invalid_option`."""
+    if not isinstance(text, str):
+        return _editor_error("invalid_option")
+    error = _editor_encoding_checks(encoding, bom, newline)
+    if error is not None:
+        return error
+    data, _position = _encode_for_save(text, encoding, bom, newline)
+    return {
+        "chars": len(text) - text.count("\n") - text.count("\r"),
+        "lines": 0 if not text else text.count("\n") + 1 - (
+            1 if text.endswith("\n") else 0),
+        "bytes": None if data is None else len(data),
+        "tokens": estimate_tokens(text),
+    }
 
 
 def _parse_note_text(text):
@@ -6218,6 +6339,23 @@ class VaultIndex:
         """Read the vault again and rebuild every stored view (the same one
         pass as a fresh build). Nothing is written."""
         self._load()
+
+    def note_paths(self):
+        """The vault-relative paths of the notes the observation read, in
+        ascending order. The walk, the exclusion rules and the skip rules
+        are the ones `index` uses, so a note the walk listed but the
+        observation could not read (too large, unreadable, unsupported
+        encoding) stays out — the same notes the rows of `index` report.
+        A note that joins through `update_note` is listed from then on."""
+        return sorted(note["rel"] for note in self._vault.notes
+                      if "links" in note)
+
+    def attachment_paths(self):
+        """The vault-relative paths of the files the observation counts as
+        attachments, in ascending order. Attachments are never read; the
+        same walk found them, so the exclusion rules are the ones `index`
+        uses."""
+        return sorted(att["rel"] for att in self._vault.attachments)
 
 
 def build_vault_index(vault, *, include_hidden_dirs=False,

@@ -1,3 +1,16 @@
+## [0.7.1] - 2026-12-05
+
+### Added
+
+- `text_metrics(text, *, encoding="utf-8", bom=False, newline="lf")` measures the body an editor keeps in its buffer, in integers only: `chars` (the code points without the line-break characters), `lines` (0 for an empty text, otherwise the `\n` count plus one minus a trailing line break), `bytes` (what a save of the same text would write — the BOM and CRLF included — or `None` when a character cannot be encoded, the same criterion as `unencodable`) and `tokens` (the value of `estimate_tokens`). A misuse is the existing word `invalid_option`.
+- The listings of the one-pass index on the `VaultIndex` of `build_vault_index`: `note_paths` reports the vault-relative paths of the notes the observation read and `attachment_paths` the files the observation counts as attachments, both ascending — the same walk and the same exclusion rules as `index`, so a folder tree needs no walk of its own.
+
+### Fixed
+
+- `create_note` and `save_note_as` refuse a new note whose parent folder differs only in case from a folder that already exists (`exists`, nothing created) — the collision a case-insensitive file system would merge silently.
+- The name rules of a new note are judged before the inside/outside decision, so `create_note(v, "a:b.md")` reports `invalid_name` / `reserved_char` instead of mistaking the one-letter prefix for a drive path; `../x.md` keeps reporting `outside_vault`.
+- `docs/editor.md` documents `text_metrics` and the listings and states the two refusal fixes.
+
 ## [0.7.0] - 2026-12-05
 
 ### Added
