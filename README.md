@@ -1,4 +1,4 @@
-# Sieve Notes v0.7.0
+# Sieve Notes v0.7.1
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -465,7 +465,10 @@ a note without touching any byte outside its text, `write_recovery` /
 vault, `build_vault_index` answers the per-note questions of an editor
 (`resolve_note` / `update_note` / `backlinks` / `rebuild`) with the same
 values the whole-vault observation prints, and `estimate_tokens` gives
-the display a size guide. `docs/editor.md` documents the contract.
+the display a size guide. `text_metrics` measures the body in four
+integers (characters, lines, bytes as saved, tokens), and the vault
+listings `note_paths` / `attachment_paths` hand a folder tree its files.
+`docs/editor.md` documents the contract.
 
 ## Supported formats
 
