@@ -102,6 +102,13 @@ EXEMPT = {
     "tests/test_public_text.py",
 }
 
+# shipped files whose bytes are intentionally not UTF-8 (the CP932 note of
+# the apply fixture, docs/apply.md); they are counted as scanned but their
+# content is not scanned
+NON_UTF8 = {
+    "examples/vault_apply/cp932-note.md",
+}
+
 
 def scan_text(text, include_test_numbers=True, extra=(), builtin=True):
     """Return [(line number, token, matched text)] for one text."""
@@ -179,8 +186,10 @@ def scan_repo(root=REPO):
 
     for path in strict_targets(root):
         scanned.append(path)
-        text, error = _read(path)
         rel = path.relative_to(root).as_posix()
+        if rel in NON_UTF8:
+            continue
+        text, error = _read(path)
         if error:
             findings.append((rel, 0, error[0], error[1]))
             continue
@@ -203,6 +212,8 @@ def scan_repo(root=REPO):
     for path in code_targets(root):
         scanned.append(path)
         rel = path.relative_to(root).as_posix()
+        if rel in NON_UTF8:
+            continue
         text, error = _read(path)
         if error:
             findings.append((rel, 0, error[0], error[1]))

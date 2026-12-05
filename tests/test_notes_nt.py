@@ -1,4 +1,4 @@
-"""Sieve Notes 0.5.0 — acceptance tests for observation, block trees,
+"""Sieve Notes 0.6.0 — acceptance tests for observation, block trees,
 conversion, and the graph, plan and tags commands.
 
 Conventions:
@@ -906,7 +906,7 @@ class NT_T14_PackagingZeroDeps(unittest.TestCase):
                              if n.endswith(".dist-info/METADATA")][0]
                 meta = zf.read(meta_name).decode("utf-8")
             self.assertIn("Name: sieve-notes", meta)
-            self.assertIn("Version: 0.5.0", meta)
+            self.assertIn("Version: 0.6.0", meta)
             self.assertIn("License-Expression: MIT", meta)
             self.assertNotIn("Requires-Dist:", meta)
             with tempfile.TemporaryDirectory() as vd:
@@ -939,11 +939,11 @@ class NT_T15_VersionDocsPublicTextAndRelease(unittest.TestCase):
     """Version, README, docs, public text check and the structure of release.yml."""
 
     def test_version_pins_agree(self):
-        self.assertEqual(sieve_notes.__version__, "0.5.0")
+        self.assertEqual(sieve_notes.__version__, "0.6.0")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.5.0"', pyproject)
+        self.assertIn('version = "0.6.0"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.5.0]"))
+        self.assertTrue(changelog.startswith("## [0.6.0]"))
 
     def test_public_text_checker_clean_zero_findings(self):
         proc = subprocess.run(
@@ -1696,9 +1696,9 @@ class NT_T24_VersionChangelogDocsMath(unittest.TestCase):
     (the tests ride with the files they describe)."""
 
     def test_version_pins_agree(self):
-        self.assertEqual(sieve_notes.__version__, "0.5.0")
+        self.assertEqual(sieve_notes.__version__, "0.6.0")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.5.0"', pyproject)
+        self.assertIn('version = "0.6.0"', pyproject)
 
     def test_changelog_newest_section_has_three_to_five_items(self):
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
@@ -1715,8 +1715,8 @@ class NT_T24_VersionChangelogDocsMath(unittest.TestCase):
         self.assertIn("- Tags (`#tag` in bodies, `tags` in frontmatter)", en)
         self.assertIn("- 数式（インライン `$…$`、表示 `$$…$$`）", ja)
         self.assertIn("- タグ（本文の `#タグ` と frontmatter の `tags`）", ja)
-        self.assertEqual(en.count("# Sieve Notes v0.5.0"), 1)
-        self.assertEqual(ja.count("# Sieve Notes v0.5.0"), 1)
+        self.assertEqual(en.count("# Sieve Notes v0.6.0"), 1)
+        self.assertEqual(ja.count("# Sieve Notes v0.6.0"), 1)
 
     def test_docs_describe_math_and_tags(self):
         formats = (REPO / "docs" / "formats.md").read_text(encoding="utf-8")
@@ -2942,11 +2942,11 @@ class NT_T40_VersionDocsVocabularyAndReadme(unittest.TestCase):
     vocabulary document agrees with the implementation."""
 
     def test_version_pins_agree(self):
-        self.assertEqual(sieve_notes.__version__, "0.5.0")
+        self.assertEqual(sieve_notes.__version__, "0.6.0")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.5.0"', pyproject)
+        self.assertIn('version = "0.6.0"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.5.0]"))
+        self.assertTrue(changelog.startswith("## [0.6.0]"))
 
     def test_closed_word_lists_in_the_implementation(self):
         self.assertEqual(sieve_notes.GRAPH_VIEWS, ("links", "folders", "tree"))
@@ -2981,9 +2981,10 @@ class NT_T40_VersionDocsVocabularyAndReadme(unittest.TestCase):
         section = changelog.split("\n## [", 1)[0]
         items = [l for l in section.split("\n") if l.startswith("- ")]
         self.assertTrue(3 <= len(items) <= 5)
-        self.assertIn("`diagnose`", section)
-        self.assertIn("`find`", section)
-        self.assertIn("`diff`", section)
+        self.assertIn("`apply`", section)
+        self.assertIn("`undo`", section)
+        self.assertIn("`--undo-log FILE`", section)
+        self.assertIn("`diagnose`", changelog)  # rides in its 0.5.0 section
         self.assertIn("`tags`", changelog)  # tags rides in its 0.4.0 section
         self.assertIn("`graph`", changelog)  # graph rides in its 0.3.0 section
         self.assertIn("`plan`", changelog)  # plan rides in its 0.3.0 section
@@ -3052,8 +3053,8 @@ class NT_T40_VersionDocsVocabularyAndReadme(unittest.TestCase):
     def test_readme_example_outputs_match_the_real_output(self):
         en = (REPO / "README.md").read_text(encoding="utf-8")
         ja = (REPO / "README.ja.md").read_text(encoding="utf-8")
-        self.assertEqual(en.count("# Sieve Notes v0.5.0"), 1)
-        self.assertEqual(ja.count("# Sieve Notes v0.5.0"), 1)
+        self.assertEqual(en.count("# Sieve Notes v0.6.0"), 1)
+        self.assertEqual(ja.count("# Sieve Notes v0.6.0"), 1)
         for text in (en, ja):
             self.assertIn("sieve-notes graph", text)
             self.assertIn("sieve-notes plan", text)
@@ -4138,28 +4139,29 @@ class NT_T52_TagsNeverTouchTheVault(unittest.TestCase):
 
 
 class NT_T53_VersionDocsAndReadmeForTags(unittest.TestCase):
-    """Version 0.5.0 everywhere, the CHANGELOG section (3-5 user-facing
+    """Version 0.6.0 everywhere, the CHANGELOG section (3-5 user-facing
     items), the docs and READMEs carry `tags` and the `tag:` predicate, the
     README examples match the real output, the vocabulary matches the
     implementation and formats.md observes tags."""
 
     def test_version_pins(self):
-        self.assertEqual(sieve_notes.__version__, "0.5.0")
+        self.assertEqual(sieve_notes.__version__, "0.6.0")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.5.0"', pyproject)
+        self.assertIn('version = "0.6.0"', pyproject)
         module = (REPO / "sieve_notes.py").read_text(encoding="utf-8")
-        self.assertIn('Sieve Notes 0.5.0', module)
+        self.assertIn('Sieve Notes 0.6.0', module)
 
     def test_changelog_section(self):
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.5.0]"))
+        self.assertTrue(changelog.startswith("## [0.6.0]"))
         section = changelog.split("\n## [", 1)[0]
         items = [l for l in section.split("\n") if l.startswith("- ")]
         self.assertTrue(3 <= len(items) <= 5)
-        self.assertIn("`diagnose`", section)
-        self.assertIn("`find`", section)
-        self.assertIn("`diff`", section)
-        self.assertIn("`index --explain`", section)
+        self.assertIn("`apply`", section)
+        self.assertIn("`undo`", section)
+        self.assertIn("`docs/apply.md`", section)
+        self.assertIn("`diagnose`", changelog)  # rides in its 0.5.0 section
+        self.assertIn("`index --explain`", changelog)
         self.assertIn("`tags`", changelog)  # tags rides in its 0.4.0 section
         self.assertIn("`tag:", changelog)  # the tag predicate rides with 0.4.0
         self.assertIn("`code`", changelog)  # the code fix rides with 0.4.0
@@ -5458,11 +5460,15 @@ class NT_T66_ShippedBytes(unittest.TestCase):
                   ".fresh-venv", "release-assets", "sieve_notes.egg-info"}
     SKIP_SUFFIXES = {".pyc", ".pyo", ".png", ".jpg", ".whl", ".gz", ".gif",
                      ".ico", ".pdf"}
+    # the apply fixture ships an intentional CRLF note (docs/apply.md)
+    SKIP_FILES = {"examples/vault_apply/crlf-note.md"}
 
     def test_shipped_text_files_have_lf_bytes(self):
         checked = 0
         for path in sorted(REPO.rglob("*")):
             if path.is_dir() or self.SKIP_PARTS & set(path.parts):
+                continue
+            if "/".join(path.relative_to(REPO).parts) in self.SKIP_FILES:
                 continue
             if path.suffix.lower() in self.SKIP_SUFFIXES:
                 continue
@@ -5470,6 +5476,592 @@ class NT_T66_ShippedBytes(unittest.TestCase):
                              "%s carries a CR byte" % path)
             checked += 1
         self.assertGreaterEqual(checked, 45)
+
+
+# --------------------------------------------------------------- 0.6.0: apply and undo
+
+APPLY_VAULT = EX_VAULTS / "vault_apply"
+APPLY_RULES_SUCCESS = ("path:ideas/* => hub\n"
+                       "name:mover => tagged\n"
+                       "name:twins => tagged\n")
+APPLY_RULES_STOP = "path:deep/* => elsewhere\n"
+WIKI_RULES_41 = ("tag:plan => tagged\n"
+                 "links-to:index => hub\n"
+                 "orphan => lonely\n")
+
+APPLY_DRY_41 = """apply dry_run
+moves 3
+rewritten_links 4
+rewritten_notes 1
+move daily/2026-11-28.md -> tagged/2026-11-28.md
+move ideas/plan.md -> hub/plan.md
+move index.md -> tagged/index.md
+rewrite tagged/index.md:3 wikilink rewritten from=daily/2026-11-28|きょうの記録 to=tagged/2026-11-28|きょうの記録
+rewrite tagged/index.md:4 wikilink rewritten from=ideas/plan#進め方 to=hub/plan#進め方
+rewrite tagged/index.md:5 wikilink rewritten from=ideas/plan#^step-1 to=hub/plan#^step-1
+rewrite tagged/index.md:8 markdown_link rewritten from=ideas/plan.md to=../hub/plan.md
+"""
+
+APPLY_DRY_FIXTURE = """apply dry_run
+moves 3
+rewritten_links 10
+rewritten_notes 8
+move a/twins.md -> tagged/twins.md
+blocked_collision b/twins.md -> tagged
+move ideas/plan.md -> hub/plan.md
+move mover.md -> tagged/mover.md
+rewrite bom-note.md:3 wikilink rewritten from=ideas/plan#進め方 to=hub/plan#進め方
+rewrite cp932-note.md:3 wikilink rewritten from=ideas/plan to=hub/plan
+rewrite crlf-note.md:3 wikilink rewritten from=ideas/plan to=hub/plan
+rewrite protected.md:11 wikilink rewritten from=ideas/plan to=hub/plan
+rewrite relative.md:3 wikilink rewritten from=./ideas/plan to=./hub/plan
+rewrite relative.md:4 markdown_link rewritten from=ideas/plan.md to=./hub/plan.md
+rewrite sub/rel.md:3 wikilink rewritten from=../ideas/plan to=../hub/plan
+rewrite tagged/mover.md:3 markdown_link rewritten from=my%20doc.md to=../my%20doc.md
+rewrite tagged/mover.md:4 markdown_link rewritten from=figures/diagram.png to=../figures/diagram.png
+rewrite tagged/twins.md:3 wikilink rewritten from=ideas/plan to=hub/plan
+"""
+
+
+def _copy_tree(src):
+    work = Path(tempfile.mkdtemp()) / src.name
+    shutil.copytree(src, work)
+    return work
+
+
+def _vault_hashes(root):
+    return {p.relative_to(root).as_posix():
+            hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(Path(root).rglob("*")) if p.is_file()}
+
+
+class NT_T67_ApplyDryRun(unittest.TestCase):
+    """PB of 0.6.0 (T67): the dry run reports the rewrites and touches
+    nothing."""
+
+    def test_the_41_rows_of_the_wikilink_vault(self):
+        work = _copy_tree(EX_VAULTS / "vault_wikilink")
+        rules = work.parent / "rules41.txt"
+        rules.write_text(WIKI_RULES_41, encoding="utf-8")
+        before = _vault_hashes(work)
+        proc = run_cli(["apply", str(work), "--rules", str(rules)])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(proc.stdout, APPLY_DRY_41)
+        self.assertEqual(_vault_hashes(work), before)
+        shutil.rmtree(work.parent, ignore_errors=True)
+
+    def test_the_fixture_rows_and_the_json_contract(self):
+        work = _copy_tree(APPLY_VAULT)
+        rules = work / "rules-success.txt"
+        proc = run_cli(["apply", str(work), "--rules", str(rules)])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(proc.stdout, APPLY_DRY_FIXTURE)
+        proc, data = jrun(["apply", str(work), "--rules", str(rules)])
+        self.assertEqual(proc.returncode, 0)
+        self.assertEqual(data["notes_version"], 1)
+        self.assertEqual(data["command"], "apply")
+        self.assertEqual(data["action"], "dry_run")
+        self.assertEqual(data["totals"], {"moves": 3, "rewritten_links": 10,
+                                          "rewritten_notes": 8})
+        self.assertEqual(data["exit_code"], 0)
+        moved = [p["path"] for p in data["plans"] if p["state"] == "move"]
+        self.assertEqual(moved, ["a/twins.md", "ideas/plan.md", "mover.md"])
+        collision = [p for p in data["plans"]
+                     if p["state"] == "blocked_collision"]
+        self.assertEqual(collision[0]["path"], "b/twins.md")
+        self.assertEqual(collision[0]["destination"], "tagged")
+        shutil.rmtree(work.parent, ignore_errors=True)
+
+    def test_two_creation_orders_give_the_same_bytes(self):
+        outputs = []
+        content = ["ideas/plan.md", "crlf-note.md", "mover.md",
+                   "bom-note.md", "cp932-note.md", "protected.md",
+                   "relative.md", "sub/rel.md", "a/twins.md",
+                   "b/twins.md", "watcher.md", "my doc.md",
+                   "deep/a/plan.md", "tall/a/plan.md",
+                   "figures/diagram.png", "rules-success.txt"]
+        for order in (content, sorted(content, reverse=True)):
+            root = Path(tempfile.mkdtemp()) / "vault_apply"
+            for rel in order:
+                src = APPLY_VAULT / rel
+                dst = root.joinpath(*rel.split("/"))
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+            proc = run_cli(["apply", str(root), "--rules",
+                            str(root / "rules-success.txt")])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            outputs.append(proc.stdout)
+            shutil.rmtree(root.parent, ignore_errors=True)
+        self.assertEqual(outputs[0], outputs[1])
+        self.assertEqual(outputs[0], APPLY_DRY_FIXTURE)
+
+
+class NT_T68_ApplyExecute(unittest.TestCase):
+    """T68: the executed vault keeps every link state and lands the 4.1
+    rows byte for byte."""
+
+    def test_execute_the_41_vault(self):
+        work = _copy_tree(EX_VAULTS / "vault_wikilink")
+        rules = work.parent / "rules41.txt"
+        rules.write_text(WIKI_RULES_41, encoding="utf-8")
+        log = work.parent / "undo.json"
+        proc = run_cli(["apply", str(work), "--rules", str(rules),
+                        "--execute", "--undo-log", str(log)])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn("apply executed", proc.stdout)
+        self.assertTrue((work / "tagged" / "index.md").exists())
+        self.assertTrue((work / "tagged" / "2026-11-28.md").exists())
+        self.assertTrue((work / "hub" / "plan.md").exists())
+        self.assertFalse((work / "index.md").exists())
+        text = (work / "tagged" / "index.md").read_text(encoding="utf-8")
+        lines = text.split("\n")
+        self.assertEqual(lines[2], "- [[tagged/2026-11-28|きょうの記録]]")
+        self.assertEqual(lines[3], "- [[hub/plan#進め方]]")
+        self.assertEqual(lines[4], "- [[hub/plan#^step-1]]")
+        self.assertEqual(lines[7], "- [資料](../hub/plan.md)")
+        proc = run_cli(["index", str(work)])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn("link_states resolved=8 broken=1 ambiguous=0 "
+                      "fragment_missing=0", proc.stdout)
+        self.assertIn("broken tagged/index.md:9 wikilink broken "
+                      "missing-note", proc.stdout)
+        # the untouched notes keep their bytes
+        self.assertEqual(
+            (work / "tagged" / "2026-11-28.md").read_bytes(),
+            (EX_VAULTS / "vault_wikilink" / "daily" /
+             "2026-11-28.md").read_bytes())
+        self.assertEqual(
+            (work / "hub" / "plan.md").read_bytes(),
+            (EX_VAULTS / "vault_wikilink" / "ideas" / "plan.md").read_bytes())
+        shutil.rmtree(work.parent, ignore_errors=True)
+
+
+class NT_T69_BytesPreserved(unittest.TestCase):
+    """T69: a rewrite touches only the bytes of the link target; the line
+    endings, the BOM and the encoding stay verbatim."""
+
+    EXPECTED = {
+        "crlf-note.md": (b"[[ideas/plan]]", b"[[hub/plan]]"),
+        "bom-note.md": (b"[[ideas/plan#\xe9\x80\xb2\xe3\x82\x81\xe6\x96"
+                        b"\xb9]]", b"[[hub/plan#\xe9\x80\xb2\xe3\x82\x81"
+                        b"\xe6\x96\xb9]]"),
+    }
+
+    def test_crlf_bom_and_cp932_notes(self):
+        work = _copy_tree(APPLY_VAULT)
+        log = work.parent / "undo.json"
+        proc = run_cli(["apply", str(work), "--rules",
+                        str(work / "rules-success.txt"), "--execute",
+                        "--undo-log", str(log)])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        for rel, (old, new) in (
+                ("crlf-note.md", self.EXPECTED["crlf-note.md"]),
+                ("bom-note.md", self.EXPECTED["bom-note.md"]),
+                ("cp932-note.md", (b"[[ideas/plan]]", b"[[hub/plan]]"))):
+            original = (APPLY_VAULT / rel).read_bytes()
+            expected = original.replace(old, new)
+            got = (work / rel).read_bytes()
+            self.assertEqual(got, expected, rel)
+            self.assertIn(b"\r\n", got) if rel == "crlf-note.md" else None
+            self.assertTrue(got.startswith(b"\xef\xbb\xbf")) \
+                if rel == "bom-note.md" else None
+        shutil.rmtree(work.parent, ignore_errors=True)
+
+    def test_the_cp932_note_stays_cp932(self):
+        work = _copy_tree(APPLY_VAULT)
+        log = work.parent / "undo.json"
+        proc = run_cli(["apply", str(work), "--rules",
+                        str(work / "rules-success.txt"), "--execute",
+                        "--undo-log", str(log)])
+        self.assertEqual(proc.returncode, 0)
+        data = (work / "cp932-note.md").read_bytes()
+        text = data.decode("cp932")          # strict decode: still CP932
+        self.assertIn("[[hub/plan]]", text)
+        self.assertIn("表㈱のノートです。", text)
+        shutil.rmtree(work.parent, ignore_errors=True)
+
+
+class NT_T70_ProtectedRegions(unittest.TestCase):
+    """T70: code fences, inline code and math are never rewritten; the
+    counted comment links are rewritten like any other link."""
+
+    def test_fence_inline_math_kept_comment_rewritten(self):
+        work = _copy_tree(APPLY_VAULT)
+        log = work.parent / "undo.json"
+        proc = run_cli(["apply", str(work), "--rules",
+                        str(work / "rules-success.txt"), "--execute",
+                        "--undo-log", str(log)])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        text = (work / "protected.md").read_text(encoding="utf-8")
+        self.assertIn("[[ideas/plan]] in fence", text)
+        self.assertIn("`[[ideas/plan]]`", text)
+        self.assertIn("$[[ideas/plan]]$", text)
+        self.assertIn("%% [[hub/plan]] コメントの中 %%", text)
+        self.assertNotIn("%% [[ideas/plan]]", text)
+        shutil.rmtree(work.parent, ignore_errors=True)
+
+
+class NT_T71_PreVerificationStops(unittest.TestCase):
+    """T71: the four pre-verification failures stop with exit code 1 and
+    leave the vault untouched."""
+
+    def test_unsupported_link_stops_the_run(self):
+        work = _copy_tree(APPLY_VAULT)
+        before = _vault_hashes(work)
+        proc = run_cli(["apply", str(work), "--rules",
+                        str(work / "rules-stop-unsupported.txt")])
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn("apply blocked", proc.stdout)
+        self.assertIn("blocked unsupported_link watcher.md:3 wikilink",
+                      proc.stdout)
+        proc = run_cli(["apply", str(work), "--rules",
+                        str(work / "rules-stop-unsupported.txt"),
+                        "--execute", "--undo-log",
+                        str(work.parent / "undo.json")])
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn("blocked unsupported_link watcher.md:3 wikilink",
+                      proc.stdout)
+        self.assertEqual(_vault_hashes(work), before)
+        shutil.rmtree(work.parent, ignore_errors=True)
+
+    def test_source_changed_stops_between_plan_and_execute(self):
+        work = _copy_tree(APPLY_VAULT)
+        plan = sieve_notes.apply_plan_vault(
+            work, rules_text=APPLY_RULES_SUCCESS.encode("utf-8"))
+        self.assertEqual(plan["action"], "dry_run")
+        (work / "ideas" / "plan.md").write_text(
+            "# changed after the plan\n", encoding="utf-8")
+        done = sieve_notes.apply_execute_vault(
+            work, plan, undo_log_path=str(work.parent / "undo.json"))
+        self.assertEqual(done["action"], "blocked", done)
+        self.assertEqual(done["exit_code"], 1)
+        words = {b["word"] for b in done["blocked"]}
+        self.assertIn("source_changed", words)
+        paths = {b["path"] for b in done["blocked"]
+                 if b["word"] == "source_changed"}
+        self.assertIn("ideas/plan.md", paths)
+        self.assertEqual(
+            (work / "ideas" / "plan.md").read_text(encoding="utf-8"),
+            "# changed after the plan\n")
+        self.assertTrue((work / "ideas" / "plan.md").exists())
+        self.assertFalse((work / "hub").exists())
+        shutil.rmtree(work.parent, ignore_errors=True)
+
+    def test_target_outside_vault_stops(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "vault"
+            write_vault(root, {"a.md": "# a\n[[b]]\n", "b.md": "# b\n"})
+            outside = Path(td) / "outside"
+            outside.mkdir()
+            link = root / "escape"
+            try:
+                link.symlink_to(outside, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("symbolic links are not creatable here")
+            rules = Path(td) / "rules.txt"
+            rules.write_text("name:b => escape/deep\n", encoding="utf-8")
+            proc = run_cli(["apply", str(root), "--rules", str(rules)])
+            self.assertEqual(proc.returncode, 1, proc.stdout)
+            self.assertIn("blocked target_outside_vault escape/deep/b.md",
+                          proc.stdout)
+            self.assertTrue((root / "b.md").exists())
+
+    def test_unsupported_encoding_stops(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "vault"
+            note = "# cp932\n\n- [[sub/target]] へのリンク。\n表㈱のノート。\n"
+            write_vault_bytes(root, {
+                "cp932-note.md": note.encode("cp932"),
+                "sub/target.md": b"# target\n",
+            })
+            rules = Path(td) / "rules.txt"
+            # the new folder cannot be written in CP932
+            rules.write_text("path:sub/* => 🎯goods\n", encoding="utf-8")
+            proc = run_cli(["apply", str(root), "--rules", str(rules)])
+            self.assertEqual(proc.returncode, 1, proc.stdout)
+            self.assertIn("blocked unsupported_encoding cp932-note.md:3",
+                          proc.stdout)
+            self.assertEqual(
+                (root / "cp932-note.md").read_bytes(), note.encode("cp932"))
+
+    def test_uncreatable_destination_is_verification_failed(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "vault"
+            write_vault(root, {"a.md": "# a\n", "blocker": "file\n",
+                               "b.md": "# b\n"})
+            rules = Path(td) / "rules.txt"
+            rules.write_text("name:b => blocker/sub\n", encoding="utf-8")
+            proc = run_cli(["apply", str(root), "--rules", str(rules)])
+            self.assertEqual(proc.returncode, 1, proc.stdout)
+            self.assertIn("blocked verification_failed blocker/sub/b.md",
+                          proc.stdout)
+            self.assertTrue((root / "b.md").exists())
+
+
+class NT_T72_MidExecutionRollback(unittest.TestCase):
+    """T72: a forced write failure in the middle of the execution rolls the
+    vault back to the original bytes."""
+
+    def test_forced_write_failure_rolls_back(self):
+        work = _copy_tree(APPLY_VAULT)
+        before = _vault_hashes(work)
+        plan = sieve_notes.apply_plan_vault(
+            work, rules_text=APPLY_RULES_SUCCESS.encode("utf-8"))
+        real_write = sieve_notes._atomic_write
+        calls = {"n": 0}
+
+        def flaky(path, data):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise OSError("forced failure")
+            real_write(path, data)
+
+        sieve_notes._atomic_write = flaky
+        try:
+            done = sieve_notes.apply_execute_vault(
+                work, plan, undo_log_path=str(work.parent / "undo.json"))
+        finally:
+            sieve_notes._atomic_write = real_write
+        self.assertEqual(done["action"], "blocked", done)
+        self.assertEqual(done["exit_code"], 1)
+        self.assertEqual([b["word"] for b in done["blocked"]],
+                         ["write_failed"])
+        self.assertEqual(done["leftover"], [])
+        self.assertEqual(_vault_hashes(work), before)
+        shutil.rmtree(work.parent, ignore_errors=True)
+
+
+class NT_T73_UndoRestores(unittest.TestCase):
+    """T73: the undo restores the exact bytes; an edited vault refuses; a
+    second undo is already_undone."""
+
+    def test_undo_restores_every_byte(self):
+        work = _copy_tree(APPLY_VAULT)
+        log = work.parent / "undo.json"
+        proc = run_cli(["apply", str(work), "--rules",
+                        str(work / "rules-success.txt"), "--execute",
+                        "--undo-log", str(log)])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        proc = run_cli(["undo", str(log)])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertTrue(proc.stdout.startswith("undo undone\n"))
+        for p in sorted(APPLY_VAULT.rglob("*")):
+            if p.is_file():
+                rel = p.relative_to(APPLY_VAULT)
+                self.assertEqual((work / rel).read_bytes(), p.read_bytes(),
+                                 str(rel))
+        log_data = json.loads(log.read_text(encoding="utf-8"))
+        self.assertEqual(log_data["state"], "undone")
+        shutil.rmtree(work.parent, ignore_errors=True)
+
+    def test_an_edited_vault_refuses_the_undo(self):
+        work = _copy_tree(APPLY_VAULT)
+        log = work.parent / "undo.json"
+        proc = run_cli(["apply", str(work), "--rules",
+                        str(work / "rules-success.txt"), "--execute",
+                        "--undo-log", str(log)])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        (work / "ideas" / "plan.md").write_text("# edited\n",
+                                                encoding="utf-8")
+        proc = run_cli(["undo", str(log)])
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn("undo blocked", proc.stdout)
+        self.assertIn("blocked undo_state_changed ideas/plan.md",
+                      proc.stdout)
+        self.assertEqual((work / "ideas" / "plan.md").read_text(
+            encoding="utf-8"), "# edited\n")
+        self.assertTrue((work / "hub" / "plan.md").exists())
+        shutil.rmtree(work.parent, ignore_errors=True)
+
+    def test_the_second_undo_is_already_undone(self):
+        work = _copy_tree(APPLY_VAULT)
+        log = work.parent / "undo.json"
+        proc = run_cli(["apply", str(work), "--rules",
+                        str(work / "rules-success.txt"), "--execute",
+                        "--undo-log", str(log)])
+        self.assertEqual(proc.returncode, 0)
+        proc = run_cli(["undo", str(log)])
+        self.assertEqual(proc.returncode, 0)
+        proc = run_cli(["undo", str(log)])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertTrue(proc.stdout.startswith("undo already_undone\n"))
+        self.assertIn("moves 0", proc.stdout)
+        shutil.rmtree(work.parent, ignore_errors=True)
+
+
+class NT_T74_UndoLogContents(unittest.TestCase):
+    """T74: the log carries no note bodies, and a log inside the vault is
+    refused."""
+
+    def test_the_log_has_no_bodies(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "vault"
+            marker = "ZzqxBodyMarkerUnique060"
+            write_vault(root, {
+                "a.md": "# a\n\n%s\n\n- [[notes/b]] path form\n" % marker,
+                "notes/b.md": "# b\n",
+            })
+            log = Path(td) / "undo.json"
+            proc = run_cli(["apply", str(root), "--rules",
+                            str(_rules_file(td, "path:notes/b.md => out\n")),
+                            "--execute", "--undo-log", str(log)])
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            raw = log.read_bytes()
+            self.assertNotIn(marker.encode("utf-8"), raw)
+            self.assertIn(b'"hashes"', raw)
+            self.assertIn(b'"moves"', raw)
+            self.assertIn(b'"rewrites"', raw)
+            self.assertIn(b'"before": "notes/b"', raw)
+            self.assertIn(b'"kind": "sieve-notes-undo-log"', raw)
+
+    def test_a_log_inside_the_vault_is_invalid_option(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "vault"
+            write_vault(root, {"a.md": "# a\n", "b.md": "# b\n"})
+            rules = _rules_file(td, "name:a => out\n")
+            proc = run_cli(["apply", str(root), "--rules", str(rules),
+                            "--execute", "--undo-log",
+                            str(root / "inside.json")])
+            self.assertEqual(proc.returncode, 2, proc.stdout)
+            self.assertIn("invalid_option", proc.stdout)
+
+
+class NT_T75_ApplyUsageErrors(unittest.TestCase):
+    """T75: the usage errors keep their closed words and exit code 2."""
+
+    def test_execute_needs_the_undo_log(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "vault"
+            write_vault(root, {"a.md": "# a\n"})
+            rules = _rules_file(td, "name:a => out\n")
+            proc = run_cli(["apply", str(root), "--rules", str(rules),
+                            "--execute"])
+            self.assertEqual(proc.returncode, 2, proc.stdout)
+            self.assertIn("invalid_option", proc.stdout)
+
+    def test_order_flags_do_not_belong_to_apply(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "vault"
+            write_vault(root, {"a.md": "# a\n"})
+            rules = _rules_file(td, "name:a => out\n")
+            for flag in ("--order", "--order-file"):
+                proc = run_cli(["apply", str(root), "--rules", str(rules),
+                                flag, "name"])
+                self.assertEqual(proc.returncode, 2, proc.stdout)
+                self.assertIn("invalid_option", proc.stdout)
+
+    def test_the_undo_log_without_execute_and_an_existing_log(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "vault"
+            write_vault(root, {"a.md": "# a\n"})
+            rules = _rules_file(td, "name:a => out\n")
+            log = Path(td) / "undo.json"
+            proc = run_cli(["apply", str(root), "--rules", str(rules),
+                            "--undo-log", str(log)])
+            self.assertEqual(proc.returncode, 2, proc.stdout)
+            self.assertIn("invalid_option", proc.stdout)
+            log.write_text("{}", encoding="utf-8")
+            proc = run_cli(["apply", str(root), "--rules", str(rules),
+                            "--execute", "--undo-log", str(log)])
+            self.assertEqual(proc.returncode, 2, proc.stdout)
+            self.assertIn("output_exists", proc.stdout)
+
+    def test_missing_rules_and_missing_log(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "vault"
+            write_vault(root, {"a.md": "# a\n"})
+            proc = run_cli(["apply", str(root)])
+            self.assertEqual(proc.returncode, 2, proc.stdout)
+            self.assertIn("invalid_option", proc.stdout)
+            proc = run_cli(["apply", str(root), "--rules",
+                            str(Path(td) / "nope.txt")])
+            self.assertEqual(proc.returncode, 2, proc.stdout)
+            self.assertIn("input_not_found", proc.stdout)
+            proc = run_cli(["undo", str(Path(td) / "nope.json")])
+            self.assertEqual(proc.returncode, 2, proc.stdout)
+            self.assertIn("input_not_found", proc.stdout)
+
+    def test_a_broken_log_is_invalid_option(self):
+        with tempfile.TemporaryDirectory() as td:
+            log = Path(td) / "undo.json"
+            log.write_text("{not json", encoding="utf-8")
+            proc = run_cli(["undo", str(log)])
+            self.assertEqual(proc.returncode, 2, proc.stdout)
+            self.assertIn("invalid_option", proc.stdout)
+            log.write_text('{"kind": "other"}', encoding="utf-8")
+            proc = run_cli(["undo", str(log)])
+            self.assertEqual(proc.returncode, 2, proc.stdout)
+            self.assertIn("invalid_option", proc.stdout)
+
+
+class NT_T76_StructureAndExistingOutputs(unittest.TestCase):
+    """T76: the existing commands keep their 0.5.0 outputs, and the module
+    structure confines every vault write to the apply and undo section."""
+
+    def test_only_the_apply_section_writes_the_vault(self):
+        module = (REPO / "sieve_notes.py").read_text(encoding="utf-8")
+        marker = next(l for l in module.split("\n")
+                      if l.startswith("# ") and l.endswith(" apply and undo"))
+        before, after = module.split(marker, 1)
+        for word in ("os.rename(", "os.replace(", "_atomic_write(",
+                     ".rmdir("):
+            self.assertNotIn(word, before, word)
+        for word in ("os.rename(", "_atomic_write("):
+            self.assertIn(word, after)
+
+    def test_the_existing_outputs_stay_byte_identical(self):
+        proc = run_cli(["index", str(EX_VAULTS / "vault_wikilink")])
+        self.assertEqual(proc.returncode, 0)
+        self.assertIn("link_states resolved=8 broken=1 ambiguous=0 "
+                      "fragment_missing=0", proc.stdout)
+        self.assertIn("broken index.md:9 wikilink broken missing-note",
+                      proc.stdout)
+
+
+class NT_T77_DocsAndDeterminism(unittest.TestCase):
+    """T77: the docs match the implementation, and the README example is
+    the real output."""
+
+    def test_the_docs_carry_apply(self):
+        doc = (REPO / "docs" / "apply.md").read_text(encoding="utf-8")
+        for word in ("apply PATH --rules FILE", "undo LOG",
+                     "verification_failed", "source_changed",
+                     "unsupported_link", "unsupported_encoding",
+                     "target_outside_vault", "undo_state_changed",
+                     "write_failed", "already_undone", "dry_run",
+                     "executed", "rewritten", "kept", "blocked_collision",
+                     "leftover", "sieve-notes-undo-log", '`hashes`',
+                     "name-only wikilink", "percent-encoding"):
+            self.assertIn(word, doc)
+        vocab = (REPO / "docs" / "vocabulary.md").read_text(
+            encoding="utf-8")
+        for word in list(sieve_notes.ACTION_WORDS) + \
+                list(sieve_notes.REWRITE_RESULTS) + \
+                list(sieve_notes.APPLY_STOP_REASONS):
+            self.assertIn("`%s`" % word, vocab)
+
+    def test_the_readme_example_is_the_real_output(self):
+        readme = (REPO / "README.md").read_text(encoding="utf-8")
+        ja = (REPO / "README.ja.md").read_text(encoding="utf-8")
+        work = _copy_tree(EX_VAULTS / "vault_wikilink")
+        rules = work.parent / "rules.txt"
+        rules.write_text(WIKI_RULES_41, encoding="utf-8")
+        proc = run_cli(["apply", str(work), "--rules", str(rules)])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn(proc.stdout, readme)
+        self.assertIn(proc.stdout, ja)
+        shutil.rmtree(work.parent, ignore_errors=True)
+
+    def test_the_self_check_covers_the_apply_counts(self):
+        proc = run_cli(["--self-check"])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(proc.stdout.strip(), "self-check ok")
+
+
+def _rules_file(folder, text):
+    p = Path(folder) / "rules.txt"
+    p.write_text(text, encoding="utf-8")
+    return p
 
 
 if __name__ == "__main__":
