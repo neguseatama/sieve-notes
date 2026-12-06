@@ -7511,7 +7511,9 @@ class NT_T91_NameRulesAndFolderCase(unittest.TestCase):
             self.assertEqual(made["result"], "exists")
             made = sieve_notes.create_note(root, "OK/other.md")
             self.assertEqual(made["result"], "exists")
-            self.assertFalse((root / "OK").exists())
+            # the folder listing keeps the spelling that was created, so the
+            # check is right on case-insensitive file systems too
+            self.assertNotIn("OK", os.listdir(root))
             made = sieve_notes.create_note(root, "ok/other.md")
             self.assertEqual(made["result"], "saved")
             # deeper folders collide too
@@ -7521,8 +7523,8 @@ class NT_T91_NameRulesAndFolderCase(unittest.TestCase):
             self.assertEqual(made["result"], "exists")
             made = sieve_notes.create_note(root, "ok/SUB/other.md")
             self.assertEqual(made["result"], "exists")
-            self.assertFalse((root / "OK").exists())
-            self.assertFalse((root / "ok" / "SUB").exists())
+            self.assertNotIn("OK", os.listdir(root))
+            self.assertNotIn("SUB", os.listdir(root / "ok"))
             # an exact folder of the same spelling is the folder meant
             made = sieve_notes.create_note(root, "ok/sub/other.md")
             self.assertEqual(made["result"], "saved")
@@ -7534,7 +7536,7 @@ class NT_T91_NameRulesAndFolderCase(unittest.TestCase):
                 root, "OK/again.md", "x\n", encoding="utf-8", bom=False,
                 newline="lf")
             self.assertEqual(saved["result"], "exists")
-            self.assertFalse((root / "OK").exists())
+            self.assertNotIn("OK", os.listdir(root))
 
     def test_file_case_collision_and_success_unchanged(self):
         with tempfile.TemporaryDirectory() as td:
