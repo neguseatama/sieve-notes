@@ -2357,7 +2357,9 @@ def _self_check():
                 return 1, "create_note case folder"
             if create_note(root, "CASE/other.md")["result"] != "exists":
                 return 1, "folder case collision"
-            if (root / "CASE").exists():
+            # the listing keeps the spelling that was created, so the check
+            # is right on case-insensitive file systems too
+            if "CASE" in os.listdir(root):
                 return 1, "CASE folder created"
             made = create_note(root, "a:b.md")
             if made["result"] != "invalid_name" or \
