@@ -1,7 +1,9 @@
 # The editor engine: safe reading, writing and incremental observation
 
-Sieve Notes 0.7.0 adds the library core an editor program uses to open,
-edit and save notes. It is a set of public functions of the `sieve_notes`
+The 0.7.0 engine added the library core an editor program uses to open,
+edit and save notes; 0.7.1 adds the measurement of the body, the
+listings of the one-pass index and two refusal fixes of the new-note
+checks. These are public functions of the `sieve_notes`
 module — there is no new command and nothing in the CLI output changes.
 The words below join the closed vocabulary of `docs/vocabulary.md`.
 
@@ -92,7 +94,15 @@ UTF-8 without a BOM. The name rules are the names every system accepts:
 `create_note` and `save_note_as` refuse a path outside the vault
 (`outside_vault`; a parent folder that is a symbolic link counts as
 outside for `create_note` because the write would land there) and refuse
-an existing name or one that differs only in case (`exists`).
+an existing name or one that differs only in case (`exists`) — the case
+check covers the parent folders too, so `OK/other.md` next to an `ok`
+folder is refused: a case-insensitive file system would merge the two.
+
+The name rules are judged before the inside/outside decision, so a name
+the rules refuse is reported as a name: `create_note(v, "a:b.md")`
+reports `invalid_name` / `reserved_char` (a one-letter prefix before a
+colon is not a drive path here), and `../x.md` keeps reporting
+`outside_vault`.
 
 ## Recovery files (outside the vault)
 
@@ -148,6 +158,19 @@ The contract of the incremental observation: **after any edit, the row of
 which the note on disk carries the same text.** The observation-side calls
 never write a file.
 
+## The listings (`note_paths`, `attachment_paths`)
+
+`index.note_paths()` returns the vault-relative paths of the notes the
+observation read, and `index.attachment_paths()` the files the
+observation counts as attachments — both in ascending order, from the
+same walk the index was built with. The exclusion rules (the hidden
+folders and the default exclusions) are the ones `index` uses, so a
+folder tree needs no walk of its own. A note the walk listed but the
+observation could not read (too large, unreadable, unsupported encoding)
+stays out — the same notes the rows of `index` report — and a note that
+joins through `update_note` is listed from then on. Attachments are
+never read. Nothing is written.
+
 ## The token estimate (`estimate_tokens`)
 
 `estimate_tokens(text)` returns the size estimate a display can show while
@@ -157,6 +180,27 @@ ASCII and 1.5 tokens per other character. The three factors live in one
 place in the module. An empty
 text is 0; counting is per code point, not per grapheme cluster. The value
 is a rough guide; the wording around it belongs to the display.
+
+## The measurement (`text_metrics`)
+
+`text_metrics(text, *, encoding="utf-8", bom=False, newline="lf")`
+measures the body the editor keeps in its buffer and returns a dict with
+exactly four integer keys — pure data for a display to word as it likes
+(no "about" or "KB" here, no clock):
+
+| Key | Value |
+|---|---|
+| `chars` | the code points of the text without the line-break characters (`\n` and `\r`) |
+| `lines` | 0 for an empty text; otherwise the number of `\n` plus one, minus one when the text ends with a line break (`"a\n"` is 1, `"a\nb"` is 2, `"\n"` is 1). A lone `\r` is not a line break here — exactly what a buffer shows; the saved bytes normalize it (see `bytes`) |
+| `bytes` | what a save of the same text would write with the given `encoding`, `bom` and `newline` — the same encoding path as `save_note`, so the BOM and CRLF count — or `None` when a character cannot be encoded (the same criterion as `unencodable`) |
+| `tokens` | the value of `estimate_tokens(text)` |
+
+Expectations: `""` → 0/0/0/0; `"a\n"` → 1/1/2/1; `"あ\n"` with utf-8 and
+LF → 1/1/4/2; the same with cp932 and CRLF → 1/1/4/2; the same with
+utf-8, BOM and CRLF → 1/1/8/2; and `"あ😀"` with cp932 carries `bytes`
+`None`. A misuse — a non-string text, an unknown `encoding`, a non-bool
+`bom`, `cp932` with a BOM, or `newline` outside `lf`/`crlf`/`none` — is
+the existing word `invalid_option`.
 
 ## What this version does not do
 

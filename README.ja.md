@@ -1,4 +1,4 @@
-# Sieve Notes v0.7.0
+# Sieve Notes v0.7.1
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -445,7 +445,10 @@ Python からは `index_vault` / `diagnose_vault` / `find_vault` /
 `list_recovery` / `discard_recovery` は vault の外に復旧用ファイルを置き、
 `build_vault_index`（`resolve_note` / `update_note` / `backlinks` /
 `rebuild`）は全体の観測と同じ値を 1 ノートずつで出し、`estimate_tokens`
-は表示用の目安を出します。契約の詳細は `docs/editor.md` にあります。
+は表示用の目安を出します。`text_metrics` は本文を 4 つの整数（文字数・
+行数・保存時のバイト数・トークン）で測り、`note_paths` /
+`attachment_paths` の一覧はフォルダの木にファイルを渡します。契約の
+詳細は `docs/editor.md` にあります。
 
 ## 対応する書式
 

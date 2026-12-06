@@ -1,4 +1,4 @@
-"""Sieve Notes 0.7.0 — acceptance tests for observation, block trees,
+"""Sieve Notes 0.7.1 — acceptance tests for observation, block trees,
 conversion, and the graph, plan and tags commands.
 
 Conventions:
@@ -906,7 +906,7 @@ class NT_T14_PackagingZeroDeps(unittest.TestCase):
                              if n.endswith(".dist-info/METADATA")][0]
                 meta = zf.read(meta_name).decode("utf-8")
             self.assertIn("Name: sieve-notes", meta)
-            self.assertIn("Version: 0.7.0", meta)
+            self.assertIn("Version: 0.7.1", meta)
             self.assertIn("License-Expression: MIT", meta)
             self.assertNotIn("Requires-Dist:", meta)
             with tempfile.TemporaryDirectory() as vd:
@@ -939,11 +939,11 @@ class NT_T15_VersionDocsPublicTextAndRelease(unittest.TestCase):
     """Version, README, docs, public text check and the structure of release.yml."""
 
     def test_version_pins_agree(self):
-        self.assertEqual(sieve_notes.__version__, "0.7.0")
+        self.assertEqual(sieve_notes.__version__, "0.7.1")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.7.0"', pyproject)
+        self.assertIn('version = "0.7.1"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.7.0]"))
+        self.assertTrue(changelog.startswith("## [0.7.1]"))
 
     def test_public_text_checker_clean_zero_findings(self):
         proc = subprocess.run(
@@ -1696,9 +1696,9 @@ class NT_T24_VersionChangelogDocsMath(unittest.TestCase):
     (the tests ride with the files they describe)."""
 
     def test_version_pins_agree(self):
-        self.assertEqual(sieve_notes.__version__, "0.7.0")
+        self.assertEqual(sieve_notes.__version__, "0.7.1")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.7.0"', pyproject)
+        self.assertIn('version = "0.7.1"', pyproject)
 
     def test_changelog_newest_section_has_three_to_five_items(self):
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
@@ -1715,8 +1715,8 @@ class NT_T24_VersionChangelogDocsMath(unittest.TestCase):
         self.assertIn("- Tags (`#tag` in bodies, `tags` in frontmatter)", en)
         self.assertIn("- 数式（インライン `$…$`、表示 `$$…$$`）", ja)
         self.assertIn("- タグ（本文の `#タグ` と frontmatter の `tags`）", ja)
-        self.assertEqual(en.count("# Sieve Notes v0.7.0"), 1)
-        self.assertEqual(ja.count("# Sieve Notes v0.7.0"), 1)
+        self.assertEqual(en.count("# Sieve Notes v0.7.1"), 1)
+        self.assertEqual(ja.count("# Sieve Notes v0.7.1"), 1)
 
     def test_docs_describe_math_and_tags(self):
         formats = (REPO / "docs" / "formats.md").read_text(encoding="utf-8")
@@ -2942,11 +2942,11 @@ class NT_T40_VersionDocsVocabularyAndReadme(unittest.TestCase):
     vocabulary document agrees with the implementation."""
 
     def test_version_pins_agree(self):
-        self.assertEqual(sieve_notes.__version__, "0.7.0")
+        self.assertEqual(sieve_notes.__version__, "0.7.1")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.7.0"', pyproject)
+        self.assertIn('version = "0.7.1"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.7.0]"))
+        self.assertTrue(changelog.startswith("## [0.7.1]"))
 
     def test_closed_word_lists_in_the_implementation(self):
         self.assertEqual(sieve_notes.GRAPH_VIEWS, ("links", "folders", "tree"))
@@ -2981,9 +2981,12 @@ class NT_T40_VersionDocsVocabularyAndReadme(unittest.TestCase):
         section = changelog.split("\n## [", 1)[0]
         items = [l for l in section.split("\n") if l.startswith("- ")]
         self.assertTrue(3 <= len(items) <= 5)
-        self.assertIn("`open_note`", section)
-        self.assertIn("`save_note`", section)
-        self.assertIn("`build_vault_index`", section)
+        self.assertIn("`text_metrics`", section)
+        self.assertIn("`note_paths`", section)
+        self.assertIn("`attachment_paths`", section)
+        self.assertIn("`open_note`", changelog)  # rides in its 0.7.0 section
+        self.assertIn("`save_note`", changelog)  # rides in its 0.7.0 section
+        self.assertIn("`build_vault_index`", changelog)  # rides in 0.7.0
         self.assertIn("`apply`", changelog)  # rides in its 0.6.0 section
         self.assertIn("`undo`", changelog)
         self.assertIn("`--undo-log FILE`", changelog)
@@ -3056,8 +3059,8 @@ class NT_T40_VersionDocsVocabularyAndReadme(unittest.TestCase):
     def test_readme_example_outputs_match_the_real_output(self):
         en = (REPO / "README.md").read_text(encoding="utf-8")
         ja = (REPO / "README.ja.md").read_text(encoding="utf-8")
-        self.assertEqual(en.count("# Sieve Notes v0.7.0"), 1)
-        self.assertEqual(ja.count("# Sieve Notes v0.7.0"), 1)
+        self.assertEqual(en.count("# Sieve Notes v0.7.1"), 1)
+        self.assertEqual(ja.count("# Sieve Notes v0.7.1"), 1)
         for text in (en, ja):
             self.assertIn("sieve-notes graph", text)
             self.assertIn("sieve-notes plan", text)
@@ -4148,21 +4151,22 @@ class NT_T53_VersionDocsAndReadmeForTags(unittest.TestCase):
     implementation and formats.md observes tags."""
 
     def test_version_pins(self):
-        self.assertEqual(sieve_notes.__version__, "0.7.0")
+        self.assertEqual(sieve_notes.__version__, "0.7.1")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.7.0"', pyproject)
+        self.assertIn('version = "0.7.1"', pyproject)
         module = (REPO / "sieve_notes.py").read_text(encoding="utf-8")
-        self.assertIn('Sieve Notes 0.7.0', module)
+        self.assertIn('Sieve Notes 0.7.1', module)
 
     def test_changelog_section(self):
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.7.0]"))
+        self.assertTrue(changelog.startswith("## [0.7.1]"))
         section = changelog.split("\n## [", 1)[0]
         items = [l for l in section.split("\n") if l.startswith("- ")]
         self.assertTrue(3 <= len(items) <= 5)
-        self.assertIn("`open_note`", section)
-        self.assertIn("`save_note`", section)
+        self.assertIn("`text_metrics`", section)
         self.assertIn("`docs/editor.md`", section)
+        self.assertIn("`open_note`", changelog)  # rides in its 0.7.0 section
+        self.assertIn("`save_note`", changelog)  # rides in its 0.7.0 section
         self.assertIn("`apply`", changelog)  # rides in its 0.6.0 section
         self.assertIn("`undo`", changelog)
         self.assertIn("`docs/apply.md`", changelog)
@@ -7227,32 +7231,36 @@ class NT_T88_VersionDocsVocabularyAndStructure(unittest.TestCase):
     stays standard-library only and the CLI surface is unchanged."""
 
     def test_version_pins(self):
-        self.assertEqual(sieve_notes.__version__, "0.7.0")
+        self.assertEqual(sieve_notes.__version__, "0.7.1")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.7.0"', pyproject)
+        self.assertIn('version = "0.7.1"', pyproject)
         module = (REPO / "sieve_notes.py").read_text(encoding="utf-8")
-        self.assertIn('Sieve Notes 0.7.0', module)
+        self.assertIn('Sieve Notes 0.7.1', module)
         self.assertEqual(sieve_notes.NOTES_VERSION, 1)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.7.0]"))
+        self.assertTrue(changelog.startswith("## [0.7.1]"))
 
     def test_changelog_section(self):
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
         section = changelog.split("\n## [", 1)[0]
         items = [l for l in section.split("\n") if l.startswith("- ")]
         self.assertTrue(3 <= len(items) <= 5)
+        for word in ("`text_metrics`", "`note_paths`", "`attachment_paths`",
+                     "`docs/editor.md`"):
+            self.assertIn(word, section)
+        lowered = section.lower()
+        for word in ("unittest", "mbox", " ci ", "release.yml"):
+            self.assertNotIn(word, lowered)
+        previous = changelog.split("## [0.7.0]", 1)[1].split("\n## [", 1)[0]
         for word in ("`open_note`", "`save_note`", "`create_note`",
                      "`build_vault_index`", "`estimate_tokens`",
                      "`docs/editor.md`", "`write_recovery`",
                      "`created_dirs`"):
-            self.assertIn(word, section)
+            self.assertIn(word, previous)
         self.assertIn("`apply`", changelog)  # rides in its 0.6.0 section
         self.assertIn("`undo`", changelog)
         self.assertIn("`diagnose`", changelog)  # rides in its 0.5.0 section
         self.assertIn("`tags`", changelog)  # tags rides in its 0.4.0 section
-        lowered = section.lower()
-        for word in ("unittest", "mbox", " ci ", "release.yml"):
-            self.assertNotIn(word, lowered)
 
     def test_the_vocabulary_document_lists_the_new_sets(self):
         vocab = (REPO / "docs" / "vocabulary.md").read_text(
@@ -7274,7 +7282,9 @@ class NT_T88_VersionDocsVocabularyAndStructure(unittest.TestCase):
         for word in ("open_note", "save_note", "save_note_as",
                      "create_note", "write_recovery", "list_recovery",
                      "discard_recovery", "should_write_recovery",
-                     "estimate_tokens", "build_vault_index",
+                     "estimate_tokens", "text_metrics",
+                     "note_paths", "attachment_paths",
+                     "build_vault_index",
                      "resolve_note", "update_note", "backlinks",
                      "rebuild", "external_change", "unencodable",
                      "recovery_inside_vault", "base_unchanged",
@@ -7300,7 +7310,7 @@ class NT_T88_VersionDocsVocabularyAndStructure(unittest.TestCase):
 
     def test_the_cli_surface_is_unchanged(self):
         proc = run_cli(["--version"])
-        self.assertEqual(proc.stdout, "sieve-notes 0.7.0\n")
+        self.assertEqual(proc.stdout, "sieve-notes 0.7.1\n")
         help_text = run_cli(["--help"]).stdout
         for word in ("index", "blocks", "convert", "tags", "graph", "plan",
                      "diagnose", "find", "diff", "apply", "undo"):
@@ -7328,6 +7338,331 @@ class NT_T88_VersionDocsVocabularyAndStructure(unittest.TestCase):
             self.assertEqual(payload["notes_version"], 1)
         finally:
             shutil.rmtree(work.parent, ignore_errors=True)
+
+
+class NT_T89_TextMetrics(unittest.TestCase):
+    """T89: the four integer counts of the editor buffer measurement —
+    the saved-bytes column (BOM, CRLF, CP932, unencodable) included — and
+    the misuse word."""
+
+    def test_expected_values(self):
+        tm = sieve_notes.text_metrics
+        self.assertEqual(tm(""), {"chars": 0, "lines": 0, "bytes": 0,
+                                  "tokens": 0})
+        self.assertEqual(tm("a\n"), {"chars": 1, "lines": 1, "bytes": 2,
+                                     "tokens": 1})
+        self.assertEqual(tm("あ\n"), {"chars": 1, "lines": 1, "bytes": 4,
+                                      "tokens": 2})
+        self.assertEqual(tm("あ\n", encoding="cp932", newline="crlf"),
+                         {"chars": 1, "lines": 1, "bytes": 4, "tokens": 2})
+        self.assertEqual(tm("あ\n", encoding="utf-8", bom=True,
+                            newline="crlf"),
+                         {"chars": 1, "lines": 1, "bytes": 8, "tokens": 2})
+        made = tm("あ😀", encoding="cp932")
+        self.assertIsNone(made["bytes"])
+        self.assertEqual((made["chars"], made["lines"], made["tokens"]),
+                         (2, 1, 3))
+
+    def test_line_shapes_and_cr_only(self):
+        tm = sieve_notes.text_metrics
+        self.assertEqual(tm("a\nb"), {"chars": 2, "lines": 2, "bytes": 3,
+                                      "tokens": 1})
+        self.assertEqual(tm("\n"), {"chars": 0, "lines": 1, "bytes": 1,
+                                    "tokens": 1})
+        self.assertEqual(tm("a\n\n"), {"chars": 1, "lines": 2, "bytes": 3,
+                                       "tokens": 1})
+        self.assertEqual(tm("a\n\nb"), {"chars": 2, "lines": 3, "bytes": 4,
+                                        "tokens": 1})
+        # a CRLF text and a lone CR: chars and lines see no extra break
+        # (exactly what a buffer shows), and the saved bytes normalize them
+        self.assertEqual(tm("a\r\n"), {"chars": 1, "lines": 1, "bytes": 2,
+                                       "tokens": 1})
+        self.assertEqual(tm("a\r"), {"chars": 1, "lines": 1, "bytes": 2,
+                                     "tokens": 1})
+        # a CR-only body saves with normalized breaks: two of them here
+        self.assertEqual(tm("a\rb\rc"), {"chars": 3, "lines": 1, "bytes": 5,
+                                         "tokens": 2})
+        self.assertEqual(tm("a\rb\rc", newline="crlf"),
+                         {"chars": 3, "lines": 1, "bytes": 7, "tokens": 2})
+
+    def test_bytes_column_matches_the_save_pipeline(self):
+        tm = sieve_notes.text_metrics
+        for encoding, bom, newline in (
+                ("utf-8", False, "lf"), ("utf-8", False, "crlf"),
+                ("utf-8", True, "lf"), ("utf-8", True, "crlf"),
+                ("utf-8", False, "none"), ("utf-8", True, "none"),
+                ("cp932", False, "lf"), ("cp932", False, "crlf")):
+            for text in ("", "a\n", "a\r\nb\rc\n", "こんにちは 😀\n"):
+                with self.subTest(encoding=encoding, bom=bom,
+                                  newline=newline):
+                    data, _pos = sieve_notes._encode_for_save(
+                        text, encoding, bom, newline)
+                    self.assertEqual(
+                        tm(text, encoding=encoding, bom=bom,
+                           newline=newline)["bytes"],
+                        None if data is None else len(data))
+
+    def test_unencodable_and_misuse(self):
+        tm = sieve_notes.text_metrics
+        made = tm("bad \ud800 char\n")
+        self.assertIsNone(made["bytes"])
+        self.assertEqual((made["chars"], made["lines"], made["tokens"]),
+                         (10, 1, 4))
+        for args, kwargs in (
+                ((42,), {}), (("x",), dict(encoding="utf-16")),
+                (("x",), dict(bom="yes")),
+                (("x",), dict(encoding="cp932", bom=True)),
+                (("x",), dict(newline="mixed")),
+                (("x",), dict(newline="nan"))):
+            with self.subTest(args=args, kwargs=kwargs):
+                self.assertEqual(tm(*args, **kwargs),
+                                 {"notes_version": 1,
+                                  "error": "invalid_option",
+                                  "exit_code": 2})
+        self.assertEqual(set(tm("a")), {"chars", "lines", "bytes",
+                                        "tokens"})
+
+    def test_tokens_column_is_estimate_tokens(self):
+        tm = sieve_notes.text_metrics
+        for text in ("", "a\nb\n", "こんにちは\n", "日本語 text 😀\r\n"):
+            self.assertEqual(tm(text)["tokens"],
+                             sieve_notes.estimate_tokens(text))
+
+
+class NT_T90_VaultIndexListings(unittest.TestCase):
+    """T90: the two listings of the one-pass index — the notes the
+    observation read and the attachments, ascending, the exclusion rules
+    of `index`, in agreement with the whole observation."""
+
+    def test_vault_health_listings(self):
+        idx = sieve_notes.build_vault_index(EX_VAULTS / "vault_health")
+        self.assertEqual(idx.note_paths(),
+                         ["a.md", "a/x.md", "b.md", "b/x.md", "c.md",
+                          "d.md", "e.md", "f.md", "g.md"])
+        self.assertEqual(idx.attachment_paths(), [])
+
+    def test_vault_wikilink_listings(self):
+        idx = sieve_notes.build_vault_index(EX_VAULTS / "vault_wikilink")
+        self.assertEqual(idx.note_paths(),
+                         ["daily/2026-11-28.md", "ideas/plan.md",
+                          "index.md"])
+        self.assertEqual(idx.attachment_paths(),
+                         ["figures/diagram.png", "figures/report.pdf"])
+
+    def test_listings_agree_with_index_vault(self):
+        for name in ("vault_health", "vault_wikilink", "vault_outline",
+                     "vault_tags", "vault_mixed"):
+            vault = EX_VAULTS / name
+            with self.subTest(vault=name):
+                idx = sieve_notes.build_vault_index(vault)
+                full = sieve_notes.index_vault(vault)
+                self.assertEqual(idx.note_paths(),
+                                 sorted(n["path"] for n in full["notes"]))
+                walked = sieve_notes._walk_vault(vault, False)[0]
+                self.assertEqual(idx.attachment_paths(), sorted(
+                    rel for rel in walked
+                    if not rel.lower().endswith(".md")))
+
+    def test_excluded_dirs_skipped_notes_and_no_writes(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "v"
+            root.mkdir()
+            write_vault(root, {"a.md": "# a\n", ".obsidian/x.md": "# x\n",
+                               ".trash/y.md": "# y\n"})
+            (root / "data.json").write_bytes(b"{}")
+            idx = sieve_notes.build_vault_index(root)
+            self.assertEqual(idx.note_paths(), ["a.md"])
+            self.assertEqual(idx.attachment_paths(), ["data.json"])
+            full = sieve_notes.index_vault(root)
+            self.assertEqual(full["totals"]["excluded_dirs"], 2)
+            idx2 = sieve_notes.build_vault_index(
+                root, include_hidden_dirs=True)
+            self.assertEqual(idx2.note_paths(),
+                             [".obsidian/x.md", ".trash/y.md", "a.md"])
+            self.assertEqual(idx2.attachment_paths(), ["data.json"])
+            # a note the observation cannot read stays out of the listings
+            # (the same notes the rows of index report) and joins on update
+            (root / "big.md").write_bytes(b"x" * 64)
+            idx3 = sieve_notes.build_vault_index(root, max_file_bytes=10)
+            self.assertEqual(idx3.note_paths(), ["a.md"])
+            self.assertEqual(sieve_notes.index_vault(
+                root, max_file_bytes=10)["totals"]["skipped"]["too_large"],
+                1)
+            row = idx3.update_note("big.md", "# big now\n")
+            self.assertIn("big.md", idx3.note_paths())
+            self.assertEqual(row["path"], "big.md")
+            # the listings never write: the files are as they were
+            self.assertEqual((root / "big.md").read_bytes(), b"x" * 64)
+            self.assertEqual((root / "data.json").read_bytes(), b"{}")
+
+
+class NT_T91_NameRulesAndFolderCase(unittest.TestCase):
+    """T91: the folder-name case collision of a new note and the colon
+    name judged as a name, with the 0.7.0 expectations around them
+    unchanged."""
+
+    def test_folder_case_collision_refuses(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "v"
+            root.mkdir()
+            made = sieve_notes.create_note(root, "ok/n.md")
+            self.assertEqual(made["result"], "saved")
+            made = sieve_notes.create_note(root, "OK/N.md")
+            self.assertEqual(made["result"], "exists")
+            made = sieve_notes.create_note(root, "OK/other.md")
+            self.assertEqual(made["result"], "exists")
+            # the folder listing keeps the spelling that was created, so the
+            # check is right on case-insensitive file systems too
+            self.assertNotIn("OK", os.listdir(root))
+            made = sieve_notes.create_note(root, "ok/other.md")
+            self.assertEqual(made["result"], "saved")
+            # deeper folders collide too
+            made = sieve_notes.create_note(root, "ok/sub/n.md")
+            self.assertEqual(made["result"], "saved")
+            made = sieve_notes.create_note(root, "OK/SUB/other.md")
+            self.assertEqual(made["result"], "exists")
+            made = sieve_notes.create_note(root, "ok/SUB/other.md")
+            self.assertEqual(made["result"], "exists")
+            self.assertNotIn("OK", os.listdir(root))
+            self.assertNotIn("SUB", os.listdir(root / "ok"))
+            # an exact folder of the same spelling is the folder meant
+            made = sieve_notes.create_note(root, "ok/sub/other.md")
+            self.assertEqual(made["result"], "saved")
+            # a chain that does not exist yet has nothing to collide with
+            made = sieve_notes.create_note(root, "fresh/sub/other.md")
+            self.assertEqual(made["result"], "saved")
+            # save_note_as refuses the same way
+            saved = sieve_notes.save_note_as(
+                root, "OK/again.md", "x\n", encoding="utf-8", bom=False,
+                newline="lf")
+            self.assertEqual(saved["result"], "exists")
+            self.assertNotIn("OK", os.listdir(root))
+
+    def test_file_case_collision_and_success_unchanged(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "v"
+            root.mkdir()
+            made = sieve_notes.create_note(root, "note.md")
+            self.assertEqual(made["result"], "saved")
+            made = sieve_notes.create_note(root, "NOTE.md", "again")
+            self.assertEqual(made["result"], "exists")
+            made = sieve_notes.create_note(root, "Note.Md", "again")
+            self.assertEqual(made["result"], "exists")
+            self.assertEqual((root / "note.md").read_bytes(), b"")
+            made = sieve_notes.create_note(root, "deep/folder/note.md")
+            self.assertEqual(made["result"], "saved")
+            made = sieve_notes.create_note(root, "deep/folder", "again")
+            self.assertEqual(made["result"], "exists")
+            made = sieve_notes.create_note(root, "deep", "again")
+            self.assertEqual(made["result"], "exists")
+
+    def test_colon_name_is_a_name_error(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "v"
+            root.mkdir()
+            for rel in ("a:b.md", "x/a:b.md", "a*.md", "C:/x.md"):
+                with self.subTest(rel=rel):
+                    made = sieve_notes.create_note(root, rel)
+                    self.assertEqual(made["result"], "invalid_name")
+                    self.assertEqual(made["reason"], "reserved_char")
+            saved = sieve_notes.save_note_as(
+                root, "a:b.md", "x\n", encoding="utf-8", bom=False,
+                newline="lf")
+            self.assertEqual(saved["result"], "invalid_name")
+            self.assertEqual(saved["reason"], "reserved_char")
+            self.assertEqual(sorted(p.name for p in root.iterdir()), [])
+
+    def test_outside_words_unchanged(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "v"
+            root.mkdir()
+            for rel in ("../out.md", "a/../../out.md", "/tmp/out.md", "."):
+                with self.subTest(outside=rel):
+                    made = sieve_notes.create_note(root, rel)
+                    self.assertEqual(made["result"], "read_only")
+                    self.assertEqual(made["reason"], "outside_vault")
+            self.assertFalse((Path(td) / "out.md").exists())
+            self.assertEqual(sorted(p.name for p in root.iterdir()), [])
+
+
+class NT_T92_Version071DocsAndUnchangedOutputs(unittest.TestCase):
+    """T92: the 0.7.1 stamps, the closed editor vocabulary unchanged, the
+    editor doc carrying the measurement and the listings, and the CLI
+    surface unchanged."""
+
+    def test_version_and_changelog_pins(self):
+        self.assertEqual(sieve_notes.__version__, "0.7.1")
+        pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertIn('version = "0.7.1"', pyproject)
+        module = (REPO / "sieve_notes.py").read_text(encoding="utf-8")
+        self.assertIn('Sieve Notes 0.7.1', module)
+        changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
+        self.assertTrue(changelog.startswith("## [0.7.1]"))
+        section = changelog.split("\n## [", 1)[0]
+        for word in ("`text_metrics`", "`note_paths`", "`attachment_paths`",
+                     "`docs/editor.md`"):
+            self.assertIn(word, section)
+        for name in ("README.md", "README.ja.md"):
+            text = (REPO / name).read_text(encoding="utf-8")
+            self.assertEqual(text.count("# Sieve Notes v0.7.1"), 1, name)
+
+    def test_editor_vocabulary_sets_unchanged(self):
+        self.assertEqual(sieve_notes.NOTE_MODES,
+                         ("editable", "read_only"))
+        self.assertEqual(sieve_notes.NEWLINE_KINDS,
+                         ("lf", "crlf", "none", "mixed"))
+        self.assertEqual(sieve_notes.READ_ONLY_REASONS,
+                         ("symlink", "outside_vault", "too_large",
+                          "unsupported_encoding", "mixed_newline",
+                          "unreadable"))
+        self.assertEqual(sieve_notes.SAVE_RESULTS,
+                         ("saved", "external_change", "unencodable",
+                          "write_failed", "read_only"))
+        self.assertEqual(sieve_notes.WRITE_FAILED_REASONS,
+                         ("permission", "locked", "no_space", "other"))
+        self.assertEqual(sieve_notes.CREATE_RESULTS,
+                         ("exists", "invalid_name"))
+        self.assertEqual(sieve_notes.NAME_ERRORS,
+                         ("empty", "reserved_char", "reserved_name",
+                          "trailing_dot_or_space", "too_long"))
+        self.assertEqual(sieve_notes.RECOVERY_REJECTS,
+                         ("recovery_inside_vault",))
+        self.assertEqual(sieve_notes.EDITOR_ENCODINGS, ("utf-8", "cp932"))
+        self.assertEqual(sieve_notes.NOTES_VERSION, 1)
+
+    def test_docs_carry_the_additions(self):
+        doc = (REPO / "docs" / "editor.md").read_text(encoding="utf-8")
+        for word in ("text_metrics", "note_paths", "attachment_paths",
+                     "chars", "lines", "bytes", "tokens",
+                     "invalid_option", "outside_vault", "reserved_char",
+                     "a:b.md"):
+            self.assertIn(word, doc)
+        vocab = (REPO / "docs" / "vocabulary.md").read_text(
+            encoding="utf-8")
+        for words in (sieve_notes.NOTE_MODES, sieve_notes.NEWLINE_KINDS,
+                      sieve_notes.READ_ONLY_REASONS, sieve_notes.SAVE_RESULTS,
+                      sieve_notes.WRITE_FAILED_REASONS,
+                      sieve_notes.CREATE_RESULTS, sieve_notes.NAME_ERRORS,
+                      sieve_notes.RECOVERY_REJECTS):
+            for word in words:
+                self.assertIn("`%s`" % word, vocab)
+
+    def test_cli_surface_unchanged(self):
+        proc = run_cli(["--version"])
+        self.assertEqual(proc.stdout, "sieve-notes 0.7.1\n")
+        help_text = run_cli(["--help"]).stdout
+        for word in ("index", "blocks", "convert", "tags", "graph", "plan",
+                     "diagnose", "find", "diff", "apply", "undo"):
+            self.assertIn(word, help_text)
+        self.assertNotIn("open_note", help_text)
+        self.assertNotIn("text_metrics", help_text)
+        proc = run_cli(["index", str(EX_VAULTS / "vault_wikilink")])
+        self.assertEqual(proc.returncode, 0)
+        self.assertIn("link_states resolved=8 broken=1 ambiguous=0 "
+                      "fragment_missing=0", proc.stdout)
+        proc = run_cli(["--self-check"])
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(proc.stdout.strip(), "self-check ok")
 
 if __name__ == "__main__":
     unittest.main()
