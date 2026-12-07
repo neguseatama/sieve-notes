@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.7.1 (stage 1: observation, conversion,
-the safe execution of plans, and the editor engine).
+"""sieve_notes.py — Sieve Notes 0.8.0 (stage 1: observation, conversion,
+the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
 
@@ -38,6 +38,16 @@ Command-line tool and library for Markdown note vaults.
                                       vault.
 - `undo LOG`     : reverses an executed `apply` from its undo log (the vault
                                       must be untouched since the execution).
+- `pack PATH`    : packs a selection of notes into one materials file with a
+                                      receipt (writes a new file outside the
+                                      vault; the receipt lets `pack --verify`
+                                      reproduce the output byte for byte).
+                                      `--verify RECEIPT PATH` re-runs a receipt.
+- `templates`    : lists the pack templates (name and description).
+- `diet FILE`    : writes a dieted copy of one note (writes a new file;
+                                      the link set is unchanged).
+- `chunks FILE`  : splits one note body into token-budgeted chunk files in a
+                                      new directory.
 - `--self-check` : verifies the bundled small sample.
 
 Principles: standard library only, deterministic, observation rather than judgment,
@@ -59,7 +69,7 @@ import unicodedata
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.7.1"
+__version__ = "0.8.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -85,6 +95,25 @@ LINK_REASONS = ("no_such_note", "no_such_attachment", "empty_target",
                 "several_block_owners")
 NOTE_DIFF_STATES = ("added", "removed", "changed", "same")
 ROUND_TRIP_RESULTS = ("same", "differs")
+
+# ---- 0.8.0: the diet and chunks vocabulary (closed sets)
+DIET_RULES = ("fullwidth_alnum", "trailing_space", "blank_runs", "space_runs")
+PACK_GRANULARITIES = ("full", "sections", "outline", "info")
+PACK_DIRECTIONS = ("out", "in", "both")
+PACK_INSPECTION_WORDS = ("outside_reference", "broken_link", "placeholder_unfilled",
+                         "over_budget")
+PACK_VERIFY_WORDS = ("reproduced", "changed")
+PACK_VERIFY_CAUSES = ("note_changed", "note_missing", "template_changed",
+                      "buffer_not_verifiable")
+PACK_ERROR_WORDS = ("no_sections", "unknown_template", "unknown_placeholder",
+                    "ask_missing", "bad_selection", "output_exists",
+                    "output_inside_vault")
+PACK_PLACEHOLDER_WORDS = ("materials", "note.count", "note.paths",
+                          "context.diagnostics", "context.changes", "goal",
+                          "constraints")
+PACK_TEMPLATE_NAMES = ("basic", "check", "transform", "rewrite", "research",
+                       "design", "triage", "summarize", "document",
+                       "math_verify", "fix_from_diff")
 
 DEFAULT_EXCLUDED_DIR_NAMES = frozenset({".obsidian", ".trash", "logseq",
                                         ".git"})
@@ -2367,6 +2396,50 @@ def _self_check():
                 return 1, "colon name"
             if create_note(root, "../x.md").get("reason") != "outside_vault":
                 return 1, "dotdot outside"
+            # ---- 0.8.0: the diet, chunks and pack vocabulary counts, the
+            # token estimate of one mixed text, one diet round trip, one
+            # chunks split, one pack round trip, and the template list
+            for words, expected in ((DIET_RULES, 4),
+                                    (PACK_GRANULARITIES, 4),
+                                    (PACK_DIRECTIONS, 3),
+                                    (PACK_INSPECTION_WORDS, 4),
+                                    (PACK_VERIFY_WORDS, 2),
+                                    (PACK_VERIFY_CAUSES, 4),
+                                    (PACK_ERROR_WORDS, 7),
+                                    (PACK_PLACEHOLDER_WORDS, 7),
+                                    (PACK_TEMPLATE_NAMES, 11)):
+                if len(words) != expected or len(set(words)) != expected:
+                    return 1, f"vocabulary {words[0]}"
+            for got, expected in (
+                    (estimate_tokens("ＡＢＣ test"), 6),
+                    (estimate_tokens("hello  world"), 3),
+                    (text_metrics("ＡＢＣ\n")["tokens"], 5)):
+                if got != expected:
+                    return 1, f"estimate_tokens {got} != {expected}"
+            dieted = diet_text("ＡＢＣ test  \n")
+            if dieted["text"] != "ABC test\n":
+                return 1, "diet_text result"
+            if dieted["saved_tokens"] <= 0:
+                return 1, "diet_text saved_tokens"
+            again = diet_text(dieted["text"])
+            if again["saved_tokens"] != 0 or again["text"] != dieted["text"]:
+                return 1, "diet_text idempotent"
+            packed = pack_vault(str(root), roots=["editor-check.md"],
+                                hops=0)
+            if packed.get("error"):
+                return 1, "pack_vault"
+            if "text" not in packed or "receipt" not in packed:
+                return 1, "pack_vault shape"
+            verified = pack_verify(str(root), packed["receipt"])
+            if verified["result"] != "reproduced":
+                return 1, "pack_verify reproduced"
+            templates = list_templates()
+            if len(templates) != 11:
+                return 1, "list_templates"
+            for name in PACK_TEMPLATE_NAMES:
+                body = load_template(name)
+                if isinstance(body, dict) and "error" in body:
+                    return 1, f"load_template {name}"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -5331,6 +5404,443 @@ def _run_undo_command(rest, fmt):
     return data["exit_code"]
 
 
+# ---------------------------------------------------------------- pack and friends
+#
+# The 0.8.0 CLI commands: `pack` (with `--verify`), `templates`, `diet` and
+# `chunks`. Each one writes only what the spec allows: `pack` writes the
+# materials file and an optional receipt, and prints only the note count, the
+# token count and the inspection counts (no material body, no input values);
+# `templates` prints one line per template; `diet` writes the dieted file and
+# prints the saved tokens; `chunks` writes the chunk files into a new folder.
+
+
+def _emit_pack_summary(result, fmt):
+    """Print only the note count, the token count and the inspection counts.
+
+    The materials body and the input values never reach stdout/stderr."""
+    totals = result["totals"]
+    inspection = result["inspection"]
+    if fmt == "json":
+        payload = {
+            "notes_version": NOTES_VERSION,
+            "command": "pack",
+            "notes": totals["notes"],
+            "tokens": totals["tokens"],
+            "inspection": {k: inspection[k] for k in PACK_INSPECTION_WORDS},
+            "exit_code": 0,
+        }
+        _write_out(_dump_json(payload))
+        return
+    lines = [
+        f"notes {totals['notes']}",
+        f"tokens {totals['tokens']}",
+    ]
+    for word in PACK_INSPECTION_WORDS:
+        lines.append(f"{word} {inspection[word]['count']}")
+    _write_out(("\n".join(lines) + "\n").encode("utf-8"))
+
+
+def _emit_pack_verify(result, fmt):
+    """Print the verify result and the causes (one row per cause)."""
+    if fmt == "json":
+        payload = {
+            "notes_version": NOTES_VERSION,
+            "command": "pack",
+            "result": result["result"],
+            "causes": result["causes"],
+            "exit_code": 0 if result["result"] == "reproduced" else 1,
+        }
+        _write_out(_dump_json(payload))
+        return
+    lines = [f"result {result['result']}"]
+    for cause in result["causes"]:
+        line = f"cause {cause['type']}"
+        if cause.get("path"):
+            line += f" {cause['path']}"
+        lines.append(line)
+    _write_out(("\n".join(lines) + "\n").encode("utf-8"))
+
+
+def _emit_templates(templates, fmt):
+    """Print one line per template (name and description)."""
+    if fmt == "json":
+        payload = {
+            "notes_version": NOTES_VERSION,
+            "command": "templates",
+            "templates": templates,
+            "exit_code": 0,
+        }
+        _write_out(_dump_json(payload))
+        return
+    lines = [f"{t['name']} {t['description']}" for t in templates]
+    _write_out(("\n".join(lines) + "\n").encode("utf-8"))
+
+
+def _emit_diet_summary(result, fmt):
+    """Print the saved tokens and the saved percent of one diet."""
+    if fmt == "json":
+        payload = {
+            "notes_version": NOTES_VERSION,
+            "command": "diet",
+            "saved_tokens": result["saved_tokens"],
+            "saved_percent": result["saved_percent"],
+            "applied": result["applied"],
+            "before": result["before"],
+            "after": result["after"],
+            "exit_code": 0,
+        }
+        _write_out(_dump_json(payload))
+        return
+    _write_out((f"saved_tokens {result['saved_tokens']}\n"
+                f"saved_percent {result['saved_percent']}\n"
+                ).encode("utf-8"))
+
+
+def _emit_chunks_summary(count, fmt):
+    """Print the number of chunk files written."""
+    if fmt == "json":
+        payload = {
+            "notes_version": NOTES_VERSION,
+            "command": "chunks",
+            "chunks": count,
+            "exit_code": 0,
+        }
+        _write_out(_dump_json(payload))
+        return
+    _write_out(f"chunks {count}\n".encode("utf-8"))
+
+
+def _path_is_inside(path, root):
+    """True when `path` is `root` or below `root` (both resolved absolute)."""
+    path_abs = os.path.abspath(path)
+    root_abs = os.path.abspath(root)
+    return path_abs == root_abs or path_abs.startswith(root_abs + os.sep)
+
+
+def _run_pack_command(rest, fmt):
+    """Parse and run the `pack` command, with the optional `--verify` mode."""
+    verify_mode = "--verify" in rest
+    if verify_mode:
+        cleaned = []
+        skip_next = False
+        for a in rest:
+            if skip_next:
+                skip_next = False
+                continue
+            if a == "--format":
+                skip_next = True
+                continue
+            if a == "--verify":
+                continue
+            if a.startswith("--"):
+                continue
+            cleaned.append(a)
+        if len(cleaned) != 2:
+            _write_out(_dump_json(_error_dict("pack", "invalid_option")))
+            return 2
+        receipt_path, vault_path = cleaned
+        try:
+            receipt_bytes = Path(receipt_path).read_bytes()
+            receipt = json.loads(receipt_bytes.decode("utf-8"))
+        except (OSError, ValueError):
+            _write_out(_dump_json(_error_dict("pack", "input_not_found")))
+            return 2
+        result = pack_verify(vault_path, receipt)
+        _emit_pack_verify(result, fmt)
+        return 0 if result["result"] == "reproduced" else 1
+
+    roots = []
+    hops = 0
+    direction = "out"
+    component = False
+    template = None
+    goal = None
+    constraints = None
+    ask_values = {}
+    budget = None
+    diet = False
+    out_path = None
+    receipt_path = None
+    vault_path = None
+
+    def _need(i, label):
+        if i + 1 >= len(rest):
+            return None
+        return rest[i + 1]
+
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a == "--format":
+            i += 2
+            continue
+        if a == "--root":
+            v = _need(i, a)
+            if v is None:
+                _write_out(_dump_json(_error_dict("pack", "invalid_option")))
+                return 2
+            roots.append(v)
+            i += 2
+            continue
+        if a == "--hops":
+            v = _need(i, a)
+            if v is None:
+                _write_out(_dump_json(_error_dict("pack", "invalid_option")))
+                return 2
+            try:
+                hops = int(v)
+            except ValueError:
+                _write_out(_dump_json(_error_dict("pack", "invalid_option")))
+                return 2
+            i += 2
+            continue
+        if a == "--direction":
+            v = _need(i, a)
+            if v is None:
+                _write_out(_dump_json(_error_dict("pack", "invalid_option")))
+                return 2
+            direction = v
+            i += 2
+            continue
+        if a == "--component":
+            component = True
+            i += 1
+            continue
+        if a == "--template":
+            v = _need(i, a)
+            if v is None:
+                _write_out(_dump_json(_error_dict("pack", "invalid_option")))
+                return 2
+            template = v
+            i += 2
+            continue
+        if a == "--goal":
+            v = _need(i, a)
+            if v is None:
+                _write_out(_dump_json(_error_dict("pack", "invalid_option")))
+                return 2
+            goal = v
+            i += 2
+            continue
+        if a == "--constraints":
+            v = _need(i, a)
+            if v is None:
+                _write_out(_dump_json(_error_dict("pack", "invalid_option")))
+                return 2
+            constraints = v
+            i += 2
+            continue
+        if a == "--ask":
+            v = _need(i, a)
+            if v is None or "=" not in v:
+                _write_out(_dump_json(_error_dict("pack", "invalid_option")))
+                return 2
+            key, _, val = v.partition("=")
+            ask_values[key] = val
+            i += 2
+            continue
+        if a == "--budget":
+            v = _need(i, a)
+            if v is None:
+                _write_out(_dump_json(_error_dict("pack", "invalid_option")))
+                return 2
+            try:
+                budget = int(v)
+            except ValueError:
+                _write_out(_dump_json(_error_dict("pack", "invalid_option")))
+                return 2
+            i += 2
+            continue
+        if a == "--diet":
+            diet = True
+            i += 1
+            continue
+        if a == "-o":
+            v = _need(i, a)
+            if v is None:
+                _write_out(_dump_json(_error_dict("pack", "invalid_option")))
+                return 2
+            out_path = v
+            i += 2
+            continue
+        if a == "--receipt":
+            v = _need(i, a)
+            if v is None:
+                _write_out(_dump_json(_error_dict("pack", "invalid_option")))
+                return 2
+            receipt_path = v
+            i += 2
+            continue
+        if a.startswith("--"):
+            i += 1
+            continue
+        if vault_path is None:
+            vault_path = a
+        i += 1
+
+    if vault_path is None or not roots or out_path is None:
+        _write_out(_dump_json(_error_dict("pack", "invalid_option")))
+        return 2
+
+    if _path_is_inside(out_path, vault_path):
+        _write_out(_dump_json(_error_dict("pack", "output_inside_vault")))
+        return 2
+    if Path(out_path).exists():
+        _write_out(_dump_json(_error_dict("pack", "output_exists")))
+        return 2
+    if receipt_path is not None:
+        if Path(receipt_path).exists():
+            _write_out(_dump_json(_error_dict("pack", "output_exists")))
+            return 2
+
+    result = pack_vault(
+        vault_path,
+        roots=roots,
+        hops=hops,
+        direction=direction,
+        component=component,
+        template=template,
+        values=ask_values,
+        goal=goal,
+        constraints=constraints,
+        budget_tokens=budget,
+        diet=diet,
+    )
+    if result.get("error"):
+        _write_out(_dump_json(result))
+        return 2
+
+    Path(out_path).write_bytes(result["text"].encode("utf-8"))
+    if receipt_path is not None:
+        receipt_json = (json.dumps(result["receipt"], ensure_ascii=False,
+                                   sort_keys=True, indent=2) + "\n")
+        Path(receipt_path).write_bytes(receipt_json.encode("utf-8"))
+    _emit_pack_summary(result, fmt)
+    return 0
+
+
+def _run_templates_command(rest, fmt):
+    """List the pack templates (one line per template)."""
+    templates = list_templates()
+    _emit_templates(templates, fmt)
+    return 0
+
+
+def _run_diet_command(rest, fmt):
+    """Diet one note file and write the dieted copy to a new file."""
+    in_path = None
+    out_path = None
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a == "--format":
+            i += 2
+            continue
+        if a == "-o":
+            v = rest[i + 1] if i + 1 < len(rest) else None
+            if v is None:
+                _write_out(_dump_json(_error_dict("diet", "invalid_option")))
+                return 2
+            out_path = v
+            i += 2
+            continue
+        if a.startswith("--"):
+            i += 1
+            continue
+        if in_path is None:
+            in_path = a
+        i += 1
+    if in_path is None or out_path is None:
+        _write_out(_dump_json(_error_dict("diet", "invalid_option")))
+        return 2
+    if Path(out_path).exists():
+        _write_out(_dump_json(_error_dict("diet", "output_exists")))
+        return 2
+    try:
+        data = Path(in_path).read_bytes()
+    except OSError:
+        _write_out(_dump_json(_error_dict("diet", "input_not_found")))
+        return 2
+    text, decode_reason = _decode_policy(data)
+    if decode_reason is not None:
+        _write_out(_dump_json(_error_dict("diet", "input_not_found")))
+        return 2
+    text = _normalize_text(text)
+    result = diet_text(text)
+    if result.get("error"):
+        _write_out(_dump_json(result))
+        return 2
+    Path(out_path).write_bytes(result["text"].encode("utf-8"))
+    _emit_diet_summary(result, fmt)
+    return 0
+
+
+def _run_chunks_command(rest, fmt):
+    """Split one note body into token-budgeted chunk files in a new folder."""
+    in_path = None
+    out_dir = None
+    max_tokens = None
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a == "--format":
+            i += 2
+            continue
+        if a == "--max-tokens":
+            v = rest[i + 1] if i + 1 < len(rest) else None
+            if v is None:
+                _write_out(_dump_json(_error_dict("chunks", "invalid_option")))
+                return 2
+            try:
+                max_tokens = int(v)
+            except ValueError:
+                _write_out(_dump_json(_error_dict("chunks", "invalid_option")))
+                return 2
+            i += 2
+            continue
+        if a == "-o":
+            v = rest[i + 1] if i + 1 < len(rest) else None
+            if v is None:
+                _write_out(_dump_json(_error_dict("chunks", "invalid_option")))
+                return 2
+            out_dir = v
+            i += 2
+            continue
+        if a.startswith("--"):
+            i += 1
+            continue
+        if in_path is None:
+            in_path = a
+        i += 1
+    if in_path is None or out_dir is None or max_tokens is None:
+        _write_out(_dump_json(_error_dict("chunks", "invalid_option")))
+        return 2
+    if Path(out_dir).exists():
+        _write_out(_dump_json(_error_dict("chunks", "output_exists")))
+        return 2
+    try:
+        data = Path(in_path).read_bytes()
+    except OSError:
+        _write_out(_dump_json(_error_dict("chunks", "input_not_found")))
+        return 2
+    text, decode_reason = _decode_policy(data)
+    if decode_reason is not None:
+        _write_out(_dump_json(_error_dict("chunks", "input_not_found")))
+        return 2
+    text = _normalize_text(text)
+    result = chunks(text, max_tokens)
+    if isinstance(result, dict) and "error" in result:
+        _write_out(_dump_json(result))
+        return 2
+    out_dir_path = Path(out_dir)
+    out_dir_path.mkdir(parents=True)
+    for chunk in result:
+        name = f"chunk-{chunk['index'] + 1:03d}.md"
+        (out_dir_path / name).write_bytes(chunk["text"].encode("utf-8"))
+    _emit_chunks_summary(len(result), fmt)
+    return 0
+
+
 # ---------------------------------------------------------------- editor
 
 EDITOR_ENCODINGS = ("utf-8", "cp932")
@@ -6533,6 +7043,1207 @@ def _convert_check_text(data) -> str:
             f"blocks_shifted {data['blocks_shifted']}\n")
 
 
+# ---------------------------------------------------------------- diet and chunks
+#
+# The 0.8.0 helpers: `diet_text` removes a small set of redundant characters
+# (without changing any link), and `chunks` splits a note body into a list of
+# token-budgeted atoms. Both reuse the existing block parser and link mask so
+# the rules and the rest of the tool see the same protected ranges.
+
+_FULLWIDTH_ALNUM_RE = re.compile(
+    "[\uff21-\uff3a\uff41-\uff5a\uff10-\uff19]")
+
+
+def _inline_code_spans(line):
+    """Character spans of inline code on one line (delimiters included)."""
+    spans = []
+    i = 0
+    while i < len(line):
+        if line[i] == "`":
+            j = line.find("`", i + 1)
+            if j == -1:
+                break
+            spans.append((i, j + 1))
+            i = j + 1
+        else:
+            i += 1
+    return spans
+
+
+def _link_spans(line):
+    """Character spans of links/embeds on one line (after masking code and
+    inline math). The whole `[[]]`, `![]()`, `[]()`, `(())` span is returned."""
+    masked = _mask_inline_code(line)
+    spans_math = _math_spans(masked)
+    masked = _mask_spans(masked, spans_math)
+    spans = []
+    for m in _LINK_RE.finditer(masked):
+        spans.append((m.start(), m.end()))
+    return spans
+
+
+def _extract_link_set(text):
+    """The set Φ of (link_type, target, fragment, alias) tuples a diet must
+    preserve. Inline code and inline math are masked first, then `_LINK_RE`
+    matches; the raw target is split on `|` (alias) and `#` (fragment)."""
+    result = set()
+    for line in text.split("\n"):
+        masked = _mask_inline_code(line)
+        spans_math = _math_spans(masked)
+        masked = _mask_spans(masked, spans_math)
+        for m in _LINK_RE.finditer(masked):
+            if m.group(1) is not None:
+                raw = m.group(1)[3:-2]
+                ltype = "embed"
+            elif m.group(2) is not None:
+                raw = m.group(2)
+                ltype = "wikilink"
+            elif m.group(4) is not None:
+                raw = m.group(4)
+                ltype = "markdown_link"
+            elif m.group(6) is not None:
+                raw = m.group(6)
+                ltype = "markdown_link"
+            elif m.group(7) is not None:
+                raw = m.group(7)
+                ltype = "block_ref"
+            else:
+                continue
+            alias = None
+            fragment = None
+            target = raw
+            if "|" in target:
+                target, alias = target.split("|", 1)
+            if "#" in target:
+                target, fragment = target.split("#", 1)
+            result.add((ltype, target, fragment, alias))
+    return result
+
+
+def _diet_protected_lines(text):
+    """Build the set of 1-based line numbers that are entirely protected
+    (frontmatter, code fence, math block, table, comment, indented code)."""
+    nodes, _ = _parse_document(text)
+    protected = set()
+    for node in nodes:
+        if node["type"] in ("frontmatter", "code", "math", "table",
+                            "comment", "callout", "quote", "html"):
+            for k in range(node["start"], node["end"] + 1):
+                protected.add(k)
+    # indented code: a line whose first character is a tab, or that starts
+    # with four or more spaces, is a Markdown indented code block line and is
+    # protected as a whole (its internal spacing is meaningful).
+    lines = _normalize_text(text).split("\n")
+    if lines and lines[-1] == "":
+        lines = lines[:-1]
+    for idx, line in enumerate(lines, 1):
+        if not line:
+            continue
+        if line[0] == "\t" or line.startswith("    "):
+            protected.add(idx)
+    return protected, lines
+
+
+def _diet_fullwidth_alnum(text):
+    """Rule 1: replace fullwidth ASCII letters and digits with their ASCII
+    equivalents. Returns (new_text, changed_bool). The rule is global: it does
+    not touch any protected span, because fullwidth alnum never appears inside
+    a link target the diet would rewrite (the guard catches it anyway)."""
+    changed = False
+    out = []
+    for ch in text:
+        if _FULLWIDTH_ALNUM_RE.match(ch):
+            out.append(chr(ord(ch) - 0xFEE0))
+            changed = True
+        else:
+            out.append(ch)
+    return "".join(out), changed
+
+
+def _diet_trailing_space(text, protected_lines, lines):
+    """Rule 2: strip trailing spaces and tabs from each line, but keep a
+    Markdown hard break (2+ trailing spaces when the next non-blank line is
+    non-empty). Lines in `protected_lines` are left untouched."""
+    n = len(lines)
+    out_lines = []
+    changed = False
+    for idx, line in enumerate(lines, 1):
+        if idx in protected_lines:
+            out_lines.append(line)
+            continue
+        # Find trailing whitespace (spaces and tabs only).
+        stripped = line.rstrip(" \t")
+        trailing = line[len(stripped):]
+        if not trailing:
+            out_lines.append(line)
+            continue
+        # Hard break: 2+ trailing spaces and there is a next line that is
+        # non-empty (the blank line between is allowed; the break is meaningful
+        # only when followed by content).
+        if len(trailing) >= 2:
+            # Find next non-blank line.
+            has_next = False
+            k = idx  # 0-based offset of next line
+            while k < n:
+                if lines[k].strip() != "":
+                    has_next = True
+                    break
+                k += 1
+            if has_next:
+                out_lines.append(line)
+                continue
+        if stripped != line:
+            out_lines.append(stripped)
+            changed = True
+        else:
+            out_lines.append(line)
+    if not changed:
+        return text, False
+    # Rebuild text: preserve the trailing newline shape of the input.
+    new_text = "\n".join(out_lines)
+    if text.endswith("\n"):
+        new_text += "\n"
+    return new_text, True
+
+
+def _diet_blank_runs(text, protected_lines, lines):
+    """Rule 3: collapse 2+ consecutive blank lines into 1 blank line, except
+    inside protected blocks (code fences, math blocks). The protected_lines
+    set already excludes those."""
+    n = len(lines)
+    out_lines = []
+    changed = False
+    i = 0
+    while i < n:
+        line = lines[i]
+        if line.strip() == "":
+            # Count the run of consecutive blank lines that are NOT protected.
+            # A protected blank line (inside a code fence, etc.) breaks the
+            # run and is emitted verbatim.
+            run_start = i
+            while i < n and lines[i].strip() == "" and (i + 1) not in protected_lines:
+                i += 1
+            run_len = i - run_start
+            if run_len == 0:
+                # The current blank line is protected; emit it as-is.
+                out_lines.append(lines[i])
+                i += 1
+                continue
+            keep = 1 if run_len >= 2 else run_len
+            if keep < run_len:
+                changed = True
+            for _ in range(keep):
+                out_lines.append("")
+        else:
+            out_lines.append(line)
+            i += 1
+    if not changed:
+        return text, False
+    new_text = "\n".join(out_lines)
+    if text.endswith("\n"):
+        new_text += "\n"
+    return new_text, True
+
+
+def _diet_space_runs(text, protected_lines, lines):
+    """Rule 4: collapse runs of 2+ ASCII spaces/tabs within a line into 1
+    space. Leading indentation and trailing whitespace are not touched (the
+    latter is the job of rule 2). Protected spans (inline code, inline math,
+    link spans) are kept verbatim."""
+    out_lines = []
+    changed = False
+    for idx, line in enumerate(lines, 1):
+        if idx in protected_lines:
+            out_lines.append(line)
+            continue
+        if not line:
+            out_lines.append(line)
+            continue
+        # Find leading whitespace.
+        lead_end = 0
+        while lead_end < len(line) and line[lead_end] in " \t":
+            lead_end += 1
+        # Find trailing whitespace.
+        trail_start = len(line)
+        while trail_start > lead_end and line[trail_start - 1] in " \t":
+            trail_start -= 1
+        # The "middle" is line[lead_end:trail_start].
+        middle = line[lead_end:trail_start]
+        if not middle:
+            out_lines.append(line)
+            continue
+        # Build protected spans within the middle (inline code, inline math,
+        # links). Use the original line positions.
+        protect = []
+        for s, e in _inline_code_spans(line):
+            protect.append((s, e))
+        masked = _mask_inline_code(line)
+        for s, e in _math_spans(masked):
+            protect.append((s, e))
+        masked = _mask_spans(masked, _math_spans(masked))
+        for s, e in _link_spans(line):
+            protect.append((s, e))
+        # Walk the middle, collapsing unprotected runs of 2+ spaces/tabs into
+        # a single space.
+        new_middle_chars = []
+        i = lead_end
+        while i < trail_start:
+            # Check if i is inside a protected span.
+            in_protect = False
+            for s, e in protect:
+                if s <= i < e:
+                    in_protect = True
+                    # Copy the whole protected span at once.
+                    new_middle_chars.append(line[i:e])
+                    i = e
+                    break
+            if in_protect:
+                continue
+            ch = line[i]
+            if ch in " \t":
+                # Find the run of unprotected spaces/tabs.
+                run_start = i
+                while i < trail_start and line[i] in " \t":
+                    # Stop if we enter a protected span.
+                    in_p = False
+                    for s, e in protect:
+                        if s <= i < e:
+                            in_p = True
+                            break
+                    if in_p:
+                        break
+                    i += 1
+                run_len = i - run_start
+                if run_len >= 2:
+                    new_middle_chars.append(" ")
+                    changed = True
+                else:
+                    new_middle_chars.append(line[run_start:i])
+            else:
+                new_middle_chars.append(ch)
+                i += 1
+        new_middle = "".join(new_middle_chars)
+        new_line = line[:lead_end] + new_middle + line[trail_start:]
+        out_lines.append(new_line)
+    if not changed:
+        return text, False
+    new_text = "\n".join(out_lines)
+    if text.endswith("\n"):
+        new_text += "\n"
+    return new_text, True
+
+
+def diet_text(text):
+    """The 0.8.0 diet: a deterministic, idempotent rewrite that removes a
+    small set of redundant characters without changing any link.
+
+    The four rules are applied in order: fullwidth ASCII alnum to ASCII,
+    trailing space removal (keeping hard breaks), blank-run collapse, and
+    internal space-run collapse. Each rule is guarded by the link set Φ: if
+    applying the rule changes Φ, the rule's output is discarded.
+
+    The return value carries the before/after `text_metrics`, the integer
+    `saved_tokens` and `saved_percent`, and an `applied` dict (1 per rule
+    that actually changed the text, 0 otherwise)."""
+    if not isinstance(text, str):
+        return _editor_error("invalid_option")
+    before = text_metrics(text)
+    before_tokens = before["tokens"]
+
+    # Helper that runs one rule with the link guard. Returns (new_text,
+    # applied_flag).
+    def _run_rule(rule_fn, current, *args):
+        before_links = _extract_link_set(current)
+        candidate, changed = rule_fn(current, *args)
+        if not changed:
+            return current, 0
+        after_links = _extract_link_set(candidate)
+        if after_links != before_links:
+            return current, 0
+        return candidate, 1
+
+    current = text
+    applied = {name: 0 for name in DIET_RULES}
+
+    # Rule 1: fullwidth_alnum (no protected-span dependency).
+    current, flag = _run_rule(_diet_fullwidth_alnum, current)
+    applied["fullwidth_alnum"] = flag
+
+    # Rules 2-4 need the protected line set, which depends on the current text.
+    protected, lines = _diet_protected_lines(current)
+    current, flag = _run_rule(_diet_trailing_space, current, protected, lines)
+    applied["trailing_space"] = flag
+
+    # Recompute protected/lines after rule 2 (line content may have changed).
+    protected, lines = _diet_protected_lines(current)
+    current, flag = _run_rule(_diet_blank_runs, current, protected, lines)
+    applied["blank_runs"] = flag
+
+    protected, lines = _diet_protected_lines(current)
+    current, flag = _run_rule(_diet_space_runs, current, protected, lines)
+    applied["space_runs"] = flag
+
+    after = text_metrics(current)
+    after_tokens = after["tokens"]
+    saved_tokens = max(0, before_tokens - after_tokens)
+    if before_tokens > 0:
+        saved_percent = (200 * saved_tokens + before_tokens) // (2 * before_tokens)
+    else:
+        saved_percent = 0
+    return {
+        "text": current,
+        "before": before,
+        "after": after,
+        "saved_tokens": saved_tokens,
+        "saved_percent": saved_percent,
+        "applied": applied,
+    }
+
+
+# ---- chunks -----------------------------------------------------------------
+
+_PROTECTED_ATOM_TYPES = frozenset({
+    "frontmatter", "code", "math", "table", "comment", "callout", "quote",
+    "html",
+})
+
+
+def _line_offsets(lines):
+    """Character offset of the start of each line (1-based index i maps to
+    offsets[i-1]). The final entry is `len(text)` so a slice
+    `text[offsets[a-1]:offsets[b]]` covers lines a..b inclusive."""
+    offsets = [0]
+    for line in lines[:-1]:
+        offsets.append(offsets[-1] + len(line) + 1)
+    offsets.append(sum(len(line) + 1 for line in lines[:-1]) +
+                   (len(lines[-1]) if lines else 0))
+    return offsets
+
+
+def _build_atoms(text):
+    """Split a normalized text into atoms. Returns a list of dicts with
+    keys: `start_line`, `end_line` (1-based, inclusive), `text` (the exact
+    substring of the original text). Concatenating `text` for all atoms in
+    order equals the original text."""
+    text = _normalize_text(text)
+    lines = text.split("\n")
+    # Keep the trailing '' element so a final '\n' is preserved.
+    n = len(lines)
+    offsets = _line_offsets(lines)
+
+    nodes, _ = _parse_document(text)
+    # _parse_document strips the trailing empty line from `lines`, so we
+    # rebuild lines from text to keep it.
+    nodes_sorted = sorted(nodes, key=lambda nd: nd["start"])
+
+    # Group nodes into atoms. Walk the nodes; each atom is a maximal run of
+    # consecutive non-protected nodes not separated by a blank line, possibly
+    # preceded by heading nodes. Protected nodes are always single atoms.
+    atoms = []  # list of (start_line, end_line)
+    pending_headings = []  # list of (start_line, end_line) of heading nodes
+
+    def _flush_pending_as_own_atom():
+        if pending_headings:
+            s = pending_headings[0][0]
+            e = pending_headings[-1][1]
+            atoms.append((s, e))
+            pending_headings.clear()
+
+    prev_end = 0  # end line of the previous node (0 = none)
+    for node in nodes_sorted:
+        ntype = node["type"]
+        ns, ne = node["start"], node["end"]
+        if ntype == "heading":
+            # Headings attach to the next atom; buffer them.
+            pending_headings.append((ns, ne))
+            prev_end = ne
+            continue
+        if ntype in _PROTECTED_ATOM_TYPES:
+            # Flush any pending headings as their own atom first.
+            _flush_pending_as_own_atom()
+            atoms.append((ns, ne))
+            prev_end = ne
+            continue
+        # Other node (paragraph, list_item, rule, properties): decide whether
+        # to start a new atom or extend the previous one.
+        # An atom boundary is a blank line between two non-protected nodes.
+        # If there is a blank line between prev_end and ns, start a new atom.
+        has_blank_between = False
+        if prev_end > 0:
+            for k in range(prev_end + 1, ns):
+                if 1 <= k <= n and lines[k - 1].strip() == "":
+                    has_blank_between = True
+                    break
+        if (not atoms) or has_blank_between or pending_headings:
+            # Start a new atom, attaching pending headings.
+            start = ns
+            if pending_headings:
+                start = pending_headings[0][0]
+                pending_headings.clear()
+            atoms.append((start, ne))
+        else:
+            # Extend the previous atom.
+            s, _e = atoms[-1]
+            atoms[-1] = (s, ne)
+        prev_end = ne
+
+    # Any trailing headings form their own atom.
+    _flush_pending_as_own_atom()
+
+    # If there were no nodes at all (e.g. empty text), return a single atom
+    # covering the whole text.
+    if not atoms:
+        atoms.append((1, n))
+
+    # Extend each atom's end_line to just before the next atom's start_line
+    # (so the blank lines between atoms are absorbed into the earlier atom),
+    # and the last atom's end_line to the final line of the text. This keeps
+    # the concatenation of atom texts byte-identical to the original.
+    extended = []
+    for i, (s, e) in enumerate(atoms):
+        if i + 1 < len(atoms):
+            next_start = atoms[i + 1][0]
+            new_e = next_start - 1
+        else:
+            new_e = n
+        extended.append((s, new_e))
+    atoms = extended
+
+    # Build atom dicts with text slices.
+    result = []
+    for s, e in atoms:
+        s_idx = s - 1
+        e_idx = e  # offsets[e] is the start of line e+1, or len(text) for the last
+        if e_idx >= len(offsets):
+            e_idx = len(offsets) - 1
+        chunk_text = text[offsets[s_idx]:offsets[e_idx]]
+        result.append({
+            "start_line": s,
+            "end_line": e,
+            "text": chunk_text,
+        })
+    return result
+
+
+def chunks(text, max_tokens):
+    """Split a note body into a list of token-budgeted chunks.
+
+    Each chunk is a dict with `index`, `text`, `tokens`, `oversize`,
+    `start_line`, `end_line`. Atoms are derived from `_parse_document`:
+    protected blocks (frontmatter, code, math, table, comment, callout,
+    quote, html) are single atoms; heading nodes attach to the next atom;
+    everything else is split on blank lines. Atoms are greedily packed into
+    chunks; a single atom that exceeds `max_tokens` becomes its own chunk
+    with `oversize=True`. Concatenating the `text` of all chunks in order
+    reproduces the original text (after LF normalization)."""
+    if not isinstance(text, str):
+        return _editor_error("invalid_option")
+    if not isinstance(max_tokens, int) or isinstance(max_tokens, bool) or \
+            max_tokens <= 0:
+        return _editor_error("invalid_option")
+    atoms = _build_atoms(text)
+    chunks_list = []
+    current_text = ""
+    current_start = None
+    current_end = None
+    index = 0
+
+    def _close():
+        nonlocal current_text, current_start, current_end, index
+        if current_text == "" and current_start is None:
+            return
+        chunks_list.append({
+            "index": index,
+            "text": current_text,
+            "tokens": estimate_tokens(current_text),
+            "oversize": False,
+            "start_line": current_start,
+            "end_line": current_end,
+        })
+        index += 1
+        current_text = ""
+        current_start = None
+        current_end = None
+
+    for atom in atoms:
+        atom_text = atom["text"]
+        atom_tokens = estimate_tokens(atom_text)
+        if current_text == "":
+            # Start a new chunk with this atom.
+            current_text = atom_text
+            current_start = atom["start_line"]
+            current_end = atom["end_line"]
+            # If this single atom exceeds the budget, mark oversize and close.
+            if atom_tokens > max_tokens:
+                chunks_list.append({
+                    "index": index,
+                    "text": current_text,
+                    "tokens": atom_tokens,
+                    "oversize": True,
+                    "start_line": current_start,
+                    "end_line": current_end,
+                })
+                index += 1
+                current_text = ""
+                current_start = None
+                current_end = None
+            continue
+        # Try to add this atom to the current chunk.
+        candidate = current_text + atom_text
+        if estimate_tokens(candidate) <= max_tokens:
+            current_text = candidate
+            current_end = atom["end_line"]
+        else:
+            _close()
+            current_text = atom_text
+            current_start = atom["start_line"]
+            current_end = atom["end_line"]
+            if atom_tokens > max_tokens:
+                chunks_list.append({
+                    "index": index,
+                    "text": current_text,
+                    "tokens": atom_tokens,
+                    "oversize": True,
+                    "start_line": current_start,
+                    "end_line": current_end,
+                })
+                index += 1
+                current_text = ""
+                current_start = None
+                current_end = None
+    _close()
+    return chunks_list
+
+
+# ---- pack -------------------------------------------------------------------
+#
+# The 0.8.0 pack: select notes from a vault, format each one at a chosen
+# granularity, wrap them with stable delimiters, optionally expand a template,
+# and return the materials text plus a receipt that lets `pack_verify`
+# reproduce the output byte-for-byte (every input that influences the output
+# is recorded in the receipt; note bodies never are).
+
+_TEMPLATES_DIR = Path(__file__).parent / "sieve_notes" / "templates"
+_PACK_NOTE_OPEN = "%%--note"
+_PACK_NOTE_CLOSE = "%%--end--%%"
+_PACK_PLACEHOLDER_RE = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
+
+
+def _read_template_file(path):
+    """Read a template file's frontmatter and body.
+
+    Returns (meta, body) where meta has the `name` and `description` keys and
+    body is the text after the closing `---` of the frontmatter (no leading
+    newline). When the file has no frontmatter, meta carries just the stem."""
+    text = path.read_text(encoding="utf-8")
+    if text.startswith("---"):
+        end = text.find("\n---", 3)
+        if end != -1:
+            frontmatter = text[3:end]
+            body = text[end + 4:]
+            if body.startswith("\n"):
+                body = body[1:]
+            meta = {}
+            for line in frontmatter.split("\n"):
+                if ":" in line:
+                    k, _, v = line.partition(":")
+                    meta[k.strip()] = v.strip()
+            if "name" not in meta:
+                meta["name"] = path.stem
+            if "description" not in meta:
+                meta["description"] = ""
+            return meta, body
+    return {"name": path.stem, "description": ""}, text
+
+
+def list_templates():
+    """The list of available pack templates (name and description)."""
+    out = []
+    for name in PACK_TEMPLATE_NAMES:
+        path = _TEMPLATES_DIR / f"{name}.md"
+        if not path.exists():
+            continue
+        meta, _body = _read_template_file(path)
+        out.append({"name": meta["name"], "description": meta["description"]})
+    return out
+
+
+def load_template(name):
+    """The body of one pack template (after the frontmatter).
+
+    Returns the body string, or the closed error dict `unknown_template`
+    when the name is not in the vocabulary or the file is missing."""
+    if name not in PACK_TEMPLATE_NAMES:
+        return _editor_error("unknown_template")
+    path = _TEMPLATES_DIR / f"{name}.md"
+    if not path.exists():
+        return _editor_error("unknown_template")
+    _meta, body = _read_template_file(path)
+    return body
+
+
+def _pack_extract_sections(text, requested_headings):
+    """Extract the sections of `text` whose heading text matches one of
+    `requested_headings`. A section runs from its heading line to the line
+    before the next heading at the same or higher level. Returns the joined
+    section text, or None when a requested heading is not present."""
+    nodes, _ = _parse_document(text)
+    headings = []
+    for node in nodes:
+        if node["type"] == "heading":
+            line = node["lines"][0]
+            m = _HEADING_RE.match(line)
+            if m:
+                headings.append((node["start"], len(m.group(1)),
+                                 m.group(2)))
+    lines = _normalize_text(text).split("\n")
+    if lines and lines[-1] == "":
+        lines = lines[:-1]
+    n = len(lines)
+    sections = []
+    for requested in requested_headings:
+        match_idx = None
+        for i, (start, level, title) in enumerate(headings):
+            if title == requested:
+                match_idx = i
+                break
+        if match_idx is None:
+            return None
+        start, level, _title = headings[match_idx]
+        end_line = n
+        for j in range(match_idx + 1, len(headings)):
+            next_start, next_level, _nt = headings[j]
+            if next_level <= level:
+                end_line = next_start - 1
+                break
+        sections.append("\n".join(lines[start - 1:end_line]))
+    return "\n".join(sections)
+
+
+def _pack_outline(text):
+    """The heading lines of `text`, each followed by a newline, in order."""
+    nodes, _ = _parse_document(text)
+    out = []
+    for node in nodes:
+        if node["type"] == "heading":
+            out.append(node["lines"][0] + "\n")
+    return "".join(out)
+
+
+def _pack_info_block(rel, note, body, out_count, in_count):
+    """The fixed info-granularity block: path, title, tags, link counts and
+    the text_metrics of the body."""
+    headings = note.get("headings") or []
+    title = headings[0] if headings else _note_name(rel)
+    tag_names = sorted(set(note.get("tag_data", {}).get("names", [])))
+    metrics = text_metrics(body)
+    lines = [
+        f"path: {rel}",
+        f"title: {title}",
+        f"tags: {', '.join(tag_names)}",
+        f"out_links: {out_count}",
+        f"in_links: {in_count}",
+        f"chars: {metrics['chars']}",
+        f"lines: {metrics['lines']}",
+        f"bytes: {metrics['bytes']}",
+        f"tokens: {metrics['tokens']}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _pack_diagnostic_text(vault):
+    """The diagnostic block a template substitutes at `{{context.diagnostics}}`:
+    one line per finding kind with its count, then one line per finding."""
+    diag = diagnose_vault(vault)
+    if diag.get("error"):
+        return ""
+    out = [f"{k} {diag['counts'][k]}" for k in FINDING_KINDS]
+    for finding in diag["findings"]:
+        row = f"{finding['note']}:{finding['line']} {finding['kind']}"
+        if "name" in finding:
+            row += f" {finding['name']}"
+        if "paths" in finding:
+            row += " " + ",".join(finding["paths"])
+        out.append(row)
+    return "\n".join(out) + ("\n" if out else "")
+
+
+def _pack_changes_text(diff):
+    """The diff block a template substitutes at `{{context.changes}}`:
+    the four counts first, then one line per non-same note."""
+    if not diff:
+        return ""
+    counts = diff.get("counts", {})
+    out = [f"{state} {counts.get(state, 0)}" for state in NOTE_DIFF_STATES]
+    for path, state in sorted(diff.get("notes", {}).items()):
+        if state != "same":
+            out.append(f"{state} {path}")
+    return "\n".join(out) + ("\n" if out else "")
+
+
+def _pack_substitute(template_body, materials_text, note_count, note_paths,
+                     diag_text, changes_text, goal, constraints, values):
+    """One-pass substitution of the placeholders of `template_body`.
+
+    Returns (substituted_text, error_word_or_None, unfilled_labels). Values
+    from `values` are substituted as-is; no placeholder inside a value is
+    re-expanded."""
+    unfilled = []
+    out_parts = []
+    pos = 0
+    for m in _PACK_PLACEHOLDER_RE.finditer(template_body):
+        out_parts.append(template_body[pos:m.start()])
+        label = m.group(1)
+        if label == "materials":
+            rep = materials_text
+        elif label == "note.count":
+            rep = str(note_count)
+        elif label == "note.paths":
+            rep = note_paths
+        elif label == "context.diagnostics":
+            rep = diag_text
+        elif label == "context.changes":
+            rep = changes_text
+        elif label == "goal":
+            rep = goal or ""
+        elif label == "constraints":
+            rep = constraints or ""
+        elif label.startswith("ask:"):
+            key = label[4:]
+            if key in values:
+                rep = str(values[key])
+            else:
+                unfilled.append(key)
+                rep = ""
+        elif label.startswith("ask?:"):
+            key = label[5:]
+            rep = str(values[key]) if key in values else ""
+        elif label.startswith("select:"):
+            options = label[7:].split("|")
+            key = label[7:]
+            val = values.get(key)
+            if val is not None and str(val) in options:
+                rep = str(val)
+            else:
+                rep = ""
+                for opt in options:
+                    if values.get(opt):
+                        rep = opt
+                        break
+                if not rep:
+                    unfilled.append(key)
+        else:
+            return None, "unknown_placeholder", unfilled
+        out_parts.append(rep)
+        pos = m.end()
+    out_parts.append(template_body[pos:])
+    return "".join(out_parts), None, unfilled
+
+
+def pack_vault(vault, *, roots=(), hops=0, direction="out", component=False,
+               where=(), exclude=(), default_granularity="full",
+               section_headings=None, buffers=None, template=None, values=None,
+               goal=None, constraints=None, budget_tokens=None, diet=False,
+               **kwargs):
+    """Pack a selection of notes into one materials text plus a receipt.
+
+    The selection starts at `roots`, expands to a weak component when
+    `component` is set, follows resolved links for `hops` levels in the given
+    `direction`, then keeps the notes that match every `where` predicate and
+    drops the `exclude` paths. Each selected note is formatted at
+    `default_granularity` (full, sections, outline or info), optionally run
+    through `diet_text` first, wrapped with stable delimiters and joined into
+    the materials text. When `template` is given, the materials text and the
+    other context values replace the matching placeholders of the template
+    body (one pass, no re-expansion). When `budget_tokens` is given, the
+    final text is also split into token-budgeted parts.
+
+    The return value carries the final text (with the template applied, or
+    the materials text otherwise), the per-note list (path, granularity,
+    sha256, bytes, tokens, source), the totals, the inspection and the
+    receipt (every input that influences the output; note bodies are not in
+    the receipt). On a closed-vocabulary error, the return is an error dict
+    with an `error` word of `PACK_ERROR_WORDS`."""
+    if direction not in PACK_DIRECTIONS:
+        return _editor_error("invalid_option")
+    if default_granularity not in PACK_GRANULARITIES:
+        return _editor_error("invalid_option")
+    if default_granularity == "sections" and not section_headings:
+        return _editor_error("no_sections")
+    if hops < 0 or not isinstance(hops, int) or isinstance(hops, bool):
+        return _editor_error("invalid_option")
+    root = Path(vault)
+    if not root.exists():
+        return _editor_error("input_not_found")
+    if not root.is_dir():
+        return _editor_error("not_a_directory")
+
+    loaded = _load_vault(vault)
+    notes_by_rel = {n["rel"]: n for n in loaded["notes"]}
+
+    # ---- selection: roots -> component -> hops -> where -> exclude
+    root_set = set()
+    for r in roots:
+        if r not in notes_by_rel:
+            return _editor_error("bad_selection")
+        root_set.add(r)
+    if not root_set:
+        return _editor_error("bad_selection")
+
+    rows = _resolved_rows(loaded)
+    outgoing = {}
+    incoming = {}
+    for src, _l, _lt, dst in rows:
+        if src == dst:
+            continue
+        outgoing.setdefault(src, set()).add(dst)
+        incoming.setdefault(dst, set()).add(src)
+
+    selected = set(root_set)
+    if component:
+        all_paths = sorted(notes_by_rel.keys())
+        adjacency = {}
+        for src, dsts in outgoing.items():
+            adjacency.setdefault(src, set()).update(dsts)
+            for d in dsts:
+                adjacency.setdefault(d, set()).add(src)
+        for d, srcs in incoming.items():
+            adjacency.setdefault(d, set()).update(srcs)
+            for s in srcs:
+                adjacency.setdefault(s, set()).add(d)
+        components = _weak_components(all_paths, adjacency)
+        new_selected = set()
+        for r in root_set:
+            for comp in components:
+                if r in comp:
+                    new_selected.update(comp)
+                    break
+        selected = new_selected
+
+    frontier = set(selected)
+    for _ in range(hops):
+        new_frontier = set()
+        for path in frontier:
+            if direction in ("out", "both"):
+                for tgt in outgoing.get(path, ()):
+                    if tgt not in selected:
+                        selected.add(tgt)
+                        new_frontier.add(tgt)
+            if direction in ("in", "both"):
+                for src in incoming.get(path, ()):
+                    if src not in selected:
+                        selected.add(src)
+                        new_frontier.add(src)
+        frontier = new_frontier
+        if not frontier:
+            break
+
+    if where:
+        specs = []
+        for text in where:
+            word, arg, reason = _parse_predicate(text)
+            if reason is not None:
+                return _editor_error("invalid_option")
+            specs.append((word, arg))
+        matchers, _rows = _predicate_matchers(loaded, specs)
+        selected = {rel for rel in selected
+                    if rel in notes_by_rel and
+                    all(match(notes_by_rel[rel]) for match in matchers)}
+
+    selected -= set(exclude)
+    if not selected:
+        return _editor_error("bad_selection")
+    selected_list = _fold_sorted(selected)
+
+    # ---- per-note formatting
+    section_headings = list(section_headings or [])
+    materials_parts = []
+    notes_out = []
+    total_chars = 0
+    total_lines = 0
+    total_bytes = 0
+    total_tokens = 0
+    for rel in selected_list:
+        note = notes_by_rel[rel]
+        if buffers and rel in buffers:
+            body = _normalize_text(buffers[rel])
+            source = "buffer"
+        else:
+            p = root.joinpath(*rel.split("/"))
+            data, reason = _read_note_bytes(p, DEFAULT_MAX_FILE_BYTES)
+            if reason is not None:
+                return _editor_error("input_not_found")
+            text, decode_reason = _decode_policy(data)
+            if decode_reason is not None:
+                return _editor_error("input_not_found")
+            body = _normalize_text(text)
+            source = "disk"
+        if diet:
+            body = diet_text(body)["text"]
+
+        if default_granularity == "sections":
+            formatted = _pack_extract_sections(body, section_headings)
+            if formatted is None:
+                return _editor_error("no_sections")
+        elif default_granularity == "outline":
+            formatted = _pack_outline(body)
+        elif default_granularity == "info":
+            out_count = len(outgoing.get(rel, ()))
+            in_count = len(incoming.get(rel, ()))
+            formatted = _pack_info_block(rel, note, body, out_count, in_count)
+        else:  # full
+            formatted = body
+
+        body_bytes = formatted.encode("utf-8")
+        sha = hashlib.sha256(body_bytes).hexdigest()
+        sha8 = sha[:8]
+        delimiter = (f"{_PACK_NOTE_OPEN} path={rel} "
+                     f"granularity={default_granularity} sha256={sha8}--%%\n")
+        materials_parts.append(delimiter + formatted + "\n" +
+                               _PACK_NOTE_CLOSE + "\n")
+        metrics = text_metrics(formatted)
+        total_chars += metrics["chars"]
+        total_lines += metrics["lines"]
+        total_bytes += metrics["bytes"]
+        total_tokens += metrics["tokens"]
+        notes_out.append({
+            "path": rel,
+            "granularity": default_granularity,
+            "sha256": sha,
+            "bytes": metrics["bytes"],
+            "tokens": metrics["tokens"],
+            "source": source,
+        })
+
+    materials_text = "".join(materials_parts)
+
+    # ---- template substitution (one pass, no re-expansion)
+    template_info = None
+    template_body = None
+    if template:
+        template_body = load_template(template)
+        if isinstance(template_body, dict) and "error" in template_body:
+            return template_body
+        template_sha = hashlib.sha256(
+            template_body.encode("utf-8")).hexdigest()
+        template_info = {"name": template, "sha256": template_sha}
+
+    values = dict(values or {})
+    unfilled = []
+    if template:
+        note_paths_text = "\n".join(selected_list)
+        diag_text = ""
+        if "{{context.diagnostics}}" in template_body:
+            diag_text = _pack_diagnostic_text(vault)
+        changes_text = ""
+        prev_receipt = values.get("_previous_receipt")
+        if prev_receipt is not None and \
+                "{{context.changes}}" in template_body:
+            current_receipt_stub = {
+                "notes": [{"path": n["path"], "sha256": n["sha256"]}
+                          for n in notes_out],
+            }
+            changes_text = _pack_changes_text(
+                pack_diff(prev_receipt, current_receipt_stub))
+        substituted, error, unfilled = _pack_substitute(
+            template_body, materials_text, len(notes_out), note_paths_text,
+            diag_text, changes_text, goal or "", constraints or "", values)
+        if error == "unknown_placeholder":
+            return _editor_error("unknown_placeholder")
+        if unfilled:
+            return _editor_error("ask_missing")
+        final_text = substituted
+    else:
+        final_text = materials_text
+
+    # ---- budget split
+    parts = None
+    over_budget_indices = []
+    if budget_tokens is not None:
+        if (not isinstance(budget_tokens, int) or isinstance(budget_tokens, bool)
+                or budget_tokens <= 0):
+            return _editor_error("invalid_option")
+        chunk_list = chunks(final_text, budget_tokens)
+        if isinstance(chunk_list, dict) and "error" in chunk_list:
+            return chunk_list
+        parts = chunk_list
+        for c in parts:
+            if c.get("oversize"):
+                over_budget_indices.append(c["index"])
+
+    # ---- inspection
+    outside_paths = set()
+    for rel in selected_list:
+        for tgt in outgoing.get(rel, ()):
+            if tgt not in selected:
+                outside_paths.add(tgt)
+    broken_paths = set()
+    for rel in selected_list:
+        note = notes_by_rel[rel]
+        for line_no, link_type, raw_target in note["links"]:
+            state, _target = _resolve_one(link_type, raw_target, rel,
+                                          loaded["index"])
+            if state != "resolved":
+                broken_paths.add(rel)
+                break
+    inspection = {
+        "outside_reference": {"count": len(outside_paths),
+                              "paths": _fold_sorted(outside_paths)},
+        "broken_link": {"count": len(broken_paths),
+                        "paths": _fold_sorted(broken_paths)},
+        "placeholder_unfilled": {"count": len(unfilled),
+                                 "labels": list(unfilled)},
+        "over_budget": {"count": len(over_budget_indices),
+                        "indices": over_budget_indices},
+    }
+
+    # ---- totals and output
+    totals = {
+        "notes": len(notes_out),
+        "chars": total_chars,
+        "lines": total_lines,
+        "bytes": total_bytes,
+        "tokens": total_tokens,
+    }
+    output_bytes = final_text.encode("utf-8")
+    output_sha = hashlib.sha256(output_bytes).hexdigest()
+    output_tokens = estimate_tokens(final_text)
+
+    receipt = {
+        "engine_version": NOTES_VERSION,
+        "selection": {
+            "roots": list(roots),
+            "hops": hops,
+            "direction": direction,
+            "component": bool(component),
+            "where": list(where),
+            "exclude": list(exclude),
+        },
+        "granularity": {n["path"]: n["granularity"] for n in notes_out},
+        "section_headings": section_headings,
+        "diet": bool(diet),
+        "template": template_info,
+        "goal": goal or "",
+        "constraints": constraints or "",
+        "values": values,
+        "notes": [{"path": n["path"], "sha256": n["sha256"],
+                   "source": n["source"]} for n in notes_out],
+        "output": {"sha256": output_sha, "tokens": output_tokens},
+    }
+
+    result = {
+        "text": final_text,
+        "notes": notes_out,
+        "totals": totals,
+        "inspection": inspection,
+        "receipt": receipt,
+    }
+    if parts is not None:
+        result["parts"] = parts
+    return result
+
+
+def _coerce_receipt(receipt):
+    """Accept a receipt as a dict or a JSON string and return a dict."""
+    if isinstance(receipt, str):
+        return json.loads(receipt)
+    return receipt
+
+
+def pack_verify(vault, receipt):
+    """Re-run `pack_vault` with the parameters recorded in `receipt` and
+    compare the output.
+
+    Returns `{"result": "reproduced", "causes": []}` when every disk note's
+    sha256 still matches, no buffer note was used, the template body's sha256
+    still matches and the output sha256 still matches. Otherwise returns
+    `{"result": "changed", "causes": [...]}` with one cause per change
+    (note_changed, note_missing, template_changed, buffer_not_verifiable)."""
+    receipt = _coerce_receipt(receipt)
+    sel = receipt.get("selection", {})
+    gran_map = receipt.get("granularity", {})
+    granularities = set(gran_map.values())
+    default_granularity = granularities.pop() if len(granularities) == 1 \
+        else "full"
+    section_headings = receipt.get("section_headings") or None
+    template_info = receipt.get("template")
+    values = receipt.get("values", {})
+    goal = receipt.get("goal", "")
+    constraints = receipt.get("constraints", "")
+    diet = receipt.get("diet", False)
+
+    result = pack_vault(
+        vault,
+        roots=sel.get("roots", ()),
+        hops=sel.get("hops", 0),
+        direction=sel.get("direction", "out"),
+        component=sel.get("component", False),
+        where=sel.get("where", ()),
+        exclude=sel.get("exclude", ()),
+        default_granularity=default_granularity,
+        section_headings=section_headings,
+        buffers=None,
+        template=template_info["name"] if template_info else None,
+        values=dict(values),
+        goal=goal,
+        constraints=constraints,
+        budget_tokens=None,
+        diet=diet,
+    )
+    if "error" in result:
+        return {"result": "changed",
+                "causes": [{"type": "note_missing", "path": ""}]}
+
+    causes = []
+    receipt_notes = {n["path"]: n for n in receipt.get("notes", [])}
+    result_notes = {n["path"]: n for n in result["notes"]}
+    for path, r_note in receipt_notes.items():
+        if r_note.get("source") == "buffer":
+            causes.append({"type": "buffer_not_verifiable", "path": path})
+            continue
+        if path not in result_notes:
+            causes.append({"type": "note_missing", "path": path})
+        elif result_notes[path]["sha256"] != r_note["sha256"]:
+            causes.append({"type": "note_changed", "path": path})
+    if template_info:
+        result_template = result["receipt"].get("template")
+        if result_template and result_template["sha256"] != \
+                template_info.get("sha256"):
+            causes.append({"type": "template_changed", "path": ""})
+
+    receipt_output = receipt.get("output", {})
+    output_matches = (result["receipt"]["output"]["sha256"] ==
+                      receipt_output.get("sha256"))
+    if not causes and output_matches:
+        return {"result": "reproduced", "causes": []}
+    return {"result": "changed", "causes": causes}
+
+
+def pack_diff(receipt_a, receipt_b):
+    """Compare two receipts note by note.
+
+    Returns `{"notes": {relpath: state, ...}, "counts": {...}}` where state
+    is one of `NOTE_DIFF_STATES` (added, removed, changed, same)."""
+    receipt_a = _coerce_receipt(receipt_a)
+    receipt_b = _coerce_receipt(receipt_b)
+    notes_a = {n["path"]: n["sha256"] for n in receipt_a.get("notes", [])}
+    notes_b = {n["path"]: n["sha256"] for n in receipt_b.get("notes", [])}
+    notes_out = {}
+    counts = {state: 0 for state in NOTE_DIFF_STATES}
+    for path in sorted(set(notes_a) | set(notes_b)):
+        if path not in notes_a:
+            state = "added"
+        elif path not in notes_b:
+            state = "removed"
+        elif notes_a[path] != notes_b[path]:
+            state = "changed"
+        else:
+            state = "same"
+        notes_out[path] = state
+        counts[state] += 1
+    return {"notes": notes_out, "counts": counts}
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if "--version" in argv:
@@ -6850,6 +8561,14 @@ def main(argv=None) -> int:
         return _run_apply_command(rest, fmt)
     if cmd == "undo":
         return _run_undo_command(rest, fmt)
+    if cmd == "pack":
+        return _run_pack_command(rest, fmt)
+    if cmd == "templates":
+        return _run_templates_command(rest, fmt)
+    if cmd == "diet":
+        return _run_diet_command(rest, fmt)
+    if cmd == "chunks":
+        return _run_chunks_command(rest, fmt)
 
     _write_out(_dump_json(_error_dict(cmd, "invalid_option")))
     return 2

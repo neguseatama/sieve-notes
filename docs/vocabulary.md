@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.7.1 are limited to the
+The words that appear in the output of Sieve Notes 0.8.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -276,6 +276,32 @@ carries `candidates` (the ascending candidate paths). See
 `same`, `differs`. The check also reports `blocks_shifted` (the number of
 blocks that do not line up after the round trip). See `docs/convert.md`.
 
+## Pack, diet and chunks words (0.8.0, closed sets)
+
+The 0.8.0 commands add these closed sets; no other word is emitted. See
+`docs/pack.md` and `docs/tokens.md`.
+
+- Diet rules (exactly four): `fullwidth_alnum`, `trailing_space`,
+  `blank_runs`, `space_runs`.
+- Pack granularities (exactly four): `full`, `sections`, `outline`, `info`.
+- Pack directions (exactly three): `out`, `in`, `both`.
+- Pack inspection words (exactly four): `outside_reference`, `broken_link`,
+  `placeholder_unfilled`, `over_budget`.
+- Pack verify words (exactly two): `reproduced`, `changed`.
+- Pack verify causes (exactly four): `note_changed`, `note_missing`,
+  `template_changed`, `buffer_not_verifiable`.
+- Pack error words (exactly seven): `no_sections`, `unknown_template`,
+  `unknown_placeholder`, `ask_missing`, `bad_selection`, `output_exists`,
+  `output_inside_vault`.
+- Pack placeholder words (exactly seven): `materials`, `note.count`,
+  `note.paths`, `context.diagnostics`, `context.changes`, `goal`,
+  `constraints`. The `ask:LABEL`, `ask?:LABEL` and `select:A|B|C` forms
+  carry the user-supplied label or options; a missing one is reported as
+  `ask_missing`.
+- Pack template names (exactly eleven): `basic`, `check`, `transform`,
+  `rewrite`, `research`, `design`, `triage`, `summarize`, `document`,
+  `math_verify`, `fix_from_diff`.
+
 ## Exit codes
 
 - `index`: 0 = ran / 1 = with `--strict`, at least one of `broken`,
@@ -294,6 +320,13 @@ blocks that do not line up after the round trip). See `docs/convert.md`.
 - `plan`: 0 = printed / 1 = with `--strict` and `--rules`, at least one
   `move` or `blocked_collision` / 2 = cannot run.
 - `tags`: **0 = printed / 2 = cannot run** (1 is not used).
+- `pack`: 0 = the materials file (and the optional receipt) were written /
+  2 = cannot run (any `PACK_ERROR_WORDS`, plus the reused `input_not_found`,
+  `not_a_directory`, `invalid_option`).
+- `pack --verify`: 0 = reproduced / 1 = changed / 2 = cannot run.
+- `templates`: **0 = listed / 2 = cannot run** (1 is not used).
+- `diet`: 0 = the dieted file was written / 2 = cannot run.
+- `chunks`: 0 = the chunk files were written / 2 = cannot run.
 
 ## Output contract (`notes_version: 1`)
 
@@ -322,8 +355,18 @@ blocks that do not line up after the round trip). See `docs/convert.md`.
   figure).
 - `graph` never writes a file without `-o`; with `-o` it writes exactly the
   one named new file. `plan` never writes a file and never moves one.
-  `tags` never writes a file.
+  `tags` never writes a file. `pack` writes the materials file and an
+  optional receipt file (both new; an existing file is `output_exists`, a
+  materials file inside the vault is `output_inside_vault`); the materials
+  body and the input values never reach stdout or stderr. `diet` writes the
+  dieted copy; `chunks` writes the chunk files into a new folder.
 - Error words added in 0.3.0: `too_many_nodes` (the node count exceeds
   `--max-nodes`) and `invalid_rules` (a defective rules line; the error
   carries `line` and `reason`). The existing `input_not_found`,
   `not_a_directory`, `invalid_option` and `output_exists` are reused.
+- The 0.8.0 functions `pack_vault`, `pack_verify`, `pack_diff`,
+  `list_templates`, `load_template`, `diet_text`, `chunks`,
+  `estimate_tokens` and `text_metrics` are public; `pack_vault` returns
+  the final `text`, the per-note `notes`, the `totals`, the `inspection`
+  and the `receipt` (every input that influences the output; note bodies
+  are not in the receipt).

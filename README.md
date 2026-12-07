@@ -1,9 +1,12 @@
-# Sieve Notes v0.7.1
+# Sieve Notes v0.8.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
 A command-line tool that reads a folder of Markdown notes (the vault of a
-note-taking app, called a vault below) and deterministically produces:
+note-taking app, called a vault below) and deterministically produces
+observations, plans, conversions, the safe execution of plans, the editor
+engine an editor program uses, and the materials an AI can read from a
+selection of notes:
 
 1. **Note relation observation** — the list of notes, links, backlinks,
    broken links, and orphan notes.
@@ -28,6 +31,12 @@ note-taking app, called a vault below) and deterministically produces:
    recovery files outside the vault, incremental observation that always
    agrees with the whole-vault view, and a token size estimate for the
    display.
+10. **Packing materials for an AI** — `pack` selects notes from a vault,
+    wraps each one at a chosen granularity behind stable delimiters, writes
+    a materials file outside the vault and a receipt that reproduces the
+    output byte for byte; `templates` lists the bundled templates, `diet`
+    writes a leaner copy of one note, and `chunks` splits one note body
+    into token-budgeted chunk files.
 
 It runs on the standard library alone (no runtime dependencies).
 Python 3.10 or later. It works offline and sends no telemetry.
@@ -452,6 +461,20 @@ orphan => lonely
   `--order-file FILE`, `--reverse`, `--strict`, `--explain` with `--rules`).
 - `sieve-notes tags PATH` — the tag counts
   (`--notes`, `--no-names`, `--include-hidden-dirs`).
+- `sieve-notes pack PATH --root REL [--root REL ...] [--hops N]
+  [--direction out|in|both] [--component] [--template NAME] [--goal TEXT]
+  [--constraints TEXT] [--ask LABEL=VALUE ...] [--budget N] [--diet]
+  -o OUT [--receipt FILE]` — packs a selection of notes into one materials
+  file (the materials body and the input values go to the file, not to
+  stdout; the count and the inspection counts are printed). `pack --verify
+  RECEIPT PATH` re-runs a receipt against the vault and exits 0 when the
+  output is reproduced, 1 when it changed.
+- `sieve-notes templates` — the pack templates (name and description, one
+  per line).
+- `sieve-notes diet FILE -o OUT` — a leaner copy of one note (the link set
+  is unchanged; the saved tokens are printed).
+- `sieve-notes chunks FILE --max-tokens N -o DIR` — splits one note body
+  into token-budgeted chunk files (`chunk-001.md`, `chunk-002.md`, ...).
 - `sieve-notes --self-check` — verifies the bundled small sample
   (exit codes 0 / 1 / 2).
 
@@ -468,7 +491,11 @@ values the whole-vault observation prints, and `estimate_tokens` gives
 the display a size guide. `text_metrics` measures the body in four
 integers (characters, lines, bytes as saved, tokens), and the vault
 listings `note_paths` / `attachment_paths` hand a folder tree its files.
-`docs/editor.md` documents the contract.
+The 0.8.0 pack helpers are library functions too: `pack_vault` /
+`pack_verify` / `pack_diff` / `list_templates` / `load_template` /
+`diet_text` / `chunks` carry the same contract. `docs/editor.md` and
+`docs/pack.md` document the contracts; `docs/tokens.md` documents the
+token estimate, the body measurement and the diet.
 
 ## Supported formats
 
@@ -493,9 +520,11 @@ check), `docs/graph.md` (the link graph and its components),
 `docs/plan.md` (the placement and order plans),
 `docs/tags.md` (the tags and the `tag:` predicate),
 `docs/diagnose.md` (the health findings), `docs/find.md` (the predicate
-search), `docs/diff.md` (the vault comparison) and `docs/editor.md` (the
+search), `docs/diff.md` (the vault comparison), `docs/editor.md` (the
 editor engine: safe reading and writing, recovery, incremental
-observation).
+observation), `docs/tokens.md` (the token estimate, the body measurement
+and the diet) and `docs/pack.md` (the materials pack, the receipt, the
+templates and the inspection).
 
 ## License
 
