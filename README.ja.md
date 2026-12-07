@@ -1,9 +1,11 @@
-# Sieve Notes v0.7.1
+# Sieve Notes v0.8.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
 Markdown のノートを集めたフォルダ（ノート用アプリの保管庫。以下 vault）を
-読み、観測・計画・変換を、決定論的に出すコマンドラインの道具です。
+読み、観測・計画・変換・計画の安全な実行・エディタのためのエンジン、
+そして選んだノートから AI に渡す素材までを、決定論的に出すコマンドラインの
+道具です。
 
 1. **ノートの関係の観測** — 一覧・リンク・被リンク・切れたリンク・孤立したノート。
 2. **ブロックの木** — 見出し・段落・リスト・コード・表などを、閉じた語彙の木に落とします（本文は出しません）。
@@ -14,6 +16,7 @@ Markdown のノートを集めたフォルダ（ノート用アプリの保管�
 7. **vault の所見と比較** — 手を入れる前に直すべき所見の一覧（`diagnose`）、述語に合うノートの一覧（`find`）、2 つの vault の観察の比較（`diff`）。
 8. **計画の安全な実行** — `apply` は `plan --rules` の置き場所を実行し、切れるリンクを書き直します（既定は予行、`undo` 用のログ付き）。すべてのリンクは同じノートを指し続けます。
 9. **エディタのためのエンジン** — エディタとなるプログラムが使うライブラリの核：本文以外のバイトを 1 つも変えずにノートを開き・保存し・作成し、vault の外に復旧用ファイルを置き、全体の観測と同じ値で 1 ノートずつのリンクの状態を出し、表示用のトークンの目安を出せます。
+10. **AI に渡す素材の梱包** — `pack` は vault からノートを選び、決まった区切りで包んで 1 つの素材ファイルを vault の外に書き出し、出力をバイト単位で再現できる receipt を残します。`templates` は同梱のテンプレートを一覧し、`diet` は 1 つのノートの無駄を省いた複製を書き出し、`chunks` は 1 つのノートをトークン数で割った chunk ファイル群に分けます。
 
 標準ライブラリだけで動きます（実行時の依存は 1 つもありません）。
 Python 3.10 以上。オフラインで動き、利用の記録を送りません。
@@ -433,6 +436,21 @@ orphan => lonely
   `--order-file FILE`、`--reverse`、`--strict`、`--rules` と併せて `--explain`）。
 - `sieve-notes tags PATH` — タグの件数
   （`--notes`、`--no-names`、`--include-hidden-dirs`）。
+- `sieve-notes pack PATH --root REL [--root REL ...] [--hops N]
+  [--direction out|in|both] [--component] [--template NAME] [--goal TEXT]
+  [--constraints TEXT] [--ask LABEL=VALUE ...] [--budget N] [--diet]
+  -o OUT [--receipt FILE]` — 選んだノートを 1 つの素材ファイルに梱包
+  します（素材の本文と入力値はファイルに書かれ、標準出力には出ません。
+  件数と所見の件数だけを出します）。`pack --verify RECEIPT PATH` は
+  receipt を vault に再実行し、出力が再現されれば 0、変わっていれば 1
+  で終わります。
+- `sieve-notes templates` — 梱包用テンプレートの一覧（名前と説明を 1 行
+  ずつ）。
+- `sieve-notes diet FILE -o OUT` — 1 つのノートの無駄を省いた複製を書き
+  出します（リンクの集合は変わりません。省いたトークン数を出します）。
+- `sieve-notes chunks FILE --max-tokens N -o DIR` — 1 つのノートを
+  トークン数で割った chunk ファイル群（`chunk-001.md`、`chunk-002.md`、…）
+  を新しいフォルダに書き出します。
 - `sieve-notes --self-check` — 同梱の小さな試料で、観測と変換が
   期待どおりか確かめます（終了符号 0 / 1 / 2）。
 
@@ -447,8 +465,11 @@ Python からは `index_vault` / `diagnose_vault` / `find_vault` /
 `rebuild`）は全体の観測と同じ値を 1 ノートずつで出し、`estimate_tokens`
 は表示用の目安を出します。`text_metrics` は本文を 4 つの整数（文字数・
 行数・保存時のバイト数・トークン）で測り、`note_paths` /
-`attachment_paths` の一覧はフォルダの木にファイルを渡します。契約の
-詳細は `docs/editor.md` にあります。
+`attachment_paths` の一覧はフォルダの木にファイルを渡します。
+0.8.0 の梱包の補助関数もライブラリ関数です: `pack_vault` / `pack_verify` /
+`pack_diff` / `list_templates` / `load_template` / `diet_text` / `chunks`
+が同じ契約を返します。契約の詳細は `docs/editor.md` と `docs/pack.md` に、
+トークンの見積もりと本文の測定と diet は `docs/tokens.md` にあります。
 
 ## 対応する書式
 
@@ -474,7 +495,9 @@ Python からは `index_vault` / `diagnose_vault` / `find_vault` /
 `docs/tags.md`（タグと `tag:` 述語）・
 `docs/diagnose.md`（vault の所見）・`docs/find.md`（述語での一覧）・
 `docs/diff.md`（vault の比較）・`docs/editor.md`（エディタのための
-エンジン: 安全な読み書きと復旧と増分観測）。
+エンジン: 安全な読み書きと復旧と増分観測）・`docs/tokens.md`
+（トークンの見積もりと本文の測定と diet）・`docs/pack.md`（素材の梱包・
+receipt・テンプレート・所見）。
 
 ## ライセンス
 

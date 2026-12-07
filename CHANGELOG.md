@@ -1,3 +1,12 @@
+## [0.8.0] - 2026-12-07
+
+### Added
+
+- The `pack` command selects notes from a vault, wraps each one at a chosen granularity (`full`, `sections`, `outline`, `info`) behind the stable `%%--note …--%%` / `%%--end--%%` delimiters, optionally expands one of the eleven bundled templates (`basic`, `check`, `transform`, `rewrite`, `research`, `design`, `triage`, `summarize`, `document`, `math_verify`, `fix_from_diff`), writes the materials file outside the vault (`-o`; `output_exists` if it already exists, `output_inside_vault` if it sits inside the vault), and writes an optional receipt (`--receipt`) that records every input that influences the output (the selection, the granularity, the template, the goal, the constraints and the values; note bodies are not in the receipt). The selection follows the eight predicates of `plan` (`--where`), the `--root` paths, `--hops`, `--direction` and `--component`, and the closed `PACK_INSPECTION_WORDS` (`outside_reference`, `broken_link`, `placeholder_unfilled`, `over_budget`) are reported. `pack --verify RECEIPT PATH` re-runs a receipt against the vault and exits 0 when the output is reproduced byte for byte, 1 when it changed (`note_changed`, `note_missing`, `template_changed`, `buffer_not_verifiable`).
+- The `diet` command writes a leaner copy of one note: `diet_text` applies four guarded rules (`fullwidth_alnum`, `trailing_space`, `blank_runs`, `space_runs`) that remove redundant characters without changing any link (the link set Φ is checked rule by rule), and the saved tokens and the saved percent are printed. The same `--diet` flag of `pack` runs the diet on each selected note before formatting.
+- The `chunks` command splits one note body into token-budgeted chunk files (`chunk-001.md`, `chunk-002.md`, ...) in a new folder: `chunks` reuses the block parser so protected blocks (frontmatter, code, math, table, comment, callout, quote, html) stay whole, headings attach to the next atom, and a single atom that exceeds the budget becomes its own `oversize` chunk.
+- The `templates` command lists the eleven pack templates (name and description, one per line). `estimate_tokens` (the formula `T = ceil((ASCII_count + 6 * non_ASCII_count) / 4)`, an empty text is 0) and `text_metrics` (the four integer keys `chars`, `lines`, `bytes`, `tokens`) are public; `docs/tokens.md` documents the formulas and the diet, `docs/pack.md` documents the material format, the receipt, the templates and the inspection, and `docs/vocabulary.md` lists the new closed word sets.
+
 ## [0.7.1] - 2026-12-05
 
 ### Added
