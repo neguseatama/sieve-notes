@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.9.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.10.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -58,6 +58,13 @@ Command-line tool and library for Markdown note vaults.
                                       is a dry run; `--execute` writes and
                                       requires `--undo-log FILE` outside the
                                       vault.
+- `tasks PATH`   : the task items of a vault (counts only by default; the task
+                                      text is never emitted).
+- `export-html PATH NOTE --out DIR`: writes one self-contained HTML file per
+                                      note call (a fixed minimal style, no
+                                      scripts, no external resources, no
+                                      timestamps; the original `.md` file is
+                                      never touched).
 - `--self-check` : verifies the bundled small sample.
 
 Principles: standard library only, deterministic, observation rather than judgment,
@@ -79,7 +86,7 @@ import unicodedata
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.9.0"
+__version__ = "0.10.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -98,7 +105,8 @@ SHAPE_WORDS = ("list_became_paragraphs", "ordered_list_became_bullets",
                "lists_merged")
 FINDING_KINDS = ("broken_link", "ambiguous_link", "fragment_missing",
                  "orphan_note", "duplicate_name", "empty_note",
-                 "skipped_file")
+                 "skipped_file", "heading_jump", "fence_no_language",
+                 "missing_front_key")
 LINK_REASONS = ("no_such_note", "no_such_attachment", "empty_target",
                 "no_such_block_id", "heading_missing", "block_id_missing",
                 "several_notes", "several_attachments",
@@ -155,6 +163,14 @@ RECOVERY_REJECTS = ("recovery_inside_vault",)
 # ---- 0.9.0: the rename vocabulary (closed sets)
 RENAME_ERROR_WORDS = ("not_found", "case_only", "target_exists")
 
+# ---- 0.10.0: the markdown-checks, tasks and export-html vocabulary
+DIAGNOSE_CHECKS = ("markdown",)
+TASK_KINDS = ("open", "done", "other")
+EXPORT_HTML_ON_EXISTS = ("error", "overwrite", "alias")
+EXPORT_HTML_ERROR_WORDS = ("input_not_found", "not_a_directory",
+                           "output_exists", "output_inside_vault",
+                           "invalid_option")
+
 # ---------------------------------------------------------------- reading
 
 
@@ -201,6 +217,7 @@ _ORDERED_RE = re.compile(r"^(\s*)(\d{1,9}[.)]) (.*)$")
 _BLOCK_ID_TAIL_RE = re.compile(r"\^([A-Za-z0-9][A-Za-z0-9-]*)\s*$")
 _CALLOUT_RE = re.compile(r"^>\s*\[!([A-Za-z][A-Za-z0-9-]*)\]([+-]?)")
 _SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*:")
+_TASK_MARKER_RE = re.compile(r"^\[(.)\] ")
 
 
 def _indent_units(line: str) -> int:
@@ -2259,7 +2276,7 @@ def _self_check():
             if again_back["output_text"].encode("utf-8") != \
                     back["output_text"].encode("utf-8"):
                 return 1, "P2 fixed point mismatch"
-            for words, expected in ((FINDING_KINDS, 7), (LINK_REASONS, 9),
+            for words, expected in ((FINDING_KINDS, 10), (LINK_REASONS, 9),
                                     (NOTE_DIFF_STATES, 4),
                                     (ROUND_TRIP_RESULTS, 2),
                                     (ACTION_WORDS, 5),
@@ -2468,6 +2485,46 @@ def _self_check():
             qtypes = sorted({q["type"] for q in rc["quotes"]})
             if qtypes != ["blockquote", "bracket"]:
                 return 1, f"reply quote types {qtypes}"
+            # ---- 0.10.0: the markdown-checks, tasks and export-html
+            # vocabulary counts, plus one tasks count and one html render
+            for words, expected in ((DIAGNOSE_CHECKS, 1),
+                                    (TASK_KINDS, 3),
+                                    (EXPORT_HTML_ON_EXISTS, 3),
+                                    (EXPORT_HTML_ERROR_WORDS, 5)):
+                if len(words) != expected or len(set(words)) != expected:
+                    return 1, f"vocabulary {words[0]}"
+            write_vault_files(root, {
+                "tasks-check.md": (
+                    "# tasks\n"
+                    "- [ ] open\n"
+                    "- [x] done\n"
+                    "- [X] done 2\n"
+                    "- [-] other\n"
+                ),
+            })
+            tdata = tasks_vault(str(root))
+            if tdata["totals"]["open"] < 1 or tdata["totals"]["done"] < 2 \
+                    or tdata["totals"]["other"] < 1:
+                return 1, "tasks_vault counts"
+            html = render_html_body(
+                "# heading\n\nparagraph `code` **bold**.\n")
+            if "<code>code</code>" not in html or \
+                    "<strong>bold</strong>" not in html or \
+                    "<h1 " not in html:
+                return 1, "render_html_body"
+            with tempfile.TemporaryDirectory() as hd:
+                out_root = Path(hd)
+                exp = export_html(str(root), "tasks-check.md", str(out_root))
+                if exp.get("error") or exp["exit_code"] != 0:
+                    return 1, "export_html"
+                html_bytes = (out_root / "tasks-check.html").read_bytes()
+                if b"<script" in html_bytes or b"<!doctype" not in html_bytes:
+                    return 1, "export_html content"
+                # the original note is untouched
+                if (root / "tasks-check.md").read_bytes() != \
+                        b"# tasks\n- [ ] open\n- [x] done\n- [X] done 2\n" \
+                        b"- [-] other\n":
+                    return 1, "export_html modified source"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -2730,6 +2787,90 @@ def tags_vault(path, *, include_hidden_dirs=False, no_names=False,
             note_tags.append({"path": note["rel"], "tags": tags})
         result["note_tags"] = note_tags
     return result
+
+
+def _task_items_of(note):
+    """(line_no, kind) for each task item of one note, in scan order.
+
+    A task item is a list item whose content starts with ``[c] `` where
+    ``c`` is a single character; ``[ ]`` is `open`, ``[x]``/``[X]`` is
+    `done`, anything else is `other`. List items inside code fences,
+    comments and math blocks are excluded by the block parser; the
+    dialect of the note decides which parser is used.
+    """
+    if "lines" not in note:
+        return []
+    text = "\n".join(note["lines"])
+    dialect = note.get("dialect") or detect_dialect(text)
+    if dialect == "outline":
+        nodes, _ = _parse_outline(text)
+        node_view = [nd for nd, _parent in _flatten_outline(nodes)]
+    else:
+        nodes, _ = _parse_document(text)
+        node_view = nodes
+    out = []
+    for node in node_view:
+        if node["type"] != "list_item":
+            continue
+        content = node.get("content") or ""
+        m = _TASK_MARKER_RE.match(content)
+        if not m:
+            continue
+        char = m.group(1)
+        if char == " ":
+            kind = "open"
+        elif char in ("x", "X"):
+            kind = "done"
+        else:
+            kind = "other"
+        out.append((node["start"], kind))
+    return out
+
+
+def tasks_vault(path, *, include_hidden_dirs=False,
+                max_file_bytes=DEFAULT_MAX_FILE_BYTES,
+                max_files=DEFAULT_MAX_FILES, no_names=False):
+    """Observe the task items of a vault (the same shape as the CLI).
+
+    A task item is a list item whose first character after the list
+    marker is ``[ ]`` (open), ``[x]``/``[X]`` (done) or ``[c]`` with any
+    other single character (other), followed by a space. The task text
+    is never emitted; only the counts and the line numbers per note are.
+    The vault is only read.
+    """
+    root = Path(path)
+    if not root.exists():
+        return _error_dict("tasks", "input_not_found")
+    if not root.is_dir():
+        return _error_dict("tasks", "not_a_directory")
+    loaded = _load_vault(path, include_hidden_dirs=include_hidden_dirs,
+                        max_file_bytes=max_file_bytes, max_files=max_files)
+    notes_out = []
+    open_total = done_total = other_total = 0
+    for note in sorted(loaded["notes"], key=lambda n: n["rel"]):
+        open_c = done_c = other_c = 0
+        lines_out = []
+        for line_no, kind in _task_items_of(note):
+            if kind == "open":
+                open_c += 1
+            elif kind == "done":
+                done_c += 1
+            else:
+                other_c += 1
+            lines_out.append(line_no)
+        if open_c or done_c or other_c:
+            notes_out.append({"note": note["rel"], "open": open_c,
+                              "done": done_c, "other": other_c,
+                              "lines": lines_out})
+        open_total += open_c
+        done_total += done_c
+        other_total += other_c
+    return {"notes_version": NOTES_VERSION, "command": "tasks",
+            "totals": {"notes": len(loaded["notes"]),
+                       "notes_with_tasks": len(notes_out),
+                       "open": open_total, "done": done_total,
+                       "other": other_total},
+            "notes": notes_out, "exit_code": 0}
 
 
 def _frontmatter_values(lines):
@@ -4138,18 +4279,35 @@ def _run_plan_command(rest, fmt):
 
 def diagnose_vault(path, *, include_hidden_dirs=False,
                    max_file_bytes=DEFAULT_MAX_FILE_BYTES,
-                   max_files=DEFAULT_MAX_FILES, no_names=False):
+                   max_files=DEFAULT_MAX_FILES, no_names=False,
+                   checks=(), require_keys=()):
     """Observe the health findings of a vault (the same shape as the CLI).
 
     One finding per broken or ambiguous link, per missing fragment, per
     orphan note, per group of notes that share a name, per note without any
     non-blank character and per skipped file. Nothing is written.
+
+    With ``checks`` containing ``"markdown"`` the report also carries the
+    ``heading_jump`` and ``fence_no_language`` findings (a heading that
+    jumps two or more levels deeper than the previous heading, and a code
+    fence whose opening line carries no language). With ``require_keys``
+    the report also carries one ``missing_front_key`` finding per note
+    whose frontmatter is missing a required key. The new kinds appear
+    after the existing seven in ``FINDING_KINDS`` and in ``counts``; when
+    both keyword arguments are empty (the default) the output is
+    byte-identical to the version without them.
     """
     root = Path(path)
     if not root.exists():
         return _error_dict("diagnose", "input_not_found")
     if not root.is_dir():
         return _error_dict("diagnose", "not_a_directory")
+    markdown_check = "markdown" in checks
+    active_kinds = list(FINDING_KINDS[:7])
+    if markdown_check:
+        active_kinds.extend(FINDING_KINDS[7:9])
+    if require_keys:
+        active_kinds.append("missing_front_key")
     files, excluded_dirs, symlink_skipped, symlink_rels = _walk_vault(
         root, include_hidden_dirs)
     truncated = []
@@ -4208,10 +4366,19 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
     for rel, reason in sorted(skip_map.items()):
         findings.append({"note": rel, "line": 0, "kind": "skipped_file",
                          "name": reason})
+    if markdown_check or require_keys:
+        for note in vault.notes:
+            if "lines" not in note:
+                continue
+            if markdown_check:
+                findings.extend(_markdown_check_findings(note))
+            if require_keys:
+                findings.extend(_missing_front_key_findings(
+                    note, require_keys))
     kind_order = {k: i for i, k in enumerate(FINDING_KINDS)}
     findings.sort(key=lambda f: (f["note"], f["line"], kind_order[f["kind"]],
                                  f.get("name", "")))
-    counts = {k: 0 for k in FINDING_KINDS}
+    counts = {k: 0 for k in active_kinds}
     for finding in findings:
         counts[finding["kind"]] += 1
     return {"notes_version": NOTES_VERSION, "command": "diagnose",
@@ -4219,6 +4386,53 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
                        "notes": len(vault.notes),
                        "excluded_dirs": excluded_dirs},
             "counts": counts, "findings": findings, "exit_code": 0}
+
+
+def _markdown_check_findings(note):
+    """The ``heading_jump`` and ``fence_no_language`` findings of one note.
+
+    A heading that is two or more levels deeper than the previous heading
+    of the same note is a ``heading_jump`` (the first heading is never
+    compared). A code fence whose opening line carries no language is a
+    ``fence_no_language``. Headings and fences inside comments or math
+    blocks are not observed (the block parser already excludes them).
+    """
+    out = []
+    nodes, _ = _parse_document("\n".join(note["lines"]))
+    prev_level = None
+    for node in nodes:
+        if node["type"] == "heading":
+            level = node["level"]
+            if prev_level is not None and level >= prev_level + 2:
+                out.append({"note": note["rel"], "line": node["start"],
+                            "kind": "heading_jump",
+                            "name": "%d-%d" % (prev_level, level)})
+            prev_level = level
+        elif node["type"] == "code":
+            first = node["lines"][0]
+            m = _FENCE_OPEN_RE.match(first)
+            if m and m.group(2).strip() == "":
+                out.append({"note": note["rel"], "line": node["start"],
+                            "kind": "fence_no_language"})
+    return out
+
+
+def _missing_front_key_findings(note, require_keys):
+    """One ``missing_front_key`` finding per required key the note lacks."""
+    region = _frontmatter_region(note["lines"])
+    present = set()
+    if region is not None:
+        start, end = region
+        for line in note["lines"][start + 1:end]:
+            key, sep, _value = line.partition(":")
+            if sep:
+                present.add(_fold_key(key.strip()))
+    out = []
+    for key in require_keys:
+        if _fold_key(key) not in present:
+            out.append({"note": note["rel"], "line": 1,
+                        "kind": "missing_front_key", "name": key})
+    return out
 
 
 def find_vault(path, *, predicates, include_hidden_dirs=False,
@@ -5890,6 +6104,112 @@ def _run_rename_command(rest, fmt):
     return data.get("exit_code", 2)
 
 
+# ---------------------------------------------------------------- tasks and export-html
+#
+# The 0.10.0 CLI commands: `tasks` lists the task items of a vault (counts
+# only by default, full JSON with `--format json`; the task text is never
+# emitted). `export-html` writes one self-contained HTML file per note call
+# (a fixed minimal style, no scripts, no external resources, no timestamps).
+
+
+def _run_tasks_command(rest, fmt):
+    """Parse and run the `tasks` command."""
+    cleaned = []
+    skip_next = False
+    include_hidden = False
+    no_names = False
+    for a in rest:
+        if skip_next:
+            skip_next = False
+            continue
+        if a == "--format":
+            skip_next = True
+            continue
+        if a == "--include-hidden-dirs":
+            include_hidden = True
+            continue
+        if a == "--no-names":
+            no_names = True
+            continue
+        if a.startswith("--"):
+            continue
+        cleaned.append(a)
+    if not cleaned or fmt not in ("text", "json"):
+        _write_out(_dump_json(_error_dict("tasks", "invalid_option")))
+        return 2
+    data = tasks_vault(cleaned[0], include_hidden_dirs=include_hidden,
+                       no_names=no_names)
+    if data.get("error"):
+        _write_out(_dump_json(data))
+        return data["exit_code"]
+    if fmt == "json":
+        _write_out(_dump_json(data))
+        return data["exit_code"]
+    _write_out(_tasks_text(data).encode("utf-8"))
+    return data["exit_code"]
+
+
+def _run_export_html_command(rest, fmt):
+    """Parse and run the `export-html` command."""
+    vault_path = None
+    note = None
+    out_dir = None
+    on_exists = "error"
+    lang = "ja"
+    include_frontmatter = False
+    missing_value = False
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a == "--format":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            i += 2
+            continue
+        if a == "--out":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            out_dir = rest[i + 1]
+            i += 2
+            continue
+        if a == "--on-exists":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            on_exists = rest[i + 1]
+            i += 2
+            continue
+        if a == "--lang":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            lang = rest[i + 1]
+            i += 2
+            continue
+        if a == "--include-frontmatter":
+            include_frontmatter = True
+            i += 1
+            continue
+        if a.startswith("--"):
+            i += 1
+            continue
+        if vault_path is None:
+            vault_path = a
+        elif note is None:
+            note = a
+        i += 1
+    if missing_value or vault_path is None or note is None or out_dir is None \
+            or fmt not in ("text", "json"):
+        _write_out(_dump_json(_error_dict("export-html", "invalid_option")))
+        return 2
+    data = export_html(vault_path, note, out_dir, on_exists=on_exists,
+                       lang=lang, include_frontmatter=include_frontmatter)
+    _emit_export_html(data, fmt)
+    return data.get("exit_code", 2)
+
+
 # ---------------------------------------------------------------- pack and friends
 #
 # The 0.8.0 CLI commands: `pack` (with `--verify`), `templates`, `diet` and
@@ -7381,6 +7701,559 @@ def build_vault_index(vault, *, include_hidden_dirs=False,
 # ---------------------------------------------------------------- output and CLI
 
 
+# ---- 0.10.0: the HTML export (render_html_body and export_html)
+#
+# `render_html_body(text)` is a pure function: a note body becomes an HTML
+# fragment (no `<html>`/`<head>`/`<body>`). `export_html(vault, note, out_dir,
+# ...)` writes a self-contained HTML file (a fixed minimal style, no scripts,
+# no external resources, no timestamps) and returns the path or an error word.
+# The original `.md` file is never touched.
+
+_HTML_STYLE = (
+    "body{font-family:system-ui,sans-serif;max-width:720px;margin:24px auto;"
+    "padding:0 16px;line-height:1.6;color:#222}"
+    "pre{background:#f6f6f6;padding:8px;overflow:auto;border-radius:4px}"
+    "code{font-family:ui-monospace,monospace}"
+    "pre code{background:none;padding:0}"
+    "table{border-collapse:collapse;margin:12px 0}"
+    "th,td{border:1px solid #ddd;padding:4px 8px;text-align:left}"
+    "blockquote{border-left:4px solid #ccc;margin:12px 0;padding:0 12px;"
+    "color:#666}"
+    ".callout{border-left:4px solid #69c;padding:8px 12px;margin:12px 0;"
+    "background:#eef5fc;border-radius:4px}"
+    ".callout-title{font-weight:bold;margin:0 0 4px 0}"
+    ".task{padding-left:0}"
+    "hr{border:none;border-top:1px solid #ddd;margin:16px 0}"
+)
+
+
+def _html_escape(text, *, with_quote=False):
+    """Escape the HTML special characters of a text.
+
+    Only `&`, `<` and `>` are escaped by default; ``"`` is escaped too when
+    `with_quote` is set (for attribute values and code blocks).
+    """
+    out = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    if with_quote:
+        out = out.replace('"', "&quot;")
+    return out
+
+
+def _is_href_allowed(url):
+    """Whether a markdown link URL may appear in an ``href`` attribute.
+
+    The allowed forms are ``http://``, ``https://``, ``mailto:``, a leading
+    ``#`` fragment, and a relative path. Any other URL scheme is refused
+    (the link text is emitted as plain text instead).
+    """
+    if url.startswith(("http://", "https://", "mailto:", "#")):
+        return True
+    if _SCHEME_RE.match(url):
+        return False
+    return True
+
+
+def _html_inline(text):
+    """Render the inline markdown of one line as HTML."""
+    out = []
+    i = 0
+    n = len(text)
+    while i < n:
+        c = text[i]
+        if c == "`":
+            j = text.find("`", i + 1)
+            if j != -1:
+                out.append("<code>" + _html_escape(text[i + 1:j],
+                                                   with_quote=True) + "</code>")
+                i = j + 1
+                continue
+        if c == "$":
+            j = i + 1
+            while j < n and text[j] != "$":
+                j += 1
+            if j < n and j > i + 1:
+                out.append('<code class="math">' +
+                           _html_escape(text[i:j + 1]) + "</code>")
+                i = j + 1
+                continue
+        if text[i:i + 3] == "![[":
+            j = text.find("]]", i + 3)
+            if j != -1:
+                out.append('<span class="embed">' +
+                           _html_escape(text[i + 3:j]) + "</span>")
+                i = j + 2
+                continue
+        if text[i:i + 2] == "[[":
+            j = text.find("]]", i + 2)
+            if j != -1:
+                content = text[i + 2:j]
+                if "|" in content:
+                    display = content.split("|", 1)[1]
+                else:
+                    display = content
+                out.append('<span class="wikilink">' +
+                           _html_escape(display) + "</span>")
+                i = j + 2
+                continue
+        if c == "[":
+            j = text.find("]", i + 1)
+            if j != -1 and j + 1 < n and text[j + 1] == "(":
+                k = text.find(")", j + 2)
+                if k != -1:
+                    link_text = text[i + 1:j]
+                    url = text[j + 2:k]
+                    if _is_href_allowed(url):
+                        out.append('<a href="%s">%s</a>' % (
+                            _html_escape(url, with_quote=True),
+                            _html_inline(link_text)))
+                    else:
+                        out.append(_html_inline(link_text))
+                    i = k + 1
+                    continue
+        if text[i:i + 2] == "**":
+            j = text.find("**", i + 2)
+            if j != -1:
+                out.append("<strong>" + _html_inline(text[i + 2:j]) +
+                           "</strong>")
+                i = j + 2
+                continue
+        if text[i:i + 2] == "~~":
+            j = text.find("~~", i + 2)
+            if j != -1:
+                out.append("<del>" + _html_inline(text[i + 2:j]) + "</del>")
+                i = j + 2
+                continue
+        if text[i:i + 2] == "==":
+            j = text.find("==", i + 2)
+            if j != -1:
+                out.append("<mark>" + _html_inline(text[i + 2:j]) + "</mark>")
+                i = j + 2
+                continue
+        if c == "*":
+            j = text.find("*", i + 1)
+            if j != -1:
+                out.append("<em>" + _html_inline(text[i + 1:j]) + "</em>")
+                i = j + 1
+                continue
+        if c == "#" and (i == 0 or text[i - 1].isspace()):
+            j = i + 1
+            while j < n and _tag_allowed_char(text[j]):
+                j += 1
+            if j > i + 1:
+                out.append('<span class="tag">' +
+                           _html_escape(text[i:j]) + "</span>")
+                i = j
+                continue
+        if c == "&":
+            out.append("&amp;")
+        elif c == "<":
+            out.append("&lt;")
+        elif c == ">":
+            out.append("&gt;")
+        else:
+            out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def _html_heading_id(text, seen):
+    """The deduplicated heading ID of a heading text (display form)."""
+    display = _strip_inline_for_id(text)
+    base = display.replace(" ", "-")
+    if not base:
+        base = "heading"
+    candidate = base
+    counter = 2
+    while candidate in seen:
+        candidate = "%s-%d" % (base, counter)
+        counter += 1
+    seen.add(candidate)
+    return candidate
+
+
+def _strip_inline_for_id(text):
+    """Strip inline markdown markers, keeping only the display text."""
+    out = []
+    i = 0
+    n = len(text)
+    while i < n:
+        c = text[i]
+        if c == "`":
+            j = text.find("`", i + 1)
+            if j != -1:
+                out.append(text[i + 1:j])
+                i = j + 1
+                continue
+        if text[i:i + 3] == "![[":
+            j = text.find("]]", i + 3)
+            if j != -1:
+                out.append(text[i + 3:j])
+                i = j + 2
+                continue
+        if text[i:i + 2] == "[[":
+            j = text.find("]]", i + 2)
+            if j != -1:
+                content = text[i + 2:j]
+                if "|" in content:
+                    out.append(content.split("|", 1)[1])
+                else:
+                    out.append(content)
+                i = j + 2
+                continue
+        if c == "[":
+            j = text.find("]", i + 1)
+            if j != -1 and j + 1 < n and text[j + 1] == "(":
+                k = text.find(")", j + 2)
+                if k != -1:
+                    out.append(text[i + 1:j])
+                    i = k + 1
+                    continue
+        if text[i:i + 2] in ("**", "~~", "=="):
+            i += 2
+            continue
+        if c == "*":
+            i += 1
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def _html_render_list(items, seen):
+    """Render a run of consecutive list_item nodes as HTML lines."""
+    lines = []
+    stack = []
+    for idx, item in enumerate(items):
+        nesting = item["nesting"]
+        ordered = item["ordered"]
+        while stack and stack[-1][0] > nesting:
+            n, o = stack.pop()
+            lines.append("</%s>" % ("ol" if o else "ul"))
+            if stack:
+                lines.append("</li>")
+        if not stack or stack[-1][0] < nesting:
+            stack.append((nesting, ordered))
+            lines.append("<%s>" % ("ol" if ordered else "ul"))
+        has_children = (idx + 1 < len(items) and
+                        items[idx + 1]["nesting"] > nesting)
+        content = item["content"]
+        m = _TASK_MARKER_RE.match(content)
+        if m:
+            char = m.group(1)
+            done = char in ("x", "X")
+            text = content[m.end():]
+            data_done = "true" if done else "false"
+            checkbox = '<input type="checkbox" disabled'
+            if done:
+                checkbox += " checked"
+            checkbox += ">"
+            li = ('<li class="task" data-done="%s">%s %s'
+                  % (data_done, checkbox, _html_inline(text)))
+        else:
+            li = "<li>%s" % _html_inline(content)
+        if has_children:
+            lines.append(li)
+        else:
+            lines.append(li + "</li>")
+    while stack:
+        n, o = stack.pop()
+        lines.append("</%s>" % ("ol" if o else "ul"))
+        if stack:
+            lines.append("</li>")
+    return lines
+
+
+def _html_table_align(row):
+    """The align attribute values of one table row (None for default)."""
+    aligns = []
+    for cell in row.split("|")[1:-1]:
+        cell = cell.strip()
+        left = cell.startswith(":")
+        right = cell.endswith(":")
+        if left and right:
+            aligns.append("center")
+        elif right:
+            aligns.append("right")
+        elif left:
+            aligns.append("left")
+        else:
+            aligns.append(None)
+    return aligns
+
+
+def _html_table_cell(cell):
+    return _html_inline(cell.strip())
+
+
+def _html_render_table(node):
+    """Render one table node as HTML lines."""
+    lines = node["lines"]
+    if len(lines) < 2:
+        return []
+    header = [c for c in lines[0].split("|")[1:-1]]
+    aligns = _html_table_align(lines[1])
+    out = ["<table>", "<thead>", "<tr>"]
+    for i, cell in enumerate(header):
+        align = aligns[i] if i < len(aligns) else None
+        if align:
+            out.append('<th align="%s">%s</th>' % (align,
+                                                   _html_table_cell(cell)))
+        else:
+            out.append("<th>%s</th>" % _html_table_cell(cell))
+    out.append("</tr>")
+    out.append("</thead>")
+    out.append("<tbody>")
+    for row in lines[2:]:
+        cells = [c for c in row.split("|")[1:-1]]
+        out.append("<tr>")
+        for i, cell in enumerate(cells):
+            align = aligns[i] if i < len(aligns) else None
+            if align:
+                out.append('<td align="%s">%s</td>' % (align,
+                                                       _html_table_cell(cell)))
+            else:
+                out.append("<td>%s</td>" % _html_table_cell(cell))
+        out.append("</tr>")
+    out.append("</tbody>")
+    out.append("</table>")
+    return out
+
+
+def _html_render_callout(node, seen):
+    """Render one callout node as HTML lines."""
+    first = node["lines"][0]
+    m = _CALLOUT_RE.match(first)
+    callout_type = m.group(1) if m else "note"
+    title_start = m.end() if m else 0
+    title = first[title_start:].strip()
+    out = ['<div class="callout" data-type="%s">' % _html_escape(
+        callout_type, with_quote=True)]
+    if title:
+        out.append('<p class="callout-title">%s</p>' % _html_inline(title))
+    for line in node["lines"][1:]:
+        if not line.startswith(">"):
+            continue
+        body = line[1:].lstrip()
+        if body:
+            out.append("<p>%s</p>" % _html_inline(body))
+    out.append("</div>")
+    return out
+
+
+def _html_render_quote(node):
+    """Render one blockquote node as HTML lines."""
+    out = ["<blockquote>"]
+    for line in node["lines"]:
+        if not line.startswith(">"):
+            continue
+        body = line[1:].lstrip()
+        if body:
+            out.append("<p>%s</p>" % _html_inline(body))
+    out.append("</blockquote>")
+    return out
+
+
+def _html_render_code(node):
+    """Render one code fence node as a single multi-line HTML block."""
+    first = node["lines"][0]
+    m = _FENCE_OPEN_RE.match(first)
+    language = m.group(2).strip() if m else ""
+    inner = node["lines"][1:-1] if len(node["lines"]) >= 2 else []
+    body = "\n".join(_html_escape(line, with_quote=True) for line in inner)
+    if body:
+        body += "\n"
+    if language:
+        return ['<pre><code class="language-%s">%s</code></pre>' % (
+            _html_escape(language, with_quote=True), body)]
+    return ["<pre><code>%s</code></pre>" % body]
+
+
+def _html_render_math(node):
+    """Render one display math node as a single multi-line HTML block."""
+    body = _html_escape("\n".join(node["lines"]), with_quote=True)
+    return ['<pre class="math">%s</pre>' % body]
+
+
+def render_html_body(text):
+    """Render a note body to a self-contained HTML fragment.
+
+    The fragment carries no ``<html>``, ``<head>`` or ``<body>`` element.
+    Frontmatter and ``%%...%%`` comments are skipped, every other block
+    becomes one HTML line (a code or math block keeps its inner newlines).
+    Inline formatting follows a fixed rule set (bold, italic, strike, mark,
+    inline code, inline math, markdown and wikilink forms, embeds, tags)
+    and raw HTML is escaped, never interpreted. The same input always
+    produces the same output.
+    """
+    norm = _normalize_text(text)
+    nodes, _ = _parse_document(norm)
+    out = []
+    seen_ids = set()
+    i = 0
+    while i < len(nodes):
+        node = nodes[i]
+        ntype = node["type"]
+        if ntype in ("frontmatter", "comment"):
+            i += 1
+            continue
+        if ntype == "list_item":
+            group = []
+            while i < len(nodes) and nodes[i]["type"] == "list_item":
+                group.append(nodes[i])
+                i += 1
+            out.extend(_html_render_list(group, seen_ids))
+            continue
+        if ntype == "heading":
+            level = node["level"]
+            text_part = node["lines"][0][level + 1:]
+            heading_id = _html_heading_id(text_part, seen_ids)
+            out.append('<h%d id="%s">%s</h%d>' % (
+                level, _html_escape(heading_id, with_quote=True),
+                _html_inline(text_part), level))
+        elif ntype == "paragraph":
+            body = " ".join(line.strip() for line in node["lines"])
+            out.append("<p>%s</p>" % _html_inline(body))
+        elif ntype == "code":
+            out.extend(_html_render_code(node))
+        elif ntype == "math":
+            out.extend(_html_render_math(node))
+        elif ntype == "rule":
+            out.append("<hr>")
+        elif ntype == "table":
+            out.extend(_html_render_table(node))
+        elif ntype == "callout":
+            out.extend(_html_render_callout(node, seen_ids))
+        elif ntype == "quote":
+            out.extend(_html_render_quote(node))
+        elif ntype == "html":
+            body = _html_escape("\n".join(node["lines"]))
+            out.append(body)
+        elif ntype == "properties":
+            # properties (key:: value) are kept as escaped text
+            out.append("<p>%s</p>" % _html_escape(node["lines"][0]))
+        i += 1
+    return "\n".join(out) + "\n" if out else ""
+
+
+def _html_title_from(body, note):
+    """The title of the HTML page: the text of the first h1, or the file
+    name without its extension."""
+    m = re.search(r"<h1[^>]*>(.*?)</h1>", body)
+    if m:
+        return _strip_inline_for_id(m.group(1))
+    base = note.rsplit("/", 1)[-1]
+    if base.lower().endswith(".md"):
+        base = base[:-3]
+    return base
+
+
+def _html_build_document(body, title, lang):
+    """The full HTML document (the doctype, head with title and style, body)."""
+    return ("<!doctype html>\n"
+            '<html lang="%s">\n'
+            "<head>\n"
+            '<meta charset="utf-8">\n'
+            "<title>%s</title>\n"
+            "<style>%s</style>\n"
+            "</head>\n"
+            "<body>\n"
+            "%s"
+            "</body>\n"
+            "</html>\n") % (_html_escape(lang, with_quote=True),
+                            _html_escape(title, with_quote=True),
+                            _HTML_STYLE, body)
+
+
+def _html_spelling_list(folder):
+    """The actual file-name spellings of one folder (for case-insensitive
+    file systems). Returns a dict mapping the casefold name to its actual
+    spelling."""
+    out = {}
+    try:
+        for entry in os.scandir(folder):
+            out[entry.name.casefold()] = entry.name
+    except OSError:
+        pass
+    return out
+
+
+def _html_alias_path(out_path, base_dir):
+    """The next free alias of `out_path` (appends -2, -3, ... to the stem)."""
+    parent = out_path.parent
+    stem = out_path.stem
+    suffix = out_path.suffix
+    spellings = _html_spelling_list(parent)
+    counter = 2
+    while True:
+        candidate = "%s-%d%s" % (stem, counter, suffix)
+        if candidate.casefold() not in spellings:
+            return parent / candidate
+        counter += 1
+
+
+def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
+                include_frontmatter=False):
+    """Render one note to a self-contained HTML file.
+
+    The output path is `out_dir / note` with the `.md` suffix replaced by
+    `.html` (the folder structure is preserved). `on_exists` is ``error``
+    (the default, returns `output_exists`), ``overwrite`` or ``alias``
+    (appends `-2`, `-3`, ... to the stem). `out_dir` inside the vault is
+    `output_inside_vault`. The original `.md` file is not touched. The
+    same input always produces byte-identical output.
+    """
+    if on_exists not in EXPORT_HTML_ON_EXISTS:
+        return _error_dict("export-html", "invalid_option")
+    root = Path(vault)
+    if not root.exists():
+        return _error_dict("export-html", "input_not_found")
+    if not root.is_dir():
+        return _error_dict("export-html", "not_a_directory")
+    note_path = root.joinpath(*note.split("/"))
+    if not note_path.exists() or not note_path.is_file():
+        return _error_dict("export-html", "input_not_found")
+    out_root = Path(out_dir)
+    out_root_abs = os.path.abspath(out_root)
+    vault_root_abs = os.path.abspath(root)
+    if out_root_abs == vault_root_abs or \
+            out_root_abs.startswith(vault_root_abs + os.sep):
+        return _error_dict("export-html", "output_inside_vault")
+    data = _read_note_bytes(note_path, DEFAULT_MAX_FILE_BYTES)[0]
+    if data is None:
+        return _error_dict("export-html", "input_not_found")
+    text, decode_reason = _decode_policy(data)
+    if decode_reason is not None:
+        return _error_dict("export-html", "input_not_found")
+    text = _normalize_text(text)
+    body_text = text
+    if not include_frontmatter:
+        region = _frontmatter_region(text.split("\n"))
+        if region is not None:
+            lines = text.split("\n")
+            body_text = "\n".join(lines[region[1] + 1:])
+    body = render_html_body(body_text)
+    title = _html_title_from(body, note)
+    document = _html_build_document(body, title, lang)
+    rel_out = note
+    if rel_out.lower().endswith(".md"):
+        rel_out = rel_out[:-3]
+    rel_out = rel_out + ".html"
+    out_path = out_root.joinpath(*rel_out.split("/"))
+    if out_path.exists() or (out_path.parent.exists() and
+                             out_path.name.casefold() in
+                             _html_spelling_list(out_path.parent)):
+        if on_exists == "error":
+            return _error_dict("export-html", "output_exists")
+        elif on_exists == "alias":
+            out_path = _html_alias_path(out_path, out_path.parent)
+        # overwrite: keep out_path
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(document.encode("utf-8"))
+    rel_out_str = out_path.relative_to(out_root).as_posix()
+    return {"notes_version": NOTES_VERSION, "command": "export-html",
+            "path": rel_out_str, "exit_code": 0}
+
+
 def _error_dict(command, word):
     return {"notes_version": NOTES_VERSION, "command": command,
             "error": word, "exit_code": 2}
@@ -7476,7 +8349,8 @@ def _tags_text(data) -> str:
 
 
 def _diagnose_text(data) -> str:
-    lines = [f"{k} {data['counts'][k]}" for k in FINDING_KINDS]
+    counts = data["counts"]
+    lines = [f"{k} {counts[k]}" for k in FINDING_KINDS if k in counts]
     for finding in data["findings"]:
         row = f"{finding['note']}:{finding['line']} {finding['kind']}"
         if "name" in finding:
@@ -7527,6 +8401,32 @@ def _diff_text(data) -> str:
 def _convert_check_text(data) -> str:
     return (f"round_trip {data['round_trip']}\n"
             f"blocks_shifted {data['blocks_shifted']}\n")
+
+
+def _tasks_text(data) -> str:
+    t = data["totals"]
+    lines = [
+        f"notes {t['notes']}",
+        f"notes_with_tasks {t['notes_with_tasks']}",
+        f"open {t['open']}",
+        f"done {t['done']}",
+        f"other {t['other']}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _emit_export_html(data, fmt):
+    if data.get("error"):
+        if fmt == "json":
+            _write_out(_dump_json(data))
+        else:
+            _write_out((f"sieve-notes: error: {data['error']}\n"
+                        ).encode("utf-8"))
+        return
+    if fmt == "json":
+        _write_out(_dump_json(data))
+        return
+    _write_out((f"path {data['path']}\n").encode("utf-8"))
 
 
 # ---------------------------------------------------------------- diet and chunks
@@ -9329,18 +10229,46 @@ def main(argv=None) -> int:
 
     if cmd == "diagnose":
         cleaned = []
+        checks = []
+        require_keys = []
         skip_next = False
-        for a in rest:
+        missing_value = False
+        i = 0
+        while i < len(rest):
+            a = rest[i]
             if skip_next:
                 skip_next = False
+                i += 1
                 continue
             if a in ("--format", "--max-file-bytes", "--max-files"):
                 skip_next = True
+                i += 1
+                continue
+            if a == "--checks":
+                if i + 1 >= len(rest):
+                    missing_value = True
+                    break
+                checks.append(rest[i + 1])
+                i += 2
+                continue
+            if a == "--require-key":
+                if i + 1 >= len(rest):
+                    missing_value = True
+                    break
+                require_keys.append(rest[i + 1])
+                i += 2
                 continue
             if a.startswith("--"):
+                i += 1
                 continue
             cleaned.append(a)
-        if not cleaned:
+            i += 1
+        if not cleaned or missing_value:
+            data = _error_dict("diagnose", "invalid_option")
+            _emit(data, fmt, None)
+            return 2
+        bad_checks = [c for c in checks if c not in DIAGNOSE_CHECKS]
+        if bad_checks:
             data = _error_dict("diagnose", "invalid_option")
             _emit(data, fmt, None)
             return 2
@@ -9352,10 +10280,12 @@ def main(argv=None) -> int:
             max_files=int(opt_value(rest, "--max-files",
                                     str(DEFAULT_MAX_FILES))),
             no_names=has_flag(rest, "--no-names"),
+            checks=tuple(checks),
+            require_keys=tuple(require_keys),
         )
         code = data["exit_code"]
         if code == 0 and has_flag(rest, "--strict"):
-            if any(data["counts"][k] for k in FINDING_KINDS):
+            if any(data["counts"].get(k, 0) for k in FINDING_KINDS):
                 code = 1
                 data = dict(data)
                 data["exit_code"] = 1
@@ -9439,6 +10369,10 @@ def main(argv=None) -> int:
         return _run_reply_check_command(rest, fmt)
     if cmd == "rename":
         return _run_rename_command(rest, fmt)
+    if cmd == "tasks":
+        return _run_tasks_command(rest, fmt)
+    if cmd == "export-html":
+        return _run_export_html_command(rest, fmt)
 
     _write_out(_dump_json(_error_dict(cmd, "invalid_option")))
     return 2
