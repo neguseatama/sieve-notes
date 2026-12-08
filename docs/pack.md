@@ -1,6 +1,6 @@
 # Packing materials for an AI (`pack`, `templates`, `diet`, `chunks`)
 
-The 0.8.0 commands pick a selection of notes, format each one at a chosen
+The 0.8.1 commands pick a selection of notes, format each one at a chosen
 granularity, wrap the bodies with stable delimiters, and write the result
 to a new file outside the vault. A receipt records every input that
 influences the output (the selection, the granularity, the template, the
@@ -192,7 +192,7 @@ the `placeholder_unfilled` inspection reports the labels.
 
 ## Vocabulary (closed)
 
-The 0.8.0 commands add these closed sets; no other word is emitted.
+The 0.8.1 commands add these closed sets; no other word is emitted.
 
 | Set | Words |
 |---|---|

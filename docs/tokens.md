@@ -1,6 +1,6 @@
 # Tokens, the body measurement and the diet
 
-The 0.8.0 helpers `estimate_tokens`, `text_metrics` and `diet_text` are public
+The 0.8.1 helpers `estimate_tokens`, `text_metrics` and `diet_text` are public
 names of the `sieve_notes` module. This document states the formulas they
 implement and the words they use; the implementation lives in
 `sieve_notes.py`. The token estimate is the same value `index` reports as
