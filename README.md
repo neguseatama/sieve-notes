@@ -1,4 +1,4 @@
-# Sieve Notes v0.8.1
+# Sieve Notes v0.9.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -37,6 +37,19 @@ selection of notes:
     output byte for byte; `templates` lists the bundled templates, `diet`
     writes a leaner copy of one note, and `chunks` splits one note body
     into token-budgeted chunk files.
+11. **Reply checking** — `reply-check` compares a reply's quotes, math
+    blocks and links against the material notes: blockquote and bracket
+    quotes match at `exact`, `spacing`, `absent` or `short` levels,
+    display-math blocks at `exact`, `spacing` or `absent`, and `[[…]]`
+    links are resolved with their `in_scope` flag. The quote and math
+    strings never leave the function; only their hashes, char counts,
+    line ranges and match paths do.
+12. **Renaming** — `rename` changes a note or attachment name and
+    rewrites every link that points at it, so every link keeps pointing
+    at the same target. The plan lists each rewrite with its line;
+    `--execute` applies it atomically and writes an undo log that `undo`
+    rolls back byte for byte. Code fences and `%%…%%` comments are
+    skipped; ambiguous name-only links stay as `ambiguous_kept`.
 
 It runs on the standard library alone (no runtime dependencies).
 Python 3.10 or later. It works offline and sends no telemetry.
@@ -475,6 +488,18 @@ orphan => lonely
   is unchanged; the saved tokens are printed).
 - `sieve-notes chunks FILE --max-tokens N -o DIR` — splits one note body
   into token-budgeted chunk files (`chunk-001.md`, `chunk-002.md`, ...).
+- `sieve-notes reply-check PATH REPLY_FILE (--path REL ... | --receipt
+  FILE) [--min-chars N] [--format text|json]` — compares a reply's
+  quotes, math blocks and wikilinks against the material notes (the
+  quote and math strings never leave the function; only their hashes,
+  char counts, line ranges and match paths do). `--path REL` names the
+  material notes; `--receipt FILE` reads them from a pack receipt.
+- `sieve-notes rename PATH REL NEW_NAME [--execute] [--undo-log FILE]
+  [--format text|json]` — renames one note or attachment and rewrites
+  the links of every other note so they keep pointing at the same
+  target. The default is a dry run; `--execute` writes and requires
+  `--undo-log FILE` outside the vault (`undo` reverses it byte for
+  byte).
 - `sieve-notes --self-check` — verifies the bundled small sample
   (exit codes 0 / 1 / 2).
 
@@ -493,8 +518,15 @@ integers (characters, lines, bytes as saved, tokens), and the vault
 listings `note_paths` / `attachment_paths` hand a folder tree its files.
 The 0.8.0 pack helpers are library functions too: `pack_vault` /
 `pack_verify` / `pack_diff` / `list_templates` / `load_template` /
-`diet_text` / `chunks` carry the same contract. `docs/editor.md` and
-`docs/pack.md` document the contracts; `docs/tokens.md` documents the
+`diet_text` / `chunks` carry the same contract. The 0.9.0 helpers
+`reply_check` / `paths_from_receipt` and `rename_vault` are library
+functions too: `reply_check` returns the quotes, math, links and totals
+(the quote and math strings never appear; only their hashes, char
+counts, line ranges and match paths do), and `rename_vault` returns the
+plan or, with `execute=True`, writes the renamed file and the spliced
+note bytes and an undo log compatible with `undo_apply_log`.
+`docs/editor.md`, `docs/pack.md`, `docs/reply-check.md` and
+`docs/rename.md` document the contracts; `docs/tokens.md` documents the
 token estimate, the body measurement and the diet.
 
 ## Supported formats
@@ -523,8 +555,9 @@ check), `docs/graph.md` (the link graph and its components),
 search), `docs/diff.md` (the vault comparison), `docs/editor.md` (the
 editor engine: safe reading and writing, recovery, incremental
 observation), `docs/tokens.md` (the token estimate, the body measurement
-and the diet) and `docs/pack.md` (the materials pack, the receipt, the
-templates and the inspection).
+and the diet), `docs/pack.md` (the materials pack, the receipt, the
+templates and the inspection), `docs/reply-check.md` (the reply check)
+and `docs/rename.md` (the rename of a note or attachment).
 
 ## License
 

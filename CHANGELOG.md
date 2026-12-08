@@ -1,3 +1,11 @@
+## [0.9.0] - 2026-12-08
+
+### Added
+
+- `reply_check` compares a reply against the material notes: blockquote and bracket quotes are matched at `exact`, `spacing`, `absent` or `short` levels, display-math blocks at `exact`, `spacing` or `absent`, and `[[…]]` links are resolved with their `in_scope` flag. The quote and math strings never leave the function; only their hashes, char counts, line ranges and match paths do. `paths_from_receipt` builds the path list from a pack receipt. The `reply-check` CLI prints counts only by default and full JSON with `--format json`.
+- `rename_vault` changes the file name of a note or an attachment and rewrites every link that points at it — wikilinks (name-only, path-form, with alias, heading, block or page-spec fragments), embeds, and markdown links — while leaving code fences and `%%…%%` comments untouched. The plan lists each rewrite with its line; `--execute` applies it atomically and writes an undo log that `undo_apply_log` rolls back byte for byte. `case_only`, `target_exists` and the existing name-rule words refuse the rename; ambiguous name-only links stay as `ambiguous_kept`.
+- Three pack templates were reworded: `triage` now covers cause isolation, and `math_verify` and `fix_from_diff` each carry a `{{select:…}}` as the 0.8.0 spec required. The other eight templates are unchanged.
+
 ## [0.8.1] - 2026-12-07
 
 ### Fixed

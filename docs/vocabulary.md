@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.8.1 are limited to the
+The words that appear in the output of Sieve Notes 0.9.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -302,6 +302,40 @@ The 0.8.1 commands add these closed sets; no other word is emitted. See
   `rewrite`, `research`, `design`, `triage`, `summarize`, `document`,
   `math_verify`, `fix_from_diff`.
 
+## Reply check words (0.9.0, closed sets)
+
+The 0.9.0 `reply-check` command adds these closed sets; no other word is
+emitted. See `docs/reply-check.md`.
+
+- Reply quote types (exactly two): `blockquote` (a `>` range of the
+  reply), `bracket` (a `「…」` span on one reply line).
+- Reply quote levels (exactly four): `exact`, `spacing`, `absent`,
+  `short`. The `short` level is for a quote shorter than `--min-chars`.
+- Reply math levels (exactly three): `exact`, `spacing`, `absent` (no
+  `short` — a math block is never too short).
+
+The link rows reuse the existing `LINK_STATES` and `LINK_REASONS`
+vocabularies; no new link word is added.
+
+## Rename words (0.9.0, closed sets)
+
+The 0.9.0 `rename` command adds these closed sets; no other word is
+emitted. See `docs/rename.md`.
+
+- Rename error words (exactly three): `not_found`, `case_only`,
+  `target_exists`. `case_only` is a rename that differs from the
+  current name only in case; `target_exists` is a name (or one that
+  differs only in case) already taken in the same folder.
+- Rename plan word (exactly one): `ambiguous_kept` — the rows that hold
+  the ambiguous name-only links kept unchanged (an ambiguous link is
+  never rewritten).
+
+The execution stops reuse the existing `apply` words (`source_changed`,
+`verification_failed`, `write_failed`, `unsupported_link`); the
+name-rule words reuse the closed `NAME_ERRORS` vocabulary; the existing
+`invalid_option`, `output_exists`, `input_not_found` and
+`not_a_directory` are reused.
+
 ## Exit codes
 
 - `index`: 0 = ran / 1 = with `--strict`, at least one of `broken`,
@@ -327,6 +361,14 @@ The 0.8.1 commands add these closed sets; no other word is emitted. See
 - `templates`: **0 = listed / 2 = cannot run** (1 is not used).
 - `diet`: 0 = the dieted file was written / 2 = cannot run.
 - `chunks`: 0 = the chunk files were written / 2 = cannot run.
+- `reply-check`: **0 = ran (an empty report is a result) / 2 = cannot
+  run** (1 is not used).
+- `rename`: 0 = the plan was returned, or the rename was executed / 1
+  = the execution was blocked (`source_changed`,
+  `verification_failed`, `write_failed`) / 2 = cannot run (the
+  `RENAME_ERROR_WORDS`, plus the reused `input_not_found`,
+  `not_a_directory`, `invalid_option`, `output_exists`,
+  `invalid_name`).
 
 ## Output contract (`notes_version: 1`)
 
@@ -370,3 +412,14 @@ The 0.8.1 commands add these closed sets; no other word is emitted. See
   the final `text`, the per-note `notes`, the `totals`, the `inspection`
   and the `receipt` (every input that influences the output; note bodies
   are not in the receipt).
+- The 0.9.0 functions `reply_check` and `rename_vault` are public, and
+  so is the helper `paths_from_receipt`. `reply_check` returns
+  `quotes`, `math`, `links` and `totals`; the quote and math strings
+  never appear in the result (only their hashes, char counts, line
+  ranges and match paths), and the link target strings do appear (the
+  resolved path, or the raw target when broken). `rename_vault` returns
+  the plan (`path`, `new_name`, `new_path`, `moves`, `rewrites`,
+  `ambiguous_kept`, the counts) and, with `execute=True`, writes the
+  renamed file and the spliced note bytes through a temporary file, and
+  writes an undo log compatible with `undo_apply_log` (the log carries
+  no note bodies — only paths, link target strings, spans and hashes).
