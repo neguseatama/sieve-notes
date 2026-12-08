@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.8.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.8.1 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -69,7 +69,7 @@ import unicodedata
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.8.0"
+__version__ = "0.8.1"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -7623,7 +7623,7 @@ def chunks(text, max_tokens):
 # reproduce the output byte-for-byte (every input that influences the output
 # is recorded in the receipt; note bodies never are).
 
-_TEMPLATES_DIR = Path(__file__).parent / "sieve_notes" / "templates"
+_TEMPLATES_DIR = Path(__file__).parent / "sieve_notes_data" / "templates"
 _PACK_NOTE_OPEN = "%%--note"
 _PACK_NOTE_CLOSE = "%%--end--%%"
 _PACK_PLACEHOLDER_RE = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
