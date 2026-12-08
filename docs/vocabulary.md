@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.9.0 are limited to the
+The words that appear in the output of Sieve Notes 0.10.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -248,13 +248,19 @@ The recovery reject (exactly one):
 
 The encodings of the reading core (exactly two): `utf-8` and `cp932`.
 
-## Finding kinds (`diagnose`, exactly seven)
+## Finding kinds (`diagnose`, ten in `FINDING_KINDS`)
 
 `broken_link`, `ambiguous_link`, `fragment_missing`, `orphan_note`,
-`duplicate_name`, `empty_note`, `skipped_file`. A finding row carries
-`note`, `line` (0 = the whole note), `kind`, and where they apply `name`
-(the link target name, the folded duplicate name or the skip reason) and
-`paths` (the members of a `duplicate_name` group). See `docs/diagnose.md`.
+`duplicate_name`, `empty_note`, `skipped_file` are always present.
+`heading_jump`, `fence_no_language` join `counts` and `findings` when
+`diagnose --checks markdown` is given; `missing_front_key` joins them when
+`diagnose --require-key NAME` is given. The seven base kinds are
+byte-identical to the report without the flags. A finding row carries
+`note`, `line` (0 = the whole note, 1 = the frontmatter), `kind`, and
+where they apply `name` (the link target name, the folded duplicate name,
+the skip reason, the `<prev>-<this>` heading levels or the required key)
+and `paths` (the members of a `duplicate_name` group). See
+`docs/diagnose.md` and `docs/markdown-checks.md`.
 
 ## Link reasons (`index --explain`, exactly nine)
 
@@ -369,6 +375,10 @@ name-rule words reuse the closed `NAME_ERRORS` vocabulary; the existing
   `RENAME_ERROR_WORDS`, plus the reused `input_not_found`,
   `not_a_directory`, `invalid_option`, `output_exists`,
   `invalid_name`).
+- `tasks`: **0 = ran (an empty report is a result) / 2 = cannot run**
+  (1 is not used).
+- `export-html`: 0 = the HTML file was written / 2 = cannot run (the
+  `EXPORT_HTML_ERROR_WORDS`).
 
 ## Output contract (`notes_version: 1`)
 
@@ -423,3 +433,31 @@ name-rule words reuse the closed `NAME_ERRORS` vocabulary; the existing
   renamed file and the spliced note bytes through a temporary file, and
   writes an undo log compatible with `undo_apply_log` (the log carries
   no note bodies — only paths, link target strings, spans and hashes).
+
+## Tasks and export-html words (0.10.0, closed sets)
+
+The 0.10.0 `tasks` and `export-html` commands add these closed sets; no
+other word is emitted. See `docs/markdown-checks.md` and
+`docs/export-html.md`.
+
+- Diagnose checks (exactly one): `markdown` (the value of `--checks`).
+- Task kinds (exactly three): `open` (`[ ]`), `done` (`[x]`/`[X]`) and
+  `other` (`[c]` with any other single character). The task text is never
+  emitted; only the counts and the line numbers per note are.
+- Export-html `on_exists` words (exactly three): `error` (the default,
+  returns `output_exists`), `overwrite` and `alias` (appends `-2`,
+  `-3`, ... to the stem).
+- Export-html error words (exactly five): `input_not_found`,
+  `not_a_directory`, `output_exists`, `output_inside_vault` and
+  `invalid_option`. `output_inside_vault` is reported when `out_dir` is
+  the vault or sits inside it; the existing words are reused.
+
+The 0.10.0 functions `tasks_vault`, `render_html_body` and `export_html`
+are public. `tasks_vault` returns `totals` (`notes`, `notes_with_tasks`,
+`open`, `done`, `other`) and `notes` (`note`, `open`, `done`, `other`,
+`lines` — only the notes with tasks, sorted by path); the task text never
+appears. `render_html_body(text)` returns an HTML fragment string (no
+`<html>`/`<head>`/`<body>`); `export_html(vault, note, out_dir, ...)`
+returns `{"path": REL, "exit_code": 0}` on success or an error dict on
+failure (the original `.md` file is never touched, and the same input
+always produces byte-identical output).
