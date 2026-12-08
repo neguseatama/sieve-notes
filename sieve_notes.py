@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.8.1 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.9.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -48,11 +48,21 @@ Command-line tool and library for Markdown note vaults.
                                       the link set is unchanged).
 - `chunks FILE`  : splits one note body into token-budgeted chunk files in a
                                       new directory.
+- `reply-check PATH REPLY_FILE`: checks a reply against a vault's notes for
+                                      quotes, math blocks and wikilinks (the
+                                      quote and math strings never leave the
+                                      vault; only their hashes and matches).
+- `rename PATH REL NEW_NAME`: renames one note or attachment and rewrites the
+                                      links of every other note so they keep
+                                      pointing at the same target. The default
+                                      is a dry run; `--execute` writes and
+                                      requires `--undo-log FILE` outside the
+                                      vault.
 - `--self-check` : verifies the bundled small sample.
 
 Principles: standard library only, deterministic, observation rather than judgment,
-only `apply --execute` and `undo` modify the vault, closed vocabulary, exit codes
-0 / 1 / 2.
+only `apply --execute`, `undo` and `rename --execute` modify the vault, closed
+vocabulary, exit codes 0 / 1 / 2.
 Text decoding: UTF-8 with BOM, then strict UTF-8, then strict CP932, then reject;
 implemented with the standard library alone.
 """
@@ -69,7 +79,7 @@ import unicodedata
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.8.1"
+__version__ = "0.9.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -141,6 +151,9 @@ CREATE_RESULTS = ("exists", "invalid_name")
 NAME_ERRORS = ("empty", "reserved_char", "reserved_name",
                "trailing_dot_or_space", "too_long")
 RECOVERY_REJECTS = ("recovery_inside_vault",)
+
+# ---- 0.9.0: the rename vocabulary (closed sets)
+RENAME_ERROR_WORDS = ("not_found", "case_only", "target_exists")
 
 # ---------------------------------------------------------------- reading
 
@@ -2440,6 +2453,21 @@ def _self_check():
                 body = load_template(name)
                 if isinstance(body, dict) and "error" in body:
                     return 1, f"load_template {name}"
+            # ---- 0.9.0: the rename and reply-check vocabulary counts
+            for words, expected in ((RENAME_ERROR_WORDS, 3),
+                                    (_REPLY_QUOTE_LEVELS, 4),
+                                    (_REPLY_MATH_LEVELS, 3)):
+                if len(words) != expected or len(set(words)) != expected:
+                    return 1, f"vocabulary {words[0]}"
+            # the reply-check quote types are the two values of the `type`
+            # field of a quote row (a small reply with both shapes proves
+            # the engine emits exactly these two words)
+            rc = reply_check(str(root),
+                             "> blockquote line\n\n「bracket line」\n",
+                             paths=["a.md"])
+            qtypes = sorted({q["type"] for q in rc["quotes"]})
+            if qtypes != ["blockquote", "bracket"]:
+                return 1, f"reply quote types {qtypes}"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -5404,6 +5432,464 @@ def _run_undo_command(rest, fmt):
     return data["exit_code"]
 
 
+# ---------------------------------------------------------------- rename
+#
+# The 0.9.0 CLI command: `rename`. Renames one note or attachment and
+# rewrites the links of every other note so they keep pointing at the same
+# target. The plan is a dry run; with `--execute` the rename is performed
+# and an undo log (compatible with `undo`) is written outside the vault.
+
+
+def _rename_decide_one(link_type, raw, rel_old, rel_new, moves, index_pre,
+                       source_moved):
+    """The rename rewrite decision for one link occurrence.
+
+    A rename changes the file name (the folder stays the same), so the
+    base name of the rewritten path is the new file name, not the original.
+    The link form (name-only, path-form, relative, markdown) is preserved,
+    and so are the fragment and alias. Returns (new_raw, result_word) or
+    the stop word `unsupported_link`."""
+    if link_type == "block_ref":
+        return raw, "kept"          # `((id))` carries no path
+    path_raw, frag, alias = _split_target(raw)
+    decoded = _normalize_link_path(path_raw, rel_old).strip()
+    if not decoded or _SCHEME_RE.match(decoded):
+        return raw, "kept"          # the self form and external URLs follow
+    kind, _has_md = _path_kind(path_raw)
+    state_pre, target_pre, _r, _cands = _resolve_detailed(
+        link_type, raw, rel_old, index_pre)
+    if state_pre == "ambiguous":
+        return "unsupported_link"
+    if state_pre == "broken":
+        return raw, "kept"
+    # the target's rel before the move (and after)
+    if kind == "attach":
+        target_pre_rel = _attachment_target_rel(decoded, index_pre)
+        if target_pre_rel is None:
+            return raw, "kept"
+        target_new_rel = moves.get(target_pre_rel, target_pre_rel)
+        target_unchanged = target_new_rel == target_pre_rel
+    else:
+        if target_pre is None:
+            return raw, "kept"
+        target_new_rel = moves.get(target_pre, target_pre)
+        target_unchanged = target_new_rel == target_pre
+    # a markdown link from a moved source may need a style rewrite even
+    # when the target is unchanged (the relative path is recomputed); for
+    # rename the source folder never changes, so this is usually a no-op
+    style_rewrite = link_type == "markdown_link" and source_moved
+    if target_unchanged and not style_rewrite:
+        return raw, "kept"
+    # the new base name: the new file name, with the .md suffix matching
+    # the original link's form (a wikilink may omit it, a markdown link
+    # or an attachment keeps it)
+    original_base = path_raw.rsplit("/", 1)[-1]
+    new_target_base = target_new_rel.rsplit("/", 1)[-1]
+    if original_base.lower().endswith(".md"):
+        new_base = new_target_base
+    elif new_target_base.lower().endswith(".md"):
+        new_base = new_target_base[:-3]
+    else:
+        new_base = new_target_base
+    style_chars = _encoded_style_chars(path_raw)
+    unsafe = _MD_UNSAFE if link_type == "markdown_link" else _WIKI_UNSAFE
+    relative = decoded.startswith(("./", "../")) or decoded in (".", "..")
+    has_folder = "/" in path_raw
+    if link_type == "markdown_link" or relative:
+        folder_segs = rel_new.rsplit("/", 1)[0].split("/") \
+            if "/" in rel_new else []
+        rel = _relpath_posix(folder_segs, target_new_rel.split("/"))
+        if not relative and link_type == "markdown_link" and \
+                rel.startswith("./"):
+            rel = rel[2:]      # a bare markdown link carries no `./` prefix
+        new_path = rel
+    elif has_folder:
+        folder = _note_folder(target_new_rel)
+        prefix = "" if folder == "." else _encode_path_piece(
+            folder + "/", style_chars, unsafe)
+        new_path = prefix + _encode_path_piece(new_base, style_chars, unsafe)
+    else:
+        new_path = _encode_path_piece(new_base, style_chars, unsafe)
+    new_raw = new_path
+    if frag is not None:
+        new_raw += "#" + frag
+    if alias is not None:
+        new_raw += "|" + alias
+    return new_raw, ("rewritten" if new_raw != raw else "kept")
+
+
+def _rename_comment_lines(note, meta):
+    """The 1-based line numbers inside block comments (multi-line
+    `%% ... %%` regions). A line whose opening content is a complete
+    `%%...%%` pair is a one-line inline comment, not a block comment, so
+    its line is not added here (the inline pair is masked per-line)."""
+    if meta.get("lines") is None:
+        return set()
+    norm = "\n".join(meta["lines"])
+    if note.get("dialect") == "outline":
+        nodes, _ = _parse_outline(norm)
+        node_view = [nd for nd, _parent in _flatten_outline(nodes)]
+    else:
+        nodes, _ = _parse_document(norm)
+        node_view = nodes
+    out = set()
+    for node in node_view:
+        if node["type"] != "comment":
+            continue
+        head = node["lines"][0].lstrip(" \t").removeprefix("- ").lstrip()
+        if _PERCENT_PAIR_RE.search(head):
+            continue
+        out.update(range(node["start"], node["end"] + 1))
+    return out
+
+
+def _rename_inline_comment_spans(line):
+    """Character spans of inline `%%...%%` pairs on one line, masked the
+    same way `_scan_occurrences` masks (inline code and math first). The
+    spans are valid for the original line: masking only replaces characters
+    with spaces, so positions are preserved."""
+    masked = _mask_inline_code(line)
+    masked = _mask_spans(masked, _math_spans(masked))
+    return [m.span() for m in _PERCENT_PAIR_RE.finditer(masked)]
+
+
+def _rename_span_in_comments(start, end, spans):
+    """True when [start:end) overlaps any of the inline comment spans."""
+    for s, e in spans:
+        if start < e and end > s:
+            return True
+    return False
+
+
+def _rename_plan(vault_data, notes_meta, moves):
+    """The dry-run plan: the rewrites and the ambiguous links kept, with
+    every occurrence inside a code fence or a `%%...%%` comment skipped.
+
+    Returns (rewrites, ambiguous_kept) where rewrites is the internal list
+    (with note, note_old, line, link_type, start, end, before, after) and
+    ambiguous_kept is the public list ({path, line})."""
+    index_pre = _apply_links(vault_data, notes_meta)
+    rewrites = []
+    ambiguous_kept = []
+    for note in vault_data["notes"]:
+        rel_old = note["rel"]
+        rel_new = moves.get(rel_old, rel_old)
+        meta = notes_meta[rel_old]
+        if meta["error"] is not None or not meta["occ"]:
+            continue
+        comment_lines = _rename_comment_lines(note, meta)
+        inline_spans_cache = {}
+        for line_no, link_type, start, end, raw in meta["occ"]:
+            if line_no in comment_lines:
+                continue
+            if line_no not in inline_spans_cache:
+                inline_spans_cache[line_no] = \
+                    _rename_inline_comment_spans(
+                        meta["lines"][line_no - 1])
+            if _rename_span_in_comments(start, end,
+                                        inline_spans_cache[line_no]):
+                continue
+            outcome = _rename_decide_one(link_type, raw, rel_old, rel_new,
+                                         moves, index_pre,
+                                         rel_old != rel_new)
+            if isinstance(outcome, str):
+                # unsupported_link: the pre-state was ambiguous; report it
+                ambiguous_kept.append({"path": rel_new,
+                                       "line": line_no})
+                continue
+            new_raw, result = outcome
+            if result == "rewritten" and new_raw != raw:
+                rewrites.append({
+                    "note": rel_new, "note_old": rel_old,
+                    "line": line_no, "link_type": link_type,
+                    "start": start, "end": end,
+                    "before": raw, "after": new_raw,
+                    "result": "rewritten"})
+    rewrites.sort(key=lambda r: (r["note"], r["line"], r["link_type"],
+                                 r["start"]))
+    ambiguous_kept.sort(key=lambda r: (r["path"], r["line"]))
+    return rewrites, ambiguous_kept
+
+
+def _rename_rows_check(vault_data, notes_meta, moves, rewrites):
+    """The link rows of the virtual post-move vault with the rewrites
+    applied (the state the execution must reproduce)."""
+    by_note_old = {}
+    for row in rewrites:
+        by_note_old.setdefault(row["note_old"], []).append(row)
+    new_targets = {}
+    for rel_old, rows in by_note_old.items():
+        meta = notes_meta[rel_old]
+        replacements = [None] * len(meta["occ"])
+        pos_map = {(ln, s): i for i, (ln, _lt, s, _e, _r)
+                   in enumerate(meta["occ"])}
+        for row in rows:
+            key = (row["line"], row["start"])
+            if key in pos_map:
+                replacements[pos_map[key]] = row["after"]
+        new_targets[rel_old] = replacements
+    index_check = _virtual_index(vault_data, moves, new_targets)
+    return sorted(_vault_link_rows(index_check.notes, index_check),
+                  key=_row_key)
+
+
+def rename_vault(vault, path, new_name, *, execute=False,
+                 undo_log_path=None, include_hidden_dirs=False,
+                 no_names=False):
+    """Plan or execute the rename of one note or attachment, rewriting the
+    links of every other note so they keep pointing at the same target.
+
+    The plan carries the new path, the rewrites and the ambiguous links
+    kept (an ambiguous link is never rewritten). With `execute=True` the
+    rename is performed in place, the byte-level rewrites are spliced into
+    the note bodies, and an undo log (compatible with `undo_apply_log`) is
+    written outside the vault. Nothing else is written."""
+    root = Path(vault)
+    if not root.exists():
+        return _error_dict("rename", "input_not_found")
+    if not root.is_dir():
+        return _error_dict("rename", "not_a_directory")
+    if not isinstance(path, str) or not path or \
+            not isinstance(new_name, str) or not new_name or \
+            "/" in new_name:
+        return _error_dict("rename", "invalid_option")
+    name_err = _note_name_error(new_name)
+    if name_err is not None:
+        result = _error_dict("rename", "invalid_name")
+        result["reason"] = name_err
+        return result
+    vault_data, notes_meta = _apply_load_vault(root, include_hidden_dirs)
+    files = vault_data["files"]
+    if path not in files:
+        return _error_dict("rename", "not_found")
+    if "/" in path:
+        new_path = path.rsplit("/", 1)[0] + "/" + new_name
+    else:
+        new_path = new_name
+    old_name = path.rsplit("/", 1)[-1]
+    if new_name.lower() == old_name.lower() and new_name != old_name:
+        return _error_dict("rename", "case_only")
+    if "/" in path:
+        folder_prefix = path.rsplit("/", 1)[0] + "/"
+    else:
+        folder_prefix = ""
+    for rel in files:
+        if rel == path:
+            continue
+        if "/" in rel:
+            rel_folder, rel_name = rel.rsplit("/", 1)
+            rel_folder += "/"
+        else:
+            rel_folder, rel_name = "", rel
+        if rel_folder == folder_prefix and \
+                rel_name.lower() == new_name.lower():
+            return _error_dict("rename", "target_exists")
+    moves = {path: new_path}
+    rewrites, ambiguous_kept = _rename_plan(vault_data, notes_meta, moves)
+    rows_check = _rename_rows_check(vault_data, notes_meta, moves, rewrites)
+    pre_files, pre_hashes = _vault_hashes(root)
+    public_rewrites = [{"path": r["note"], "line": r["line"]}
+                       for r in rewrites]
+    plan = {
+        "notes_version": NOTES_VERSION,
+        "command": "rename",
+        "action": "dry_run",
+        "path": path,
+        "new_name": new_name,
+        "new_path": new_path,
+        "moves": [{"from": path, "to": new_path}],
+        "rewrites": public_rewrites,
+        "ambiguous_kept": ambiguous_kept,
+        "rewrite_count": len(rewrites),
+        "ambiguous_count": len(ambiguous_kept),
+        "exit_code": 0,
+    }
+    if not execute:
+        return plan
+    if undo_log_path is None or undo_log_path == "":
+        return _error_dict("rename", "invalid_option")
+    vault_abs = os.path.abspath(str(vault))
+    log_abs = os.path.abspath(undo_log_path)
+    if log_abs == vault_abs or log_abs.startswith(vault_abs + os.sep):
+        return _error_dict("rename", "invalid_option")
+    if Path(undo_log_path).exists():
+        return _error_dict("rename", "output_exists")
+    return _rename_execute(root, vault_data, notes_meta, plan, moves,
+                           rewrites, rows_check, undo_log_path,
+                           str(vault), include_hidden_dirs, no_names,
+                           pre_files, pre_hashes)
+
+
+def _rename_execute(root, vault_data, notes_meta, plan, moves, rewrites,
+                    rows_check, undo_log_path, vault_arg,
+                    include_hidden_dirs, no_names, pre_files, pre_hashes):
+    """Execute the rename: the source gate, the byte-level rewrites, the
+    atomic move, the post-execution verification and the undo log. The
+    undo log is compatible with `undo_apply_log`."""
+    # the source gate: every file must still be the one the plan saw
+    files_now, hashes_now = _vault_hashes(root)
+    changed = []
+    before_set = set(pre_files)
+    after_set = set(files_now)
+    for rel in sorted((before_set | after_set) - (before_set & after_set)):
+        changed.append(("source_changed", {"path": rel}))
+    for rel in sorted(before_set & after_set):
+        if pre_hashes[rel] != hashes_now[rel]:
+            changed.append(("source_changed", {"path": rel}))
+    if changed:
+        result = _error_dict("rename", "source_changed")
+        result["action"] = "blocked"
+        result["exit_code"] = 1
+        result["blocked"] = [{"word": w, **loc} for w, loc in changed]
+        return result
+    # the destination check (no symlink, nothing blocking the rename)
+    for word, locator in _check_move_destinations(root, moves):
+        result = _error_dict("rename", word)
+        result["action"] = "blocked"
+        result["exit_code"] = 1
+        result["blocked"] = [{"word": word, **locator}]
+        return result
+    steps = []
+    try:
+        by_note_old = {}
+        for row in rewrites:
+            by_note_old.setdefault(row["note_old"], []).append(row)
+        for rel in sorted(by_note_old):
+            old_bytes, new_bytes = _spliced_note_bytes(
+                root, rel, by_note_old[rel])
+            target = root.joinpath(*rel.split("/"))
+            _atomic_write(target, new_bytes)
+            steps.append(("rewrite", target, old_bytes))
+        for old in sorted(moves):
+            src = root.joinpath(*old.split("/"))
+            dst = root.joinpath(*moves[old].split("/"))
+            os.rename(src, dst)
+            steps.append(("move", src, dst))
+    except OSError:
+        leftover = _rollback(steps, [])
+        result = _error_dict("rename", "write_failed")
+        result["action"] = "blocked"
+        result["exit_code"] = 1
+        result["leftover"] = leftover
+        return result
+    # the verification on the real vault
+    real_vault, real_meta = _apply_load_vault(root, include_hidden_dirs)
+    index_real = _apply_links(real_vault, real_meta)
+    rows_real = _vault_link_rows(index_real.notes, index_real)
+    files_post, hashes_post = _vault_hashes(root)
+    internal = {"vault_arg": vault_arg, "moves": moves,
+                "rewrites": rewrites}
+    verified = _states_equal({}, rows_check, rows_real)
+    if not verified:
+        # write the undo log so the user can recover, then report
+        try:
+            _write_undo_log(undo_log_path,
+                            _undo_log_payload(internal, hashes_post, []))
+        except OSError:
+            pass
+        result = dict(plan)
+        result["action"] = "executed"
+        result["executed"] = True
+        result["verification"] = "failed"
+        result["exit_code"] = 1
+        result["undo_log"] = undo_log_path
+        return result
+    try:
+        _write_undo_log(undo_log_path,
+                        _undo_log_payload(internal, hashes_post, []))
+    except OSError:
+        leftover = _rollback(steps, [])
+        result = _error_dict("rename", "write_failed")
+        result["action"] = "blocked"
+        result["exit_code"] = 1
+        result["leftover"] = leftover
+        return result
+    result = dict(plan)
+    result["action"] = "executed"
+    result["executed"] = True
+    result["undo_log"] = undo_log_path
+    return result
+
+
+def _emit_rename(data, fmt):
+    """Print the rename result (counts and paths only, no link content)."""
+    if data.get("error"):
+        if fmt == "json":
+            _write_out(_dump_json(data))
+        else:
+            line = "sieve-notes: error: %s" % data["error"]
+            if data["error"] == "invalid_name" and "reason" in data:
+                line += " reason=%s" % data["reason"]
+            _write_out((line + "\n").encode("utf-8"))
+        return
+    if fmt == "json":
+        _write_out(_dump_json(data))
+        return
+    lines = [
+        "rename %s" % data["action"],
+        "move %s -> %s" % (data["path"], data["new_path"]),
+        "rewrites %d" % data["rewrite_count"],
+        "ambiguous_kept %d" % data["ambiguous_count"],
+    ]
+    for r in data["rewrites"]:
+        lines.append("rewrite %s:%d" % (r["path"], r["line"]))
+    for r in data["ambiguous_kept"]:
+        lines.append("ambiguous %s:%d" % (r["path"], r["line"]))
+    if data.get("undo_log"):
+        lines.append("undo_log %s" % data["undo_log"])
+    _write_out(("\n".join(lines) + "\n").encode("utf-8"))
+
+
+def _run_rename_command(rest, fmt):
+    """Parse and run the `rename` command."""
+    execute = False
+    undo_log = None
+    cleaned = []
+    missing_value = False
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a == "--format":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            i += 2
+            continue
+        if a == "--execute":
+            execute = True
+            i += 1
+            continue
+        if a == "--undo-log":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            undo_log = rest[i + 1]
+            i += 2
+            continue
+        if a == "--no-names":
+            i += 1
+            continue
+        if a.startswith("--"):
+            i += 1
+            continue
+        cleaned.append(a)
+        i += 1
+    if missing_value or len(cleaned) != 3 or fmt not in ("text", "json"):
+        _write_out(_dump_json(_error_dict("rename", "invalid_option")))
+        return 2
+    if execute and (undo_log is None or undo_log == ""):
+        _write_out(_dump_json(_error_dict("rename", "invalid_option")))
+        return 2
+    if not execute and undo_log is not None:
+        _write_out(_dump_json(_error_dict("rename", "invalid_option")))
+        return 2
+    vault_path, rel, new_name = cleaned[0], cleaned[1], cleaned[2]
+    data = rename_vault(vault_path, rel, new_name, execute=execute,
+                        undo_log_path=undo_log)
+    _emit_rename(data, fmt)
+    return data.get("exit_code", 2)
+
+
 # ---------------------------------------------------------------- pack and friends
 #
 # The 0.8.0 CLI commands: `pack` (with `--verify`), `templates`, `diet` and
@@ -8244,6 +8730,386 @@ def pack_diff(receipt_a, receipt_b):
     return {"notes": notes_out, "counts": counts}
 
 
+# ---------------------------------------------------------------- reply check
+
+_REPLY_QUOTE_LEVELS = ("exact", "spacing", "absent", "short")
+_REPLY_MATH_LEVELS = ("exact", "spacing", "absent")
+_REPLY_BRACKET_OPEN = "「"
+_REPLY_BRACKET_CLOSE = "」"
+_REPLY_WS_RE = re.compile(r"\s+")
+
+
+def paths_from_receipt(receipt):
+    """Extract the note paths from a pack receipt and return them sorted ascending.
+
+    The receipt is the dict (or JSON string) `pack_vault` writes under the
+    `receipt` key; its `notes` list carries one `{"path": ...}` per packed
+    note. The paths are returned in code point order, the same order the
+    vault walk produces.
+    """
+    if isinstance(receipt, str):
+        receipt = json.loads(receipt)
+    paths = [n["path"] for n in receipt.get("notes", []) if n.get("path")]
+    return sorted(paths)
+
+
+def _reply_hash8(text):
+    """The first 8 hex chars of the UTF-8 sha256 of a string."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
+
+
+def _reply_collapse_ws(text):
+    """Collapse runs of whitespace (including newlines) to one space, then strip."""
+    return _REPLY_WS_RE.sub(" ", text).strip()
+
+
+def _reply_first_line(body, needle):
+    """1-based line number of the first occurrence of needle in body, or None."""
+    pos = body.find(needle)
+    if pos == -1:
+        return None
+    return body.count("\n", 0, pos) + 1
+
+
+def _reply_math_blocks(text):
+    """The math blocks of a note body, each joined with `\\n` (no trailing newline)."""
+    nodes, _ = _parse_document(text)
+    blocks = []
+    for node in nodes:
+        if node["type"] == "math":
+            blocks.append("\n".join(node["lines"]))
+    return blocks
+
+
+def _reply_make_quote(qtype, start, end, text, material, min_chars):
+    """Build one quote result row. The quote string never leaves this function."""
+    chars = len(text)
+    sha8 = _reply_hash8(text)
+    if chars < min_chars:
+        return {
+            "type": qtype,
+            "start_line": start,
+            "end_line": end,
+            "chars": chars,
+            "sha256": sha8,
+            "level": "short",
+            "matches": [],
+        }
+    exact_matches = []
+    spacing_matches = []
+    collapsed = _reply_collapse_ws(text)
+    for path, body, _math in material:
+        if text in body:
+            exact_matches.append({"path": path,
+                                  "line": _reply_first_line(body, text)})
+        elif collapsed in _reply_collapse_ws(body):
+            spacing_matches.append({"path": path})
+    if exact_matches:
+        exact_matches.sort(key=lambda m: m["path"])
+        level = "exact"
+        matches = exact_matches
+    elif spacing_matches:
+        spacing_matches.sort(key=lambda m: m["path"])
+        level = "spacing"
+        matches = spacing_matches
+    else:
+        level = "absent"
+        matches = []
+    return {
+        "type": qtype,
+        "start_line": start,
+        "end_line": end,
+        "chars": chars,
+        "sha256": sha8,
+        "level": level,
+        "matches": matches,
+    }
+
+
+def _reply_make_math(start, end, text, material):
+    """Build one math result row. The math string never leaves this function."""
+    chars = len(text)
+    sha8 = _reply_hash8(text)
+    collapsed = _reply_collapse_ws(text)
+    exact_matches = []
+    spacing_matches = []
+    for path, _body, math_blocks in material:
+        if any(text == mb for mb in math_blocks):
+            exact_matches.append({"path": path})
+            continue
+        if any(collapsed == _reply_collapse_ws(mb) for mb in math_blocks):
+            spacing_matches.append({"path": path})
+    if exact_matches:
+        exact_matches.sort(key=lambda m: m["path"])
+        level = "exact"
+        matches = exact_matches
+    elif spacing_matches:
+        spacing_matches.sort(key=lambda m: m["path"])
+        level = "spacing"
+        matches = spacing_matches
+    else:
+        level = "absent"
+        matches = []
+    return {
+        "start_line": start,
+        "end_line": end,
+        "chars": chars,
+        "sha256": sha8,
+        "level": level,
+        "matches": matches,
+    }
+
+
+def reply_check(vault, reply, *, paths, buffers=None, min_chars=8):
+    """Check a reply text against a vault's notes for quotes, math, and links.
+
+    The reply is normalized to `\\n` and parsed with the document parser. For
+    each blockquote and each `「…」` bracket (outside code fences and
+    blockquotes) a quote row is emitted; for each display-math block a math
+    row; for each wikilink outside a code fence a link row. Quote and math
+    strings never appear in the result — only their sha256 (first 8 hex),
+    their char count, their line range and the matches. Link target strings
+    are kept (the resolved path or the raw target when broken).
+
+    `paths` are the material notes the quotes and math are checked against.
+    `buffers` overrides the on-disk body of a path (the same contract as
+    `pack_vault`). A path that is neither on disk nor in `buffers` is
+    skipped. The result is deterministic: same inputs in, same bytes out.
+    """
+    buffers = buffers or {}
+    reply = _normalize_text(reply)
+    sorted_paths = sorted(paths)
+
+    loaded = _load_vault(vault)
+    index = loaded["index"]
+    notes_by_rel = {n["rel"]: n for n in loaded["notes"]}
+
+    material = []          # [(path, body, math_blocks)]
+    for path in sorted_paths:
+        if path in buffers:
+            body = _normalize_text(buffers[path])
+        elif path in notes_by_rel:
+            body = "\n".join(notes_by_rel[path]["lines"])
+        else:
+            continue
+        material.append((path, body, _reply_math_blocks(body)))
+
+    nodes, reply_lines = _parse_document(reply)
+    code_lines = set()
+    quote_lines = set()
+    for node in nodes:
+        if node["type"] == "code":
+            for ln in range(node["start"], node["end"] + 1):
+                code_lines.add(ln)
+        elif node["type"] == "quote":
+            for ln in range(node["start"], node["end"] + 1):
+                quote_lines.add(ln)
+
+    quotes_out = []
+    for node in nodes:
+        if node["type"] != "quote":
+            continue
+        stripped = []
+        for line in node["lines"]:
+            if line.startswith(">"):
+                rest = line[1:]
+                if rest.startswith(" "):
+                    rest = rest[1:]
+                stripped.append(rest)
+            else:
+                stripped.append(line)
+        quotes_out.append(_reply_make_quote(
+            "blockquote", node["start"], node["end"],
+            "\n".join(stripped), material, min_chars))
+    for idx, line in enumerate(reply_lines, 1):
+        if idx in code_lines or idx in quote_lines:
+            continue
+        i = 0
+        while i < len(line):
+            if line[i] == _REPLY_BRACKET_OPEN:
+                j = line.find(_REPLY_BRACKET_CLOSE, i + 1)
+                if j == -1:
+                    break
+                quotes_out.append(_reply_make_quote(
+                    "bracket", idx, idx, line[i + 1:j], material, min_chars))
+                i = j + 1
+            else:
+                i += 1
+
+    math_out = []
+    for node in nodes:
+        if node["type"] != "math":
+            continue
+        if any(ln in code_lines for ln in range(node["start"], node["end"] + 1)):
+            continue
+        math_out.append(_reply_make_math(
+            node["start"], node["end"], "\n".join(node["lines"]), material))
+
+    paths_set = set(sorted_paths)
+    links_out = []
+    for idx, line in enumerate(reply_lines, 1):
+        if idx in code_lines:
+            continue
+        masked = _mask_inline_code(line)
+        masked = _mask_spans(masked, _math_spans(masked))
+        for m in _LINK_RE.finditer(masked):
+            if m.group(2) is None:
+                continue
+            raw_target = m.group(2)
+            state, target, reason, _candidates = _resolve_detailed(
+                "wikilink", raw_target, "", index)
+            in_scope = target is not None and target in paths_set
+            target_out = target if target is not None else raw_target
+            links_out.append({
+                "start_line": idx,
+                "end_line": idx,
+                "target": target_out,
+                "state": state,
+                "reason": reason,
+                "in_scope": in_scope,
+                "sha256": _reply_hash8(raw_target),
+            })
+
+    totals = {
+        "quotes": len(quotes_out),
+        "quotes_by_level": {lvl: sum(1 for q in quotes_out if q["level"] == lvl)
+                            for lvl in _REPLY_QUOTE_LEVELS},
+        "math": len(math_out),
+        "math_by_level": {lvl: sum(1 for q in math_out if q["level"] == lvl)
+                          for lvl in _REPLY_MATH_LEVELS},
+        "links": len(links_out),
+        "links_by_state": {st: sum(1 for l in links_out if l["state"] == st)
+                           for st in LINK_STATES},
+        "links_in_scope": sum(1 for l in links_out if l["in_scope"]),
+    }
+    return {
+        "quotes": quotes_out,
+        "math": math_out,
+        "links": links_out,
+        "totals": totals,
+    }
+
+
+def _emit_reply_check(result, fmt):
+    """Print the reply-check result. Quote and math strings never appear."""
+    if fmt == "json":
+        payload = {
+            "notes_version": NOTES_VERSION,
+            "command": "reply-check",
+            "quotes": result["quotes"],
+            "math": result["math"],
+            "links": result["links"],
+            "totals": result["totals"],
+            "exit_code": 0,
+        }
+        _write_out(_dump_json(payload))
+        return
+    t = result["totals"]
+    lines = [
+        f"quotes {t['quotes']}",
+        f"math {t['math']}",
+        f"links {t['links']}",
+    ]
+    _write_out(("\n".join(lines) + "\n").encode("utf-8"))
+
+
+def _run_reply_check_command(rest, fmt):
+    """Parse and run the `reply-check` command."""
+    paths = []
+    receipt_path = None
+    min_chars = 8
+    vault_path = None
+    reply_path = None
+    missing_value = False
+
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a == "--format":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            i += 2
+            continue
+        if a == "--path":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            paths.append(rest[i + 1])
+            i += 2
+            continue
+        if a == "--receipt":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            receipt_path = rest[i + 1]
+            i += 2
+            continue
+        if a == "--min-chars":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            try:
+                min_chars = int(rest[i + 1])
+            except ValueError:
+                _write_out(_dump_json(_error_dict("reply-check",
+                                                  "invalid_option")))
+                return 2
+            i += 2
+            continue
+        if a.startswith("--"):
+            i += 1
+            continue
+        if vault_path is None:
+            vault_path = a
+        elif reply_path is None:
+            reply_path = a
+        i += 1
+
+    if (missing_value or vault_path is None or reply_path is None
+            or (not paths and receipt_path is None)
+            or (paths and receipt_path is not None)):
+        _write_out(_dump_json(_error_dict("reply-check", "invalid_option")))
+        return 2
+
+    vault_root = Path(vault_path)
+    if not vault_root.exists():
+        _write_out(_dump_json(_error_dict("reply-check", "input_not_found")))
+        return 2
+    if not vault_root.is_dir():
+        _write_out(_dump_json(_error_dict("reply-check", "not_a_directory")))
+        return 2
+
+    if receipt_path is not None:
+        try:
+            receipt_bytes = Path(receipt_path).read_bytes()
+            receipt = json.loads(receipt_bytes.decode("utf-8"))
+        except (OSError, ValueError):
+            _write_out(_dump_json(_error_dict("reply-check",
+                                              "input_not_found")))
+            return 2
+        paths = paths_from_receipt(receipt)
+        if not paths:
+            _write_out(_dump_json(_error_dict("reply-check",
+                                              "invalid_option")))
+            return 2
+
+    try:
+        reply_bytes = Path(reply_path).read_bytes()
+    except OSError:
+        _write_out(_dump_json(_error_dict("reply-check", "input_not_found")))
+        return 2
+    text, decode_reason = _decode_policy(reply_bytes)
+    if decode_reason is not None:
+        _write_out(_dump_json(_error_dict("reply-check", "input_not_found")))
+        return 2
+    reply = _normalize_text(text)
+
+    result = reply_check(vault_path, reply, paths=paths, min_chars=min_chars)
+    _emit_reply_check(result, fmt)
+    return 0
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if "--version" in argv:
@@ -8569,6 +9435,10 @@ def main(argv=None) -> int:
         return _run_diet_command(rest, fmt)
     if cmd == "chunks":
         return _run_chunks_command(rest, fmt)
+    if cmd == "reply-check":
+        return _run_reply_check_command(rest, fmt)
+    if cmd == "rename":
+        return _run_rename_command(rest, fmt)
 
     _write_out(_dump_json(_error_dict(cmd, "invalid_option")))
     return 2

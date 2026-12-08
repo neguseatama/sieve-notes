@@ -1,4 +1,4 @@
-# Sieve Notes v0.8.1
+# Sieve Notes v0.9.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -17,6 +17,8 @@ Markdown のノートを集めたフォルダ（ノート用アプリの保管�
 8. **計画の安全な実行** — `apply` は `plan --rules` の置き場所を実行し、切れるリンクを書き直します（既定は予行、`undo` 用のログ付き）。すべてのリンクは同じノートを指し続けます。
 9. **エディタのためのエンジン** — エディタとなるプログラムが使うライブラリの核：本文以外のバイトを 1 つも変えずにノートを開き・保存し・作成し、vault の外に復旧用ファイルを置き、全体の観測と同じ値で 1 ノートずつのリンクの状態を出し、表示用のトークンの目安を出せます。
 10. **AI に渡す素材の梱包** — `pack` は vault からノートを選び、決まった区切りで包んで 1 つの素材ファイルを vault の外に書き出し、出力をバイト単位で再現できる receipt を残します。`templates` は同梱のテンプレートを一覧し、`diet` は 1 つのノートの無駄を省いた複製を書き出し、`chunks` は 1 つのノートをトークン数で割った chunk ファイル群に分けます。
+11. **返答の裏取り** — `reply-check` が返答の引用・数式・リンクを材料のノートと照らします: 引用ブロックと `「…」` の引用は `exact`・`spacing`・`absent`・`short` の 4 段階、表示数式は `exact`・`spacing`・`absent` の 3 段階で、`[[…]]` のリンクは `in_scope` を付けて解決します。引用と数式の文字列は関数から出ません。ハッシュと文字数・行の範囲・一致したパスだけが出ます。
+12. **名前の変更** — `rename` がノートや添付の名前を変え、指すリンクを書き換えます。すべてのリンクは同じ対象を指し続けます。計画は書き直すリンクを行番号付きで出し、`--execute` が原子的に書き、`undo` でバイト単位で戻せます。コードブロックと `%%…%%` コメントは飛ばし、あいまいな名前だけのリンクは `ambiguous_kept` として残します。
 
 標準ライブラリだけで動きます（実行時の依存は 1 つもありません）。
 Python 3.10 以上。オフラインで動き、利用の記録を送りません。
@@ -451,6 +453,10 @@ orphan => lonely
 - `sieve-notes chunks FILE --max-tokens N -o DIR` — 1 つのノートを
   トークン数で割った chunk ファイル群（`chunk-001.md`、`chunk-002.md`、…）
   を新しいフォルダに書き出します。
+- `sieve-notes reply-check PATH REPLY_FILE (--path REL ... | --receipt
+  FILE) [--min-chars N] [--format text|json]` — 返答の引用・数式・ウィキリンクを材料のノートと照らします（引用と数式の文字列は関数から出ません。ハッシュと文字数・行の範囲・一致したパスだけが出ます）。`--path REL` で材料のノートを指定し、`--receipt FILE` で pack の receipt から読みます。
+- `sieve-notes rename PATH REL NEW_NAME [--execute] [--undo-log FILE]
+  [--format text|json]` — ノートや添付 1 つの名前を変え、他のノートのリンクを同じ対象を指すように書き換えます。既定は予行で、`--execute` が書き込みます（vault の外の `--undo-log FILE` が必須。`undo` がバイト単位で戻します）。
 - `sieve-notes --self-check` — 同梱の小さな試料で、観測と変換が
   期待どおりか確かめます（終了符号 0 / 1 / 2）。
 
@@ -468,8 +474,10 @@ Python からは `index_vault` / `diagnose_vault` / `find_vault` /
 `attachment_paths` の一覧はフォルダの木にファイルを渡します。
 0.8.0 の梱包の補助関数もライブラリ関数です: `pack_vault` / `pack_verify` /
 `pack_diff` / `list_templates` / `load_template` / `diet_text` / `chunks`
-が同じ契約を返します。契約の詳細は `docs/editor.md` と `docs/pack.md` に、
-トークンの見積もりと本文の測定と diet は `docs/tokens.md` にあります。
+が同じ契約を返します。0.9.0 の `reply_check` / `paths_from_receipt` /
+`rename_vault` もライブラリ関数です: `reply_check` は引用・数式・リンクと合計を返し（引用と数式の文字列は出ません。ハッシュと文字数・行の範囲・一致したパスだけが出ます）、`rename_vault` は計画を返すか、`execute=True` で名前を変えたファイルと書き直したノートのバイトと、`undo_apply_log` と互換の undo ログを書きます。
+契約の詳細は `docs/editor.md`・`docs/pack.md`・`docs/reply-check.md`・
+`docs/rename.md` に、トークンの見積もりと本文の測定と diet は `docs/tokens.md` にあります。
 
 ## 対応する書式
 
@@ -497,7 +505,8 @@ Python からは `index_vault` / `diagnose_vault` / `find_vault` /
 `docs/diff.md`（vault の比較）・`docs/editor.md`（エディタのための
 エンジン: 安全な読み書きと復旧と増分観測）・`docs/tokens.md`
 （トークンの見積もりと本文の測定と diet）・`docs/pack.md`（素材の梱包・
-receipt・テンプレート・所見）。
+receipt・テンプレート・所見）・`docs/reply-check.md`（返答の裏取り）・
+`docs/rename.md`（ノートや添付の名前の変更）。
 
 ## ライセンス
 
