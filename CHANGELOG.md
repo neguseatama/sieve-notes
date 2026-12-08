@@ -1,3 +1,11 @@
+## [0.10.0] - 2026-12-08
+
+### Added
+
+- `diagnose --checks markdown` adds two finding kinds to the report: `heading_jump` (a heading that jumps two or more levels deeper than the previous heading of the same note; the first heading is never compared) and `fence_no_language` (a code fence whose opening line carries no language). The new kinds appear after the existing seven in `FINDING_KINDS` and `counts`; without `--checks` the output is byte-identical to the previous version. `diagnose --require-key NAME` (repeatable) adds the `missing_front_key` finding: one per note whose leading `---` block lacks the required key (case-insensitive). `docs/markdown-checks.md` documents the three new findings.
+- `tasks_vault` and the `tasks` CLI count the task items of a vault: a list item whose first character after the marker is `[ ]` (open), `[x]`/`[X]` (done) or `[c]` with any other single character (other), followed by a space. The task text is never emitted — only the per-note counts and the line numbers, and the text CLI prints the totals only. List items inside code fences, comments and math blocks are excluded (the existing block parser already separates them). `--format json` carries the per-note detail.
+- `render_html_body` is a pure function: a note body becomes a self-contained HTML fragment (no `<html>`/`<head>`/`<body>`). Frontmatter and `%%…%%` comments are skipped; headings, paragraphs, lists (with task items), code fences, math blocks, blockquotes, callouts, tables and rules become one HTML line each; inline formatting (bold, italic, strike, mark, inline code, inline math, markdown and wikilink forms, embeds, tags) follows a fixed rule set and raw HTML is escaped. `export_html` writes one self-contained HTML file per call (a fixed minimal style, no scripts, no external resources, no timestamps); `on_exists` is `error` (the default), `overwrite` or `alias`; `out_dir` inside the vault is `output_inside_vault`. The original `.md` file is never touched, and the same input always produces byte-identical output. `docs/export-html.md` documents the rule set and the CLI.
+
 ## [0.9.0] - 2026-12-08
 
 ### Added

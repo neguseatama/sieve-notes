@@ -1,4 +1,4 @@
-# Sieve Notes v0.9.0
+# Sieve Notes v0.10.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -50,6 +50,13 @@ selection of notes:
     `--execute` applies it atomically and writes an undo log that `undo`
     rolls back byte for byte. Code fences and `%%…%%` comments are
     skipped; ambiguous name-only links stay as `ambiguous_kept`.
+13. **Markdown checks, task items and HTML export** — `diagnose --checks
+    markdown` adds the `heading_jump` and `fence_no_language` findings,
+    `diagnose --require-key NAME` adds the `missing_front_key` finding;
+    `tasks` counts the task items of a vault (the task text is never
+    emitted); `export-html` writes one self-contained HTML file per note
+    call (a fixed minimal style, no scripts, no external resources, no
+    timestamps; the original `.md` file is never touched).
 
 It runs on the standard library alone (no runtime dependencies).
 Python 3.10 or later. It works offline and sends no telemetry.
@@ -500,6 +507,17 @@ orphan => lonely
   target. The default is a dry run; `--execute` writes and requires
   `--undo-log FILE` outside the vault (`undo` reverses it byte for
   byte).
+- `sieve-notes diagnose PATH [--checks markdown] [--require-key NAME ...]
+  [--strict] [--no-names] [--format text|json]` — the health findings
+  (the seven base kinds, plus `heading_jump` and `fence_no_language`
+  with `--checks markdown`, plus `missing_front_key` with
+  `--require-key`).
+- `sieve-notes tasks PATH [--format text|json]` — the task items of a
+  vault (counts only by default; the task text is never emitted).
+- `sieve-notes export-html PATH NOTE --out DIR [--on-exists error|overwrite|alias]
+  [--lang CODE] [--include-frontmatter] [--format text|json]` — one
+  self-contained HTML file per note call (no scripts, no external
+  resources, no timestamps; the original `.md` file is never touched).
 - `sieve-notes --self-check` — verifies the bundled small sample
   (exit codes 0 / 1 / 2).
 
@@ -524,10 +542,16 @@ functions too: `reply_check` returns the quotes, math, links and totals
 (the quote and math strings never appear; only their hashes, char
 counts, line ranges and match paths do), and `rename_vault` returns the
 plan or, with `execute=True`, writes the renamed file and the spliced
-note bytes and an undo log compatible with `undo_apply_log`.
-`docs/editor.md`, `docs/pack.md`, `docs/reply-check.md` and
-`docs/rename.md` document the contracts; `docs/tokens.md` documents the
-token estimate, the body measurement and the diet.
+note bytes and an undo log compatible with `undo_apply_log`. The 0.10.0
+functions `tasks_vault`, `render_html_body` and `export_html` are
+library functions too: `tasks_vault` returns the totals and the
+per-note counts and line numbers (the task text never appears),
+`render_html_body` returns an HTML fragment string, and `export_html`
+returns the relative output path or an error word.
+`docs/editor.md`, `docs/pack.md`, `docs/reply-check.md`,
+`docs/rename.md`, `docs/markdown-checks.md` and `docs/export-html.md`
+document the contracts; `docs/tokens.md` documents the token estimate,
+the body measurement and the diet.
 
 ## Supported formats
 
@@ -551,13 +575,15 @@ The sources per format and the rules of this version live in docs:
 check), `docs/graph.md` (the link graph and its components),
 `docs/plan.md` (the placement and order plans),
 `docs/tags.md` (the tags and the `tag:` predicate),
-`docs/diagnose.md` (the health findings), `docs/find.md` (the predicate
+`docs/diagnose.md` (the health findings), `docs/markdown-checks.md` (the
+`diagnose --checks markdown` and `--require-key` findings), `docs/find.md` (the predicate
 search), `docs/diff.md` (the vault comparison), `docs/editor.md` (the
 editor engine: safe reading and writing, recovery, incremental
 observation), `docs/tokens.md` (the token estimate, the body measurement
 and the diet), `docs/pack.md` (the materials pack, the receipt, the
-templates and the inspection), `docs/reply-check.md` (the reply check)
-and `docs/rename.md` (the rename of a note or attachment).
+templates and the inspection), `docs/reply-check.md` (the reply check),
+`docs/rename.md` (the rename of a note or attachment) and
+`docs/export-html.md` (the HTML export).
 
 ## License
 
