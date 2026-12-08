@@ -1,3 +1,9 @@
+## [0.8.1] - 2026-12-07
+
+### Fixed
+
+- The pack templates ship in the wheel (and the sdist) under `sieve_notes_data/templates/`, so `pack --template`, `templates` and `--self-check` work from a clean `pip install` as they do from the source tree. The 0.8.0 wheel carried only `sieve_notes.py` and listed no templates.
+
 ## [0.8.0] - 2026-12-07
 
 ### Added

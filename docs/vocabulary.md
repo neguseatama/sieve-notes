@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.8.0 are limited to the
+The words that appear in the output of Sieve Notes 0.8.1 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -276,9 +276,9 @@ carries `candidates` (the ascending candidate paths). See
 `same`, `differs`. The check also reports `blocks_shifted` (the number of
 blocks that do not line up after the round trip). See `docs/convert.md`.
 
-## Pack, diet and chunks words (0.8.0, closed sets)
+## Pack, diet and chunks words (0.8.1, closed sets)
 
-The 0.8.0 commands add these closed sets; no other word is emitted. See
+The 0.8.1 commands add these closed sets; no other word is emitted. See
 `docs/pack.md` and `docs/tokens.md`.
 
 - Diet rules (exactly four): `fullwidth_alnum`, `trailing_space`,
@@ -364,7 +364,7 @@ The 0.8.0 commands add these closed sets; no other word is emitted. See
   `--max-nodes`) and `invalid_rules` (a defective rules line; the error
   carries `line` and `reason`). The existing `input_not_found`,
   `not_a_directory`, `invalid_option` and `output_exists` are reused.
-- The 0.8.0 functions `pack_vault`, `pack_verify`, `pack_diff`,
+- The 0.8.1 functions `pack_vault`, `pack_verify`, `pack_diff`,
   `list_templates`, `load_template`, `diet_text`, `chunks`,
   `estimate_tokens` and `text_metrics` are public; `pack_vault` returns
   the final `text`, the per-note `notes`, the `totals`, the `inspection`

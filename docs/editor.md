@@ -1,7 +1,7 @@
 # The editor engine: safe reading, writing and incremental observation
 
 The 0.7.0 engine added the library core an editor program uses to open,
-edit and save notes; 0.8.0 adds the measurement of the body, the
+edit and save notes; 0.8.1 adds the measurement of the body, the
 listings of the one-pass index and two refusal fixes of the new-note
 checks. These are public functions of the `sieve_notes`
 module — there is no new command and nothing in the CLI output changes.
