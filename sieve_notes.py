@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.10.1 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.10.2 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -86,7 +86,7 @@ import unicodedata
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.10.1"
+__version__ = "0.10.2"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -9188,10 +9188,14 @@ def _pack_substitute(template_body, materials_text, note_count, note_paths,
                      diag_text, changes_text, goal, constraints, values):
     """One-pass substitution of the placeholders of `template_body`.
 
-    Returns (substituted_text, error_word_or_None, unfilled_labels). Values
-    from `values` are substituted as-is; no placeholder inside a value is
-    re-expanded."""
+    Returns (substituted_text, error_word_or_None, unfilled_labels,
+    empty_labels). Values from `values` are substituted as-is; no
+    placeholder inside a value is re-expanded. `unfilled_labels` are
+    required keys that are absent from `values` (cause `ask_missing`).
+    `empty_labels` are required keys whose value is empty or blank
+    (cause `placeholder_unfilled`)."""
     unfilled = []
+    empty = []
     out_parts = []
     pos = 0
     for m in _PACK_PLACEHOLDER_RE.finditer(template_body):
@@ -9213,11 +9217,13 @@ def _pack_substitute(template_body, materials_text, note_count, note_paths,
             rep = constraints or ""
         elif label.startswith("ask:"):
             key = label[4:]
-            if key in values:
-                rep = str(values[key])
-            else:
+            if key not in values:
                 unfilled.append(key)
                 rep = ""
+            else:
+                rep = str(values[key])
+                if not rep.strip():
+                    empty.append(key)
         elif label.startswith("ask?:"):
             key = label[5:]
             rep = str(values[key]) if key in values else ""
@@ -9236,11 +9242,11 @@ def _pack_substitute(template_body, materials_text, note_count, note_paths,
                 if not rep:
                     unfilled.append(key)
         else:
-            return None, "unknown_placeholder", unfilled
+            return None, "unknown_placeholder", unfilled, empty
         out_parts.append(rep)
         pos = m.end()
     out_parts.append(template_body[pos:])
-    return "".join(out_parts), None, unfilled
+    return "".join(out_parts), None, unfilled, empty
 
 
 def pack_vault(vault, *, roots=(), hops=0, direction="out", component=False,
@@ -9433,6 +9439,7 @@ def pack_vault(vault, *, roots=(), hops=0, direction="out", component=False,
 
     values = dict(values or {})
     unfilled = []
+    empty_labels = []
     if template:
         note_paths_text = "\n".join(selected_list)
         diag_text = ""
@@ -9448,7 +9455,7 @@ def pack_vault(vault, *, roots=(), hops=0, direction="out", component=False,
             }
             changes_text = _pack_changes_text(
                 pack_diff(prev_receipt, current_receipt_stub))
-        substituted, error, unfilled = _pack_substitute(
+        substituted, error, unfilled, empty_labels = _pack_substitute(
             template_body, materials_text, len(notes_out), note_paths_text,
             diag_text, changes_text, goal or "", constraints or "", values)
         if error == "unknown_placeholder":
@@ -9494,8 +9501,8 @@ def pack_vault(vault, *, roots=(), hops=0, direction="out", component=False,
                               "paths": _fold_sorted(outside_paths)},
         "broken_link": {"count": len(broken_paths),
                         "paths": _fold_sorted(broken_paths)},
-        "placeholder_unfilled": {"count": len(unfilled),
-                                 "labels": list(unfilled)},
+        "placeholder_unfilled": {"count": len(empty_labels),
+                                 "labels": list(empty_labels)},
         "over_budget": {"count": len(over_budget_indices),
                         "indices": over_budget_indices},
     }
