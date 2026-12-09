@@ -1,4 +1,4 @@
-"""Sieve Notes 0.10.0 — acceptance tests for the markdown checks, the
+"""Sieve Notes 0.10.1 — acceptance tests for the markdown checks, the
 task item counts and the HTML export.
 
 Conventions:
@@ -422,7 +422,7 @@ class T07_ExistingCommandsUnchanged(unittest.TestCase):
 
     def test_version_string(self):
         proc = run_cli(["--version"])
-        self.assertEqual(proc.stdout, "sieve-notes 0.10.0\n")
+        self.assertEqual(proc.stdout, "sieve-notes 0.10.1\n")
 
 
 class T08_HtmlFeatures(unittest.TestCase):
@@ -502,14 +502,14 @@ class T08_HtmlFeatures(unittest.TestCase):
 
 
 class T09_NewVocabularyAndVersionPins(unittest.TestCase):
-    """The 0.10.0 vocabulary and version pins."""
+    """The 0.10.1 vocabulary and version pins."""
 
     def test_version_pins(self):
-        self.assertEqual(sieve_notes.__version__, "0.10.0")
+        self.assertEqual(sieve_notes.__version__, "0.10.1")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.10.0"', pyproject)
+        self.assertIn('version = "0.10.1"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.10.0]"))
+        self.assertTrue(changelog.startswith("## [0.10.1]"))
 
     def test_new_constants(self):
         self.assertEqual(sieve_notes.DIAGNOSE_CHECKS, ("markdown",))
