@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.10.2 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.11.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -65,6 +65,11 @@ Command-line tool and library for Markdown note vaults.
                                       scripts, no external resources, no
                                       timestamps; the original `.md` file is
                                       never touched).
+- `export-site VAULT OUT_DIR`: writes an entire vault (or a selection) as
+                                      interlinked static HTML (one `X.html`
+                                      per `X.md`, a `sitemap.html`, and a copy
+                                      of every referenced attachment; the
+                                      original `.md` files are never touched).
 - `--self-check` : verifies the bundled small sample.
 
 Principles: standard library only, deterministic, observation rather than judgment,
@@ -79,6 +84,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import posixpath
 import re
 import sys
 import tempfile
@@ -86,7 +92,7 @@ import unicodedata
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.10.2"
+__version__ = "0.11.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -170,6 +176,20 @@ EXPORT_HTML_ON_EXISTS = ("error", "overwrite", "alias")
 EXPORT_HTML_ERROR_WORDS = ("input_not_found", "not_a_directory",
                            "output_exists", "output_inside_vault",
                            "invalid_option")
+
+# ---- 0.11.0: the vault export vocabulary
+EXPORT_SITE_ON_EXISTS = ("error", "overwrite")
+EXPORT_SITE_LINK_STATES = ("resolved", "outside", "broken", "ambiguous",
+                           "fragment_missing")
+EXPORT_SITE_EMBED_STATES = ("attached", "unresolved")
+EXPORT_SITE_ERROR_WORDS = ("input_not_found", "not_a_directory",
+                           "output_exists", "output_inside_vault",
+                           "output_collision", "invalid_arguments",
+                           "invalid_option")
+EXPORT_SITE_IMAGE_EXTS = frozenset(("png", "jpg", "jpeg", "gif", "svg",
+                                    "webp"))
+EXPORT_SITE_BACKLINK_HEADINGS = {"ja": "リンク元", "en": "Linked from"}
+EXPORT_SITE_SITEMAP_TITLES = {"ja": "サイトマップ", "en": "Sitemap"}
 
 # ---------------------------------------------------------------- reading
 
@@ -2525,6 +2545,30 @@ def _self_check():
                         b"# tasks\n- [ ] open\n- [x] done\n- [X] done 2\n" \
                         b"- [-] other\n":
                     return 1, "export_html modified source"
+            # ---- 0.11.0: the image fix and the export-site vocabulary
+            img = render_html_body("![alt](fig/a.png)\n")
+            if '<img src="fig/a.png" alt="alt">' not in img:
+                return 1, "image fix allowed"
+            img2 = render_html_body("![alt](https://x/y.png)\n")
+            if "<img" in img2 or "alt" not in img2:
+                return 1, "image fix disallowed"
+            img3 = render_html_body("![alt](../a.png)\n")
+            if "<img" in img3 or "alt" not in img3:
+                return 1, "image fix dotdot"
+            for words, expected in (
+                    (EXPORT_SITE_ON_EXISTS, 2),
+                    (EXPORT_SITE_LINK_STATES, 5),
+                    (EXPORT_SITE_EMBED_STATES, 2),
+                    (EXPORT_SITE_ERROR_WORDS, 7),
+                    (EXPORT_SITE_IMAGE_EXTS, 6)):
+                if len(words) != expected or len(set(words)) != expected:
+                    return 1, f"vocabulary {words[0]}"
+            with tempfile.TemporaryDirectory() as ed:
+                ev = export_vault(str(root), str(Path(ed) / "site"))
+                if ev.get("error") or ev["exit_code"] != 0:
+                    return 1, "export_vault"
+                if "manifest_sha256" not in ev or ev["pages"] < 1:
+                    return 1, "export_vault shape"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -7753,8 +7797,177 @@ def _is_href_allowed(url):
     return True
 
 
-def _html_inline(text):
-    """Render the inline markdown of one line as HTML."""
+def _is_image_src_allowed(url):
+    """Whether a markdown image URL may appear in an ``src`` attribute.
+
+    Only relative paths without a URL scheme, without a leading ``/`` and
+    without ``..`` are accepted. Every other form (absolute path, parent
+    traversal, ``http://``, ``https://``, ``mailto:``, ``javascript:``,
+    ...) is refused — the alt text is emitted as plain text instead.
+    """
+    if _SCHEME_RE.match(url):
+        return False
+    if url.startswith("/"):
+        return False
+    if ".." in url:
+        return False
+    return True
+
+
+class _HtmlInlineCtx:
+    """Context for vault-aware inline HTML rendering (export_vault).
+
+    When passed to ``_html_inline`` (and the block renderers that call it),
+    wikilinks and embeds are resolved against the vault and rewritten to
+    interlinked HTML; markdown links to selected notes get ``.md`` →
+    ``.html``. The context accumulates link and embed state counts across
+    every page that shares it. The ``source_rel`` attribute is set per
+    page before the body is rendered.
+    """
+    __slots__ = ("vault", "selection", "heading_ids", "image_exts",
+                 "source_rel", "link_counts", "embed_counts")
+
+    def __init__(self, vault, selection, heading_ids, image_exts):
+        self.vault = vault
+        self.selection = selection
+        self.heading_ids = heading_ids
+        self.image_exts = image_exts
+        self.source_rel = None
+        self.link_counts = {s: 0 for s in EXPORT_SITE_LINK_STATES}
+        self.embed_counts = {s: 0 for s in EXPORT_SITE_EMBED_STATES}
+
+
+def _relative_html_path(source_rel, target_rel):
+    """The relative path from a source note to a target note, with the
+    target's ``.md`` suffix replaced by ``.html``."""
+    source_folder = source_rel.rsplit("/", 1)[0] if "/" in source_rel else "."
+    target_path = target_rel
+    if target_path.lower().endswith(".md"):
+        target_path = target_path[:-3]
+    target_path = target_path + ".html"
+    return posixpath.relpath(target_path, source_folder)
+
+
+def _relative_attachment_path(source_rel, att_rel):
+    """The relative path from a source note to an attachment file."""
+    source_folder = source_rel.rsplit("/", 1)[0] if "/" in source_rel else "."
+    return posixpath.relpath(att_rel, source_folder)
+
+
+def _resolve_attachment_rel(raw_target, source_rel, vault):
+    """Resolve an embed target to an attachment rel, or None.
+
+    Mirrors the attachment branch of ``_resolve_detailed`` but returns the
+    rel of the single matched attachment (or None for no match, an
+    ambiguous match, or a non-attachment target).
+    """
+    kind, path_part, _fragment = _classify_link_target(raw_target)
+    if kind != "attach":
+        return None
+    path_part = _normalize_link_path(path_part, source_rel)
+    if _SCHEME_RE.match(path_part):
+        return None
+    source_folder = source_rel.rsplit("/", 1)[0] if "/" in source_rel else ""
+    segs = _path_segments(path_part)
+    if path_part.startswith(("./", "../")) or path_part in (".", ".."):
+        segs = _resolve_segments(segs, _path_segments(source_folder))
+        joined = "/".join(segs)
+    else:
+        joined = "/".join(segs)
+    if "/" in joined:
+        hits = vault.resolve_attachment_target(joined)
+    else:
+        hits = vault.resolve_attachment_basename(joined)
+    if len(hits) == 1:
+        return hits[0]["rel"]
+    return None
+
+
+def _render_wikilink_export(content, ctx):
+    """Render one wikilink content (between ``[[`` and ``]]``) for export."""
+    if "|" in content:
+        target_part, display = content.split("|", 1)
+    else:
+        target_part = content
+        display = content
+    state, target_rel, _reason, _cands = _resolve_detailed(
+        "wikilink", target_part, ctx.source_rel, ctx.vault)
+    _kind, path_part, fragment = _classify_link_target(target_part)
+    is_self_fragment = (path_part.strip() == "" and fragment != "")
+    is_block_ref = fragment.startswith("^")
+    if state == "resolved" and target_rel in ctx.selection:
+        if is_self_fragment:
+            hid = ctx.heading_ids.get(target_rel, {}).get(
+                _fold_key(fragment), "")
+            href = "#" + hid if hid else "#"
+        else:
+            rel = _relative_html_path(ctx.source_rel, target_rel)
+            if fragment and not is_block_ref:
+                hid = ctx.heading_ids.get(target_rel, {}).get(
+                    _fold_key(fragment), "")
+                href = rel + "#" + hid if hid else rel
+            else:
+                href = rel
+        ctx.link_counts["resolved"] += 1
+        return '<a class="wikilink" href="%s">%s</a>' % (
+            _html_escape(href, with_quote=True),
+            _html_escape(display))
+    if state == "resolved" and target_rel not in ctx.selection:
+        ctx.link_counts["outside"] += 1
+        return '<span class="wikilink" data-state="outside">%s</span>' % \
+            _html_escape(display)
+    if state == "ambiguous":
+        ctx.link_counts["ambiguous"] += 1
+        return '<span class="wikilink" data-state="ambiguous">%s</span>' % \
+            _html_escape(display)
+    if state == "fragment_missing":
+        ctx.link_counts["fragment_missing"] += 1
+        return '<span class="wikilink" data-state="fragment_missing">%s</span>' \
+            % _html_escape(display)
+    ctx.link_counts["broken"] += 1
+    return '<span class="wikilink" data-state="broken">%s</span>' % \
+        _html_escape(display)
+
+
+def _render_embed_export(name, ctx):
+    """Render one embed content (between ``![[`` and ``]]``) for export."""
+    if ".." in name:
+        ctx.embed_counts["unresolved"] += 1
+        return '<span class="embed" data-state="unresolved">%s</span>' % \
+            _html_escape(name)
+    kind, _path_part, fragment = _classify_link_target(name)
+    if kind == "note":
+        return '<span class="embed">%s</span>' % _html_escape(name)
+    att_rel = _resolve_attachment_rel(name, ctx.source_rel, ctx.vault)
+    if att_rel is None:
+        ctx.embed_counts["unresolved"] += 1
+        return '<span class="embed" data-state="unresolved">%s</span>' % \
+            _html_escape(name)
+    ext = att_rel.rsplit(".", 1)[-1].lower() if "." in att_rel else ""
+    if ext in ctx.image_exts:
+        src_name = name.split("#", 1)[0]
+        src_rel = _relative_attachment_path(ctx.source_rel, att_rel)
+        ctx.embed_counts["attached"] += 1
+        return '<img src="%s" alt="%s">' % (
+            _html_escape(src_rel, with_quote=True),
+            _html_escape(src_name, with_quote=True))
+    href_rel = _relative_attachment_path(ctx.source_rel, att_rel)
+    href = href_rel + "#" + fragment if fragment else href_rel
+    ctx.embed_counts["attached"] += 1
+    return '<a class="embed" href="%s">%s</a>' % (
+        _html_escape(href, with_quote=True),
+        _html_escape(name))
+
+
+def _html_inline(text, ctx=None):
+    """Render the inline markdown of one line as HTML.
+
+    When ``ctx`` (a ``_HtmlInlineCtx``) is provided, wikilinks and embeds
+    are resolved against the vault and rewritten; markdown links to
+    selected notes get ``.md`` → ``.html``. When ``ctx`` is None (the
+    default), wikilinks and embeds become plain spans and markdown links
+    follow the ``_is_href_allowed`` rule — the same behavior as before.
+    """
     out = []
     i = 0
     n = len(text)
@@ -7779,22 +7992,55 @@ def _html_inline(text):
         if text[i:i + 3] == "![[":
             j = text.find("]]", i + 3)
             if j != -1:
-                out.append('<span class="embed">' +
-                           _html_escape(text[i + 3:j]) + "</span>")
+                name = text[i + 3:j]
+                if ctx is not None:
+                    out.append(_render_embed_export(name, ctx))
+                else:
+                    out.append('<span class="embed">' +
+                               _html_escape(name) + "</span>")
                 i = j + 2
                 continue
         if text[i:i + 2] == "[[":
             j = text.find("]]", i + 2)
             if j != -1:
                 content = text[i + 2:j]
-                if "|" in content:
-                    display = content.split("|", 1)[1]
+                if ctx is not None:
+                    out.append(_render_wikilink_export(content, ctx))
                 else:
-                    display = content
-                out.append('<span class="wikilink">' +
-                           _html_escape(display) + "</span>")
+                    if "|" in content:
+                        display = content.split("|", 1)[1]
+                    else:
+                        display = content
+                    out.append('<span class="wikilink">' +
+                               _html_escape(display) + "</span>")
                 i = j + 2
                 continue
+        if text[i:i + 2] == "![":
+            j = text.find("]", i + 2)
+            if j != -1 and j + 1 < n and text[j + 1] == "(":
+                # Walk the URL with balanced parens to find the closing ).
+                url_start = j + 2
+                depth = 0
+                k = url_start
+                while k < n:
+                    if text[k] == "(":
+                        depth += 1
+                    elif text[k] == ")":
+                        if depth == 0:
+                            break
+                        depth -= 1
+                    k += 1
+                if k < n:
+                    alt = text[i + 2:j]
+                    url = text[url_start:k]
+                    if _is_image_src_allowed(url):
+                        out.append('<img src="%s" alt="%s">' % (
+                            _html_escape(url, with_quote=True),
+                            _html_escape(alt, with_quote=True)))
+                    else:
+                        out.append(_html_inline(alt, ctx))
+                    i = k + 1
+                    continue
         if c == "[":
             j = text.find("]", i + 1)
             if j != -1 and j + 1 < n and text[j + 1] == "(":
@@ -7814,8 +8060,25 @@ def _html_inline(text):
                     link_text = text[i + 1:j]
                     url = text[url_start:k]
                     if _is_href_allowed(url):
+                        href = url
+                        if ctx is not None:
+                            state, target_rel = _resolve_one(
+                                "markdown_link", url, ctx.source_rel,
+                                ctx.vault)
+                            if state == "resolved" and \
+                                    target_rel in ctx.selection:
+                                ctx.link_counts["resolved"] += 1
+                                if "#" in url:
+                                    p, frag = url.split("#", 1)
+                                    frag = "#" + frag
+                                else:
+                                    p, frag = url, ""
+                                if p.lower().endswith(".md"):
+                                    href = p[:-3] + ".html" + frag
+                                else:
+                                    href = url
                         out.append('<a href="%s">%s</a>' % (
-                            _html_escape(url, with_quote=True),
+                            _html_escape(href, with_quote=True),
                             _html_inline(link_text)))
                     else:
                         out.append(_html_inline(link_text))
@@ -7824,26 +8087,28 @@ def _html_inline(text):
         if text[i:i + 2] == "**":
             j = text.find("**", i + 2)
             if j != -1:
-                out.append("<strong>" + _html_inline(text[i + 2:j]) +
+                out.append("<strong>" + _html_inline(text[i + 2:j], ctx) +
                            "</strong>")
                 i = j + 2
                 continue
         if text[i:i + 2] == "~~":
             j = text.find("~~", i + 2)
             if j != -1:
-                out.append("<del>" + _html_inline(text[i + 2:j]) + "</del>")
+                out.append("<del>" + _html_inline(text[i + 2:j], ctx) +
+                           "</del>")
                 i = j + 2
                 continue
         if text[i:i + 2] == "==":
             j = text.find("==", i + 2)
             if j != -1:
-                out.append("<mark>" + _html_inline(text[i + 2:j]) + "</mark>")
+                out.append("<mark>" + _html_inline(text[i + 2:j], ctx) +
+                           "</mark>")
                 i = j + 2
                 continue
         if c == "*":
             j = text.find("*", i + 1)
             if j != -1:
-                out.append("<em>" + _html_inline(text[i + 1:j]) + "</em>")
+                out.append("<em>" + _html_inline(text[i + 1:j], ctx) + "</em>")
                 i = j + 1
                 continue
         if c == "#" and (i == 0 or text[i - 1].isspace()):
@@ -7911,6 +8176,14 @@ def _strip_inline_for_id(text):
                     out.append(content)
                 i = j + 2
                 continue
+        if text[i:i + 2] == "![":
+            j = text.find("]", i + 2)
+            if j != -1 and j + 1 < n and text[j + 1] == "(":
+                k = text.find(")", j + 2)
+                if k != -1:
+                    out.append(text[i + 2:j])
+                    i = k + 1
+                    continue
         if c == "[":
             j = text.find("]", i + 1)
             if j != -1 and j + 1 < n and text[j + 1] == "(":
@@ -7930,7 +8203,7 @@ def _strip_inline_for_id(text):
     return "".join(out)
 
 
-def _html_render_list(items, seen):
+def _html_render_list(items, seen, ctx=None):
     """Render a run of consecutive list_item nodes as HTML lines."""
     lines = []
     stack = []
@@ -7959,9 +8232,9 @@ def _html_render_list(items, seen):
                 checkbox += " checked"
             checkbox += ">"
             li = ('<li class="task" data-done="%s">%s %s'
-                  % (data_done, checkbox, _html_inline(text)))
+                  % (data_done, checkbox, _html_inline(text, ctx)))
         else:
-            li = "<li>%s" % _html_inline(content)
+            li = "<li>%s" % _html_inline(content, ctx)
         if has_children:
             lines.append(li)
         else:
@@ -7992,11 +8265,11 @@ def _html_table_align(row):
     return aligns
 
 
-def _html_table_cell(cell):
-    return _html_inline(cell.strip())
+def _html_table_cell(cell, ctx=None):
+    return _html_inline(cell.strip(), ctx)
 
 
-def _html_render_table(node):
+def _html_render_table(node, ctx=None):
     """Render one table node as HTML lines."""
     lines = node["lines"]
     if len(lines) < 2:
@@ -8008,9 +8281,9 @@ def _html_render_table(node):
         align = aligns[i] if i < len(aligns) else None
         if align:
             out.append('<th align="%s">%s</th>' % (align,
-                                                   _html_table_cell(cell)))
+                                                   _html_table_cell(cell, ctx)))
         else:
-            out.append("<th>%s</th>" % _html_table_cell(cell))
+            out.append("<th>%s</th>" % _html_table_cell(cell, ctx))
     out.append("</tr>")
     out.append("</thead>")
     out.append("<tbody>")
@@ -8021,16 +8294,16 @@ def _html_render_table(node):
             align = aligns[i] if i < len(aligns) else None
             if align:
                 out.append('<td align="%s">%s</td>' % (align,
-                                                       _html_table_cell(cell)))
+                                                       _html_table_cell(cell, ctx)))
             else:
-                out.append("<td>%s</td>" % _html_table_cell(cell))
+                out.append("<td>%s</td>" % _html_table_cell(cell, ctx))
         out.append("</tr>")
     out.append("</tbody>")
     out.append("</table>")
     return out
 
 
-def _html_render_callout(node, seen):
+def _html_render_callout(node, seen, ctx=None):
     """Render one callout node as HTML lines."""
     first = node["lines"][0]
     m = _CALLOUT_RE.match(first)
@@ -8040,18 +8313,18 @@ def _html_render_callout(node, seen):
     out = ['<div class="callout" data-type="%s">' % _html_escape(
         callout_type, with_quote=True)]
     if title:
-        out.append('<p class="callout-title">%s</p>' % _html_inline(title))
+        out.append('<p class="callout-title">%s</p>' % _html_inline(title, ctx))
     for line in node["lines"][1:]:
         if not line.startswith(">"):
             continue
         body = line[1:].lstrip()
         if body:
-            out.append("<p>%s</p>" % _html_inline(body))
+            out.append("<p>%s</p>" % _html_inline(body, ctx))
     out.append("</div>")
     return out
 
 
-def _html_render_quote(node):
+def _html_render_quote(node, ctx=None):
     """Render one blockquote node as HTML lines."""
     out = ["<blockquote>"]
     for line in node["lines"]:
@@ -8059,7 +8332,7 @@ def _html_render_quote(node):
             continue
         body = line[1:].lstrip()
         if body:
-            out.append("<p>%s</p>" % _html_inline(body))
+            out.append("<p>%s</p>" % _html_inline(body, ctx))
     out.append("</blockquote>")
     return out
 
@@ -8085,7 +8358,7 @@ def _html_render_math(node):
     return ['<pre class="math">%s</pre>' % body]
 
 
-def render_html_body(text):
+def render_html_body(text, ctx=None):
     """Render a note body to a self-contained HTML fragment.
 
     The fragment carries no ``<html>``, ``<head>`` or ``<body>`` element.
@@ -8095,6 +8368,10 @@ def render_html_body(text):
     inline code, inline math, markdown and wikilink forms, embeds, tags)
     and raw HTML is escaped, never interpreted. The same input always
     produces the same output.
+
+    When ``ctx`` (a ``_HtmlInlineCtx``) is provided, wikilinks and embeds
+    are resolved and rewritten (see ``export_vault``); otherwise the
+    default behavior is unchanged.
     """
     norm = _normalize_text(text)
     nodes, _ = _parse_document(norm)
@@ -8112,7 +8389,7 @@ def render_html_body(text):
             while i < len(nodes) and nodes[i]["type"] == "list_item":
                 group.append(nodes[i])
                 i += 1
-            out.extend(_html_render_list(group, seen_ids))
+            out.extend(_html_render_list(group, seen_ids, ctx))
             continue
         if ntype == "heading":
             level = node["level"]
@@ -8120,10 +8397,10 @@ def render_html_body(text):
             heading_id = _html_heading_id(text_part, seen_ids)
             out.append('<h%d id="%s">%s</h%d>' % (
                 level, _html_escape(heading_id, with_quote=True),
-                _html_inline(text_part), level))
+                _html_inline(text_part, ctx), level))
         elif ntype == "paragraph":
             body = " ".join(line.strip() for line in node["lines"])
-            out.append("<p>%s</p>" % _html_inline(body))
+            out.append("<p>%s</p>" % _html_inline(body, ctx))
         elif ntype == "code":
             out.extend(_html_render_code(node))
         elif ntype == "math":
@@ -8131,11 +8408,11 @@ def render_html_body(text):
         elif ntype == "rule":
             out.append("<hr>")
         elif ntype == "table":
-            out.extend(_html_render_table(node))
+            out.extend(_html_render_table(node, ctx))
         elif ntype == "callout":
-            out.extend(_html_render_callout(node, seen_ids))
+            out.extend(_html_render_callout(node, seen_ids, ctx))
         elif ntype == "quote":
-            out.extend(_html_render_quote(node))
+            out.extend(_html_render_quote(node, ctx))
         elif ntype == "html":
             body = _html_escape("\n".join(node["lines"]))
             out.append(body)
@@ -8274,6 +8551,326 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
 def _error_dict(command, word):
     return {"notes_version": NOTES_VERSION, "command": command,
             "error": word, "exit_code": 2}
+
+
+def _compute_heading_id_map(heading_texts):
+    """Map fold_key(heading_text) → first heading_id, in heading order.
+
+    The first occurrence of each folded heading text wins (a duplicate
+    heading gets a `-2`, `-3`, ... suffix in the body, but a link to that
+    heading points at the first occurrence).
+    """
+    seen = set()
+    out = {}
+    for text in heading_texts:
+        hid = _html_heading_id(text, seen)
+        key = _fold_key(text)
+        if key not in out:
+            out[key] = hid
+    return out
+
+
+def _export_site_select(loaded, roots, hops, direction, component,
+                        where, exclude):
+    """The selection phase of export_vault.
+
+    Returns (selected_set, error_dict). When roots is None the selection
+    starts from every readable note; otherwise the roots must each be a
+    readable note (else invalid_option). The component, hops, direction,
+    where and exclude filters follow the pack_vault logic.
+    """
+    notes_by_rel = {n["rel"]: n for n in loaded["notes"]}
+    if roots is None:
+        root_set = set(notes_by_rel.keys())
+    else:
+        root_set = set()
+        for r in roots:
+            if r not in notes_by_rel:
+                return None, _error_dict("export-site", "invalid_option")
+            root_set.add(r)
+    if not root_set:
+        return None, _error_dict("export-site", "invalid_option")
+
+    rows = _resolved_rows(loaded)
+    outgoing = {}
+    incoming = {}
+    for src, _l, _lt, dst in rows:
+        if src == dst:
+            continue
+        outgoing.setdefault(src, set()).add(dst)
+        incoming.setdefault(dst, set()).add(src)
+
+    selected = set(root_set)
+    if component:
+        all_paths = sorted(notes_by_rel.keys())
+        adjacency = {}
+        for src, dsts in outgoing.items():
+            adjacency.setdefault(src, set()).update(dsts)
+            for d in dsts:
+                adjacency.setdefault(d, set()).add(src)
+        for d, srcs in incoming.items():
+            adjacency.setdefault(d, set()).update(srcs)
+            for s in srcs:
+                adjacency.setdefault(s, set()).add(d)
+        components = _weak_components(all_paths, adjacency)
+        new_selected = set()
+        for r in root_set:
+            for comp in components:
+                if r in comp:
+                    new_selected.update(comp)
+                    break
+        selected = new_selected
+
+    frontier = set(selected)
+    for _ in range(hops):
+        new_frontier = set()
+        for path in frontier:
+            if direction in ("out", "both"):
+                for tgt in outgoing.get(path, ()):
+                    if tgt not in selected:
+                        selected.add(tgt)
+                        new_frontier.add(tgt)
+            if direction in ("in", "both"):
+                for src in incoming.get(path, ()):
+                    if src not in selected:
+                        selected.add(src)
+                        new_frontier.add(src)
+        frontier = new_frontier
+        if not frontier:
+            break
+
+    if where:
+        specs = []
+        for text in where:
+            word, arg, reason = _parse_predicate(text)
+            if reason is not None:
+                return None, _error_dict("export-site", "invalid_option")
+            specs.append((word, arg))
+        matchers, _rows = _predicate_matchers(loaded, specs)
+        selected = {rel for rel in selected
+                    if rel in notes_by_rel and
+                    all(match(notes_by_rel[rel]) for match in matchers)}
+
+    if exclude:
+        selected -= set(exclude)
+    if not selected:
+        return None, _error_dict("export-site", "invalid_option")
+    return selected, None
+
+
+def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
+                 component=False, where=None, exclude=None,
+                 on_exists="error", lang="ja", include_frontmatter=False,
+                 copy_attachments=True):
+    """Export an entire vault (or a selection) as interlinked static HTML.
+
+    One ``X.html`` is written per selected ``X.md`` (same rendering as
+    ``export_html``, plus link rewriting), a ``sitemap.html`` lists every
+    page, and every attachment referenced by an embed of a selected note
+    is copied byte-identical to the same relative path. The selection
+    reuses the ``pack_vault`` logic; ``roots=None`` selects the whole
+    vault. ``on_exists`` is ``error`` (the default) or ``overwrite``
+    (``alias`` is refused with ``invalid_arguments``); ``out_dir`` must
+    sit outside the vault. The return carries the page and attachment
+    counts, the link and embed state counts, the sorted file list, and a
+    stable ``manifest_sha256``. The same selection always produces the
+    same output.
+    """
+    if on_exists == "alias":
+        return _error_dict("export-site", "invalid_arguments")
+    if on_exists not in EXPORT_SITE_ON_EXISTS:
+        return _error_dict("export-site", "invalid_option")
+    if direction not in PACK_DIRECTIONS:
+        return _error_dict("export-site", "invalid_option")
+    if hops < 0 or not isinstance(hops, int) or isinstance(hops, bool):
+        return _error_dict("export-site", "invalid_option")
+    root = Path(vault)
+    if not root.exists():
+        return _error_dict("export-site", "input_not_found")
+    if not root.is_dir():
+        return _error_dict("export-site", "not_a_directory")
+    out_root = Path(out_dir)
+    out_root_abs = os.path.abspath(out_root)
+    vault_root_abs = os.path.abspath(root)
+    if out_root_abs == vault_root_abs or \
+            out_root_abs.startswith(vault_root_abs + os.sep):
+        return _error_dict("export-site", "output_inside_vault")
+
+    loaded = _load_vault(vault)
+    notes_by_rel = {n["rel"]: n for n in loaded["notes"]}
+
+    # sitemap collision: a note named sitemap.md or an attachment named
+    # sitemap.html would collide with the generated sitemap.
+    for note in loaded["notes"]:
+        if note["rel"].lower() == "sitemap.md":
+            return _error_dict("export-site", "output_collision")
+    for att in loaded["attachments"]:
+        if att["rel"].lower() == "sitemap.html":
+            return _error_dict("export-site", "output_collision")
+
+    selected, err = _export_site_select(loaded, roots, hops, direction,
+                                        component, where, exclude)
+    if err is not None:
+        return err
+    selected_list = _fold_sorted(selected)
+
+    # heading ID maps per selected note (for heading fragment hrefs)
+    heading_ids = {}
+    for rel in selected_list:
+        heading_ids[rel] = _compute_heading_id_map(
+            notes_by_rel[rel]["headings"])
+
+    # backlinks: for each selected note, the selected notes that link to it
+    backlinks = {rel: set() for rel in selected}
+    for note in loaded["notes"]:
+        src = note["rel"]
+        if src not in selected:
+            continue
+        for _line_no, link_type, raw_target in note["links"]:
+            state, target = _resolve_one(link_type, raw_target, src,
+                                         loaded["index"])
+            if state == "resolved" and target in selected and target != src:
+                backlinks[target].add(src)
+
+    ctx = _HtmlInlineCtx(loaded["index"], selected, heading_ids,
+                         EXPORT_SITE_IMAGE_EXTS)
+
+    # pass 1: render each body and compute the title
+    rendered = {}
+    titles = {}
+    for rel in selected_list:
+        p = root.joinpath(*rel.split("/"))
+        data, reason = _read_note_bytes(p, DEFAULT_MAX_FILE_BYTES)
+        if reason is not None:
+            return _error_dict("export-site", "input_not_found")
+        text, decode_reason = _decode_policy(data)
+        if decode_reason is not None:
+            return _error_dict("export-site", "input_not_found")
+        text = _normalize_text(text)
+        body_text = text
+        frontmatter_html = ""
+        region = _frontmatter_region(text.split("\n"))
+        if region is not None:
+            lines = text.split("\n")
+            fm_lines = lines[region[0]:region[1] + 1]
+            body_text = "\n".join(lines[region[1] + 1:])
+            if include_frontmatter:
+                fm_raw = "\n".join(fm_lines)
+                fm_escaped = _html_escape(fm_raw)
+                frontmatter_html = \
+                    '<pre class="frontmatter">%s</pre>\n' % fm_escaped
+        ctx.source_rel = rel
+        body = render_html_body(body_text, ctx=ctx)
+        body = frontmatter_html + body
+        title = _html_title_from(body, rel)
+        rendered[rel] = body
+        titles[rel] = title
+
+    # pass 2: build each document with the backlinks nav appended
+    pages = {}
+    backlink_heading = EXPORT_SITE_BACKLINK_HEADINGS.get(
+        lang, EXPORT_SITE_BACKLINK_HEADINGS["ja"])
+    for rel in selected_list:
+        body = rendered[rel]
+        title = titles[rel]
+        bl_sources = sorted(backlinks[rel])
+        if bl_sources:
+            bl_lines = ['<nav class="backlinks"><p>%s</p><ul>'
+                        % _html_escape(backlink_heading)]
+            for src in bl_sources:
+                src_href = _relative_html_path(rel, src)
+                src_title = titles.get(src, _note_name(src))
+                bl_lines.append('<li><a href="%s">%s</a></li>' % (
+                    _html_escape(src_href, with_quote=True),
+                    _html_escape(src_title)))
+            bl_lines.append("</ul></nav>")
+            body = body + "".join(bl_lines)
+        document = _html_build_document(body, title, lang)
+        rel_out = rel
+        if rel_out.lower().endswith(".md"):
+            rel_out = rel_out[:-3]
+        rel_out = rel_out + ".html"
+        pages[rel_out] = document.encode("utf-8")
+
+    # sitemap
+    sitemap_title = EXPORT_SITE_SITEMAP_TITLES.get(
+        lang, EXPORT_SITE_SITEMAP_TITLES["ja"])
+    sm_lines = ["<h1>%s</h1>" % _html_escape(sitemap_title), "<ul>"]
+    for rel in selected_list:
+        page_path = rel[:-3] + ".html" if rel.lower().endswith(".md") \
+            else rel + ".html"
+        title = titles.get(rel, _note_name(rel))
+        sm_lines.append('<li><a href="%s">%s</a></li>' % (
+            _html_escape(page_path, with_quote=True),
+            _html_escape(title)))
+    sm_lines.append("</ul>")
+    sm_body = "\n".join(sm_lines) + "\n"
+    sitemap_doc = _html_build_document(sm_body, sitemap_title, lang)
+    pages["sitemap.html"] = sitemap_doc.encode("utf-8")
+
+    # attachments referenced by embeds of selected notes
+    attachments = {}
+    for note in loaded["notes"]:
+        src = note["rel"]
+        if src not in selected:
+            continue
+        for _line_no, link_type, raw_target in note["links"]:
+            if link_type != "embed":
+                continue
+            if ".." in raw_target:
+                continue
+            att_rel = _resolve_attachment_rel(raw_target, src,
+                                              loaded["index"])
+            if att_rel is not None and att_rel not in attachments:
+                p = root.joinpath(*att_rel.split("/"))
+                try:
+                    attachments[att_rel] = p.read_bytes()
+                except OSError:
+                    return _error_dict("export-site", "input_not_found")
+
+    # build the full file list and check on_exists before writing anything
+    output_files = dict(pages)
+    if copy_attachments:
+        for att_rel, content in attachments.items():
+            output_files[att_rel] = content
+    if on_exists == "error":
+        for rel_out in output_files:
+            out_path = out_root.joinpath(*rel_out.split("/"))
+            if out_path.exists() or (out_path.parent.exists() and
+                                     out_path.name.casefold() in
+                                     _html_spelling_list(out_path.parent)):
+                return _error_dict("export-site", "output_exists")
+
+    # write everything
+    for rel_out, content in output_files.items():
+        out_path = out_root.joinpath(*rel_out.split("/"))
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(content)
+
+    # manifest (pages + attachments, sorted by path)
+    files_sorted = sorted(output_files.keys())
+    manifest = []
+    manifest_text_parts = []
+    for rel_out in files_sorted:
+        content = output_files[rel_out]
+        sha = hashlib.sha256(content).hexdigest()
+        manifest.append({"path": rel_out, "sha256": sha})
+        manifest_text_parts.append("%s\t%s\n" % (rel_out, sha))
+    manifest_sha = hashlib.sha256(
+        "".join(manifest_text_parts).encode("utf-8")).hexdigest()
+
+    return {
+        "notes_version": NOTES_VERSION,
+        "command": "export-site",
+        "pages": len(selected_list),
+        "attachments": len(attachments) if copy_attachments else 0,
+        "links": dict(ctx.link_counts),
+        "embeds": dict(ctx.embed_counts),
+        "files": files_sorted,
+        "manifest": manifest,
+        "manifest_sha256": manifest_sha,
+        "exit_code": 0,
+    }
 
 
 def _dump_json(data) -> bytes:
@@ -8444,6 +9041,166 @@ def _emit_export_html(data, fmt):
         _write_out(_dump_json(data))
         return
     _write_out((f"path {data['path']}\n").encode("utf-8"))
+
+
+def _emit_export_site(data, fmt):
+    """Print the export-site result (or a closed-vocabulary error).
+
+    The text form is a one-line summary with the counts; the JSON form is
+    the full return dict. No note content is emitted."""
+    if data.get("error"):
+        if fmt == "json":
+            _write_out(_dump_json(data))
+        else:
+            _write_out((f"sieve-notes: error: {data['error']}\n"
+                        ).encode("utf-8"))
+        return
+    if fmt == "json":
+        _write_out(_dump_json(data))
+        return
+    links = data["links"]
+    embeds = data["embeds"]
+    link_parts = " ".join(f"{k}={links[k]}" for k in EXPORT_SITE_LINK_STATES)
+    embed_parts = " ".join(f"{k}={embeds[k]}" for k in EXPORT_SITE_EMBED_STATES)
+    line = (f"pages {data['pages']} attachments {data['attachments']} "
+            f"links {link_parts} embeds {embed_parts} "
+            f"files {len(data['files'])}\n")
+    _write_out(line.encode("utf-8"))
+
+
+def _run_export_site_command(rest, fmt):
+    """Parse and run the `export-site` command."""
+    roots = []
+    hops = 1
+    direction = "both"
+    component = False
+    where = []
+    exclude = []
+    on_exists = "error"
+    lang = "ja"
+    include_frontmatter = False
+    copy_attachments = True
+    vault_path = None
+    out_dir = None
+    json_flag = False
+    missing_value = False
+
+    def _need(i):
+        if i + 1 >= len(rest):
+            return None
+        return rest[i + 1]
+
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a == "--format":
+            i += 2
+            continue
+        if a == "--json":
+            json_flag = True
+            i += 1
+            continue
+        if a == "--root":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            roots.append(v)
+            i += 2
+            continue
+        if a == "--hops":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            try:
+                hops = int(v)
+            except ValueError:
+                _write_out(_dump_json(_error_dict("export-site",
+                                                   "invalid_option")))
+                return 2
+            i += 2
+            continue
+        if a == "--direction":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            direction = v
+            i += 2
+            continue
+        if a == "--component":
+            component = True
+            i += 1
+            continue
+        if a == "--where":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            where.append(v)
+            i += 2
+            continue
+        if a == "--exclude":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            exclude.append(v)
+            i += 2
+            continue
+        if a == "--on-exists":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            on_exists = v
+            i += 2
+            continue
+        if a == "--lang":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            lang = v
+            i += 2
+            continue
+        if a == "--include-frontmatter":
+            include_frontmatter = True
+            i += 1
+            continue
+        if a == "--no-attachments":
+            copy_attachments = False
+            i += 1
+            continue
+        if a.startswith("--"):
+            i += 1
+            continue
+        if vault_path is None:
+            vault_path = a
+        elif out_dir is None:
+            out_dir = a
+        i += 1
+
+    if missing_value or vault_path is None or out_dir is None:
+        _write_out(_dump_json(_error_dict("export-site", "invalid_option")))
+        return 2
+    out_fmt = "json" if json_flag or fmt == "json" else "text"
+    data = export_vault(
+        vault_path, out_dir,
+        roots=roots if roots else None,
+        hops=hops,
+        direction=direction,
+        component=component,
+        where=tuple(where) if where else None,
+        exclude=tuple(exclude) if exclude else None,
+        on_exists=on_exists,
+        lang=lang,
+        include_frontmatter=include_frontmatter,
+        copy_attachments=copy_attachments,
+    )
+    _emit_export_site(data, out_fmt)
+    return data.get("exit_code", 2)
 
 
 # ---------------------------------------------------------------- diet and chunks
@@ -10397,6 +11154,8 @@ def main(argv=None) -> int:
         return _run_tasks_command(rest, fmt)
     if cmd == "export-html":
         return _run_export_html_command(rest, fmt)
+    if cmd == "export-site":
+        return _run_export_site_command(rest, fmt)
 
     _write_out(_dump_json(_error_dict(cmd, "invalid_option")))
     return 2
