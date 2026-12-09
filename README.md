@@ -1,4 +1,4 @@
-# Sieve Notes v0.10.1
+# Sieve Notes v0.10.2
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
