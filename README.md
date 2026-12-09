@@ -1,4 +1,4 @@
-# Sieve Notes v0.10.2
+# Sieve Notes v0.11.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -56,7 +56,9 @@ selection of notes:
     `tasks` counts the task items of a vault (the task text is never
     emitted); `export-html` writes one self-contained HTML file per note
     call (a fixed minimal style, no scripts, no external resources, no
-    timestamps; the original `.md` file is never touched).
+    timestamps; the original `.md` file is never touched); `export-site`
+    writes an entire vault (or a selection) as interlinked static HTML
+    with a sitemap and copied attachments.
 
 It runs on the standard library alone (no runtime dependencies).
 Python 3.10 or later. It works offline and sends no telemetry.
@@ -518,6 +520,13 @@ orphan => lonely
   [--lang CODE] [--include-frontmatter] [--format text|json]` — one
   self-contained HTML file per note call (no scripts, no external
   resources, no timestamps; the original `.md` file is never touched).
+- `sieve-notes export-site VAULT OUT_DIR [--root REL ...] [--hops N]
+  [--direction out|in|both] [--component] [--where PRED ...]
+  [--exclude REL ...] [--on-exists error|overwrite] [--lang CODE]
+  [--include-frontmatter] [--no-attachments] [--json]` — exports an
+  entire vault (or a selection) as interlinked static HTML (one
+  `X.html` per `X.md`, a `sitemap.html`, and a copy of every referenced
+  attachment; the original `.md` files are never touched).
 - `sieve-notes --self-check` — verifies the bundled small sample
   (exit codes 0 / 1 / 2).
 
@@ -547,11 +556,14 @@ functions `tasks_vault`, `render_html_body` and `export_html` are
 library functions too: `tasks_vault` returns the totals and the
 per-note counts and line numbers (the task text never appears),
 `render_html_body` returns an HTML fragment string, and `export_html`
-returns the relative output path or an error word.
+returns the relative output path or an error word. The 0.11.0 function
+`export_vault` is a library function too: it returns the page and
+attachment counts, the link and embed state counts, the sorted file
+list, and a stable `manifest_sha256`.
 `docs/editor.md`, `docs/pack.md`, `docs/reply-check.md`,
-`docs/rename.md`, `docs/markdown-checks.md` and `docs/export-html.md`
-document the contracts; `docs/tokens.md` documents the token estimate,
-the body measurement and the diet.
+`docs/rename.md`, `docs/markdown-checks.md`, `docs/export-html.md` and
+`docs/export-site.md` document the contracts; `docs/tokens.md` documents
+the token estimate, the body measurement and the diet.
 
 ## Supported formats
 
@@ -582,8 +594,9 @@ editor engine: safe reading and writing, recovery, incremental
 observation), `docs/tokens.md` (the token estimate, the body measurement
 and the diet), `docs/pack.md` (the materials pack, the receipt, the
 templates and the inspection), `docs/reply-check.md` (the reply check),
-`docs/rename.md` (the rename of a note or attachment) and
-`docs/export-html.md` (the HTML export).
+`docs/rename.md` (the rename of a note or attachment),
+`docs/export-html.md` (the HTML export) and `docs/export-site.md` (the
+vault export).
 
 ## License
 

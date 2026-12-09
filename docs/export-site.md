@@ -1,0 +1,181 @@
+# The vault export (`export-site`)
+
+`export-site` exports an entire vault (or a selection of notes) as
+interlinked static HTML. One `X.html` is written per selected `X.md`, a
+`sitemap.html` lists every page, and every attachment referenced by an
+embed of a selected note is copied byte-identical to the same relative
+path. The original `.md` files are never touched.
+
+```
+sieve_notes.py export-site VAULT OUT_DIR
+                          [--root REL ...] [--hops N]
+                          [--direction out|in|both] [--component]
+                          [--where PRED ...] [--exclude REL ...]
+                          [--on-exists error|overwrite]
+                          [--lang CODE] [--include-frontmatter]
+                          [--no-attachments] [--json]
+```
+
+`VAULT` is the vault root, `OUT_DIR` is the output directory (it must sit
+outside the vault; otherwise the run stops with
+`output_inside_vault`). `--json` switches the stdout to the full return
+dict (the default text form is a one-line summary with the counts; no
+note content is emitted either way).
+
+## Selection
+
+The selection reuses the `pack` logic. `--root` (repeatable) names the
+starting notes; when no `--root` is given the whole vault is selected.
+`--hops N` (default 1) expands the selection by following resolved
+note-to-note links for `N` levels in the `--direction` (default `both`;
+`out` follows outgoing links, `in` follows incoming links). `--component`
+expands each root to its weakly connected component first. `--where PRED`
+(repeatable) keeps only the notes that match every predicate (the same
+eight predicates as `plan`). `--exclude REL` (repeatable) drops paths
+from the selection.
+
+## Pages
+
+Each selected note `X.md` becomes `X.html` using the same rendering as
+`export-html` (the same style, the same title logic, the same block and
+inline rules), with one difference: the links are rewritten so the pages
+interlink.
+
+### Wikilinks
+
+`[[target]]` is resolved against the vault. The outcome selects one of
+five states:
+
+- **resolved** — the target is in the selection. The link becomes
+  `<a class="wikilink" href="REL.html">display</a>` where `REL` is the
+  relative path from this page to the target (with `.md` → `.html`).
+  - A heading fragment `#heading` (when the heading exists) appends
+    `#heading_id` to the href — the same id the target page's `<hN>`
+    carries.
+  - A block-ref fragment `#^id` produces a page link only (no fragment).
+  - A self-fragment `[[#heading]]` (no target, just a heading) produces
+    `href="#heading_id"` (a link within the same page).
+- **outside** — the target resolves but is not in the selection. The
+  link becomes `<span class="wikilink" data-state="outside">display</span>`
+  (no href).
+- **broken** — no target matches. The link becomes
+  `<span class="wikilink" data-state="broken">display</span>`.
+- **ambiguous** — more than one target matches. The link becomes
+  `<span class="wikilink" data-state="ambiguous">display</span>`.
+- **fragment_missing** — the target note exists but the heading or block
+  ID does not. The link becomes
+  `<span class="wikilink" data-state="fragment_missing">display</span>`.
+
+The `display` text is the alias (the part after `|`) when one is given,
+otherwise the whole content (target plus fragment).
+
+### Embeds
+
+`![[name]]` is resolved against the vault. The outcome selects one of
+three forms:
+
+- **image attachment** (the extension is `png`, `jpg`, `jpeg`, `gif`,
+  `svg` or `webp`, and the file exists) —
+  `<img src="REL" alt="NAME">` where `REL` is the relative path to the
+  attachment and `NAME` is the embed target with `#` and after stripped.
+- **other attachment** (a `pdf`, etc., that exists) —
+  `<a class="embed" href="REL#fragment">display</a>` where the `#fragment`
+  (such as `#page=3`) is kept.
+- **unresolved** — the attachment does not exist, or the path contains
+  `..` —
+  `<span class="embed" data-state="unresolved">display</span>`.
+- **note embed** — when the target is a note (not an attachment) —
+  `<span class="embed">display</span>` (unchanged from `export-html`).
+
+### Markdown links
+
+`[text](relative_path.md#fragment)` pointing to a selected note has its
+`.md` suffix rewritten to `.html` (the rest of the URL, including any
+`#fragment`, is kept). Every other markdown link (external URL, self
+fragment, a path that does not resolve to a selected note) is left
+unchanged. The `javascript:` and other disallowed schemes follow the
+`export-html` rule (the link text is emitted as plain text).
+
+## Backlinks
+
+At the end of each page (before `</body>`), a backlinks nav lists every
+other selected note that links to this page:
+
+```html
+<nav class="backlinks"><p>リンク元</p><ul>
+<li><a href="REL.html">Title</a></li>
+...
+</ul></nav>
+```
+
+The heading is `リンク元` by default (`Linked from` when `--lang en` is
+given). The sources are sorted by path ascending; each source appears
+once; the source itself is excluded. A page with no backlinks omits the
+nav entirely.
+
+## Sitemap
+
+`sitemap.html` lists every selected page, sorted by path:
+
+```html
+<h1>サイトマップ</h1>
+<ul>
+<li><a href="REL.html">Title</a></li>
+...
+</ul>
+```
+
+The title is `サイトマップ` by default (`Sitemap` when `--lang en` is
+given). If a note named `sitemap.md` exists in the vault, or an
+attachment named `sitemap.html`, the run stops with `output_collision`
+(exit 2, nothing is written).
+
+## Attachments
+
+Every attachment referenced by an embed of a selected note (and existing
+in the vault) is copied to the same relative path in `OUT_DIR`,
+byte-identical. `--no-attachments` skips the copy (the `src` and `href`
+of the embeds still point at the relative path; the files are simply not
+written). Paths containing `..` are treated as `unresolved` (no copy, no
+link).
+
+## `on_exists`
+
+- `error` (the default) — any output file that already exists stops the
+  run with `output_exists` (nothing is written).
+- `overwrite` — same-named files are overwritten; other files in
+  `OUT_DIR` are left alone.
+- `alias` — refused with `invalid_arguments` (the export always writes
+  one file per note at a fixed path; aliasing is not supported).
+
+All file contents are built before any file is written, so an error
+leaves `OUT_DIR` untouched.
+
+## Return value
+
+`export_vault(vault, out_dir, ...)` returns a dict with:
+
+- `notes_version: 1`, `command: "export-site"`, `exit_code: 0`
+- `pages` — the number of selected notes
+- `attachments` — the number of attachments copied (0 with
+  `copy_attachments=False`)
+- `links` — `{resolved, outside, broken, ambiguous, fragment_missing}`
+  (wikilinks and rewritten markdown links)
+- `embeds` — `{attached, unresolved}` (image and non-image attachments
+  that exist; note embeds are not counted)
+- `files` — the sorted relative paths of every written file (pages,
+  sitemap, attachments)
+- `manifest` — one `{path, sha256}` per file, in path order
+- `manifest_sha256` — the SHA-256 of the manifest serialized as
+  `path\tsha256\n` per entry, in path order
+
+The `manifest_sha256` is stable: the same selection (the same vault, the
+same `roots`, `hops`, `direction`, `component`, `where`, `exclude`,
+`lang`, `include_frontmatter` and `copy_attachments`) always produces the
+same value.
+
+## Exit codes
+
+0 = the site was written / 2 = cannot run (`input_not_found`,
+`not_a_directory`, `output_exists`, `output_inside_vault`,
+`output_collision`, `invalid_arguments`, `invalid_option`).
