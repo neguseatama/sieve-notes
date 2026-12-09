@@ -1,3 +1,9 @@
+## [0.10.2] - 2026-12-09
+
+### Fixed
+
+- `pack_vault` now counts a blank `{{ask:…}}` value (an empty string or whitespace-only) as `placeholder_unfilled` in the inspection (one per blank label), instead of letting it through silently. A missing key still raises `ask_missing` as before; `{{ask?:…}}` and `{{select:…}}` are unchanged.
+
 ## [0.10.1] - 2026-12-08
 
 ### Fixed
