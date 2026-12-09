@@ -1,3 +1,9 @@
+## [0.13.0] - 2026-12-09
+
+### Added
+
+- `export_slides` and the `export-slides` CLI command render one note as a slide deck in a single self-contained HTML file. The body (frontmatter and comments stripped) is split by `hr` (the default), `h1` or `h2`; each slide is a `<section class="slide">` with a slide number. The inline CSS carries `scroll-snap`, `@page` and `break-after` so the deck scrolls one slide at a time and prints one slide per page. No script or external resource is included. Referenced attachments are copied byte-identical. `docs/export-slides.md` documents the split modes and the output rules.
+
 ## [0.12.0] - 2026-12-09
 
 ### Added
