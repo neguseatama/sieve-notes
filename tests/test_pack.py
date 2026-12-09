@@ -407,12 +407,12 @@ class TestPackTemplates(unittest.TestCase):
     def test_pack_unknown_placeholder(self):
         # Build a fake template by patching load_template's source path is
         # overkill; instead, call the helper directly with a bad template.
-        substituted, error, _unfilled = sieve_notes._pack_substitute(
+        substituted, error, _unfilled, _empty = sieve_notes._pack_substitute(
             "before {{unknown_thing}} after", "", 0, "", "", "", "", "", {})
         self.assertEqual(error, "unknown_placeholder")
 
     def test_pack_select_placeholder(self):
-        substituted, error, unfilled = sieve_notes._pack_substitute(
+        substituted, error, unfilled, _empty = sieve_notes._pack_substitute(
             "choice: {{select:赤|青|緑}}", "", 0, "", "", "", "", "",
             {"赤|青|緑": "青"})
         self.assertIsNone(error)
@@ -420,7 +420,7 @@ class TestPackTemplates(unittest.TestCase):
         self.assertEqual(substituted, "choice: 青")
 
     def test_pack_select_missing_recorded(self):
-        substituted, error, unfilled = sieve_notes._pack_substitute(
+        substituted, error, unfilled, _empty = sieve_notes._pack_substitute(
             "choice: {{select:赤|青|緑}}", "", 0, "", "", "", "", "", {})
         self.assertIsNone(error)
         self.assertEqual(unfilled, ["赤|青|緑"])
