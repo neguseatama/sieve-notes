@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sieve-notes"
-version = "0.10.2"
+version = "0.11.0"
 description = "Deterministic observation, conversion and the safe execution of plans for Markdown note vaults: note relations, block trees, document-outline round trips, link graphs, placement plans, an undoable apply, and the safe read/write core an editor needs with incremental observation"
 readme = "README.md"
 authors = [{ name = "Kai IWASAKI" }]

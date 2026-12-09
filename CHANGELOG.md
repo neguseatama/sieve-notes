@@ -1,3 +1,13 @@
+## [0.11.0] - 2026-12-10
+
+### Added
+
+- `export_vault` and the `export-site` CLI command export an entire vault (or a selection of notes) as interlinked static HTML: one `X.html` per `X.md`, a `sitemap.html`, and a copy of every referenced attachment. The selection reuses the `pack` logic (`--root`, `--hops`, `--direction`, `--component`, `--where`, `--exclude`); `roots=None` selects the whole vault. Wikilinks are resolved and rewritten to relative `.html` paths (with heading fragments, block refs and self-fragments handled); embeds of images become `<img>`, embeds of other attachments become `<a class="embed">`, and broken or ambiguous targets carry a `data-state` attribute. Each page ends with a `Linked from` / `リンク元` backlinks nav. `on_exists` is `error` or `overwrite` (`alias` is refused with `invalid_arguments`); the output dir must sit outside the vault. The return carries the page and attachment counts, the link and embed state counts, the sorted file list, and a `manifest_sha256` that is stable for the same selection. `docs/export-site.md` documents the link states, the rewrite rules, the backlinks and the sitemap.
+
+### Fixed
+
+- `![alt](path)` in `_html_inline` now produces `<img src="path" alt="alt">` for allowed relative paths (no URL scheme, no leading `/`, no `..`), or just the alt text for disallowed paths. The previous version leaked a stray `!` before the markdown link fallback. `export_html` output is byte-identical to 0.10.2 except for this image fix.
+
 ## [0.10.2] - 2026-12-09
 
 ### Fixed

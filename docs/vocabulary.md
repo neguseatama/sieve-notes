@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.10.2 are limited to the
+The words that appear in the output of Sieve Notes 0.11.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -379,6 +379,8 @@ name-rule words reuse the closed `NAME_ERRORS` vocabulary; the existing
   (1 is not used).
 - `export-html`: 0 = the HTML file was written / 2 = cannot run (the
   `EXPORT_HTML_ERROR_WORDS`).
+- `export-site`: 0 = the site was written / 2 = cannot run (the
+  `EXPORT_SITE_ERROR_WORDS`).
 
 ## Output contract (`notes_version: 1`)
 
@@ -461,3 +463,37 @@ appears. `render_html_body(text)` returns an HTML fragment string (no
 returns `{"path": REL, "exit_code": 0}` on success or an error dict on
 failure (the original `.md` file is never touched, and the same input
 always produces byte-identical output).
+
+## Export-site words (0.11.0, closed sets)
+
+The 0.11.0 `export-site` command adds these closed sets; no other word
+is emitted. See `docs/export-site.md`.
+
+- Export-site `on_exists` words (exactly two): `error` (the default,
+  returns `output_exists`) and `overwrite`. `alias` is refused with
+  `invalid_arguments`.
+- Export-site link states (exactly five): `resolved`, `outside`,
+  `broken`, `ambiguous`, `fragment_missing`. `outside` is the state of a
+  wikilink that resolves to a note outside the selection; the other
+  four reuse the existing link-state words.
+- Export-site embed states (exactly two): `attached` (an image or
+  non-image attachment that exists in the vault) and `unresolved` (the
+  attachment does not exist, or the path contains `..`). Note embeds
+  are not counted.
+- Export-site error words (exactly seven): `input_not_found`,
+  `not_a_directory`, `output_exists`, `output_inside_vault`,
+  `output_collision`, `invalid_arguments` and `invalid_option`.
+  `output_collision` is reported when a note named `sitemap.md` or an
+  attachment named `sitemap.html` exists in the vault (it would collide
+  with the generated sitemap); the existing words are reused.
+- Export-site image extensions (exactly six): `png`, `jpg`, `jpeg`,
+  `gif`, `svg`, `webp`.
+
+The 0.11.0 function `export_vault` is public. It returns
+`{"notes_version": 1, "command": "export-site", "pages": N,
+"attachments": M, "links": {...}, "embeds": {...}, "files": [...],
+"manifest": [...], "manifest_sha256": SHA, "exit_code": 0}` on success
+(the `manifest_sha256` is stable for the same selection), or an error
+dict on failure. The `render_html_body` image fix (`![alt](path)` →
+`<img>` for allowed relative paths, or the alt text otherwise) is the
+only change to the `export-html` output.

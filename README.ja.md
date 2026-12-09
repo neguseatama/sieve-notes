@@ -1,4 +1,4 @@
-# Sieve Notes v0.10.2
+# Sieve Notes v0.11.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -19,7 +19,7 @@ Markdown のノートを集めたフォルダ（ノート用アプリの保管�
 10. **AI に渡す素材の梱包** — `pack` は vault からノートを選び、決まった区切りで包んで 1 つの素材ファイルを vault の外に書き出し、出力をバイト単位で再現できる receipt を残します。`templates` は同梱のテンプレートを一覧し、`diet` は 1 つのノートの無駄を省いた複製を書き出し、`chunks` は 1 つのノートをトークン数で割った chunk ファイル群に分けます。
 11. **返答の裏取り** — `reply-check` が返答の引用・数式・リンクを材料のノートと照らします: 引用ブロックと `「…」` の引用は `exact`・`spacing`・`absent`・`short` の 4 段階、表示数式は `exact`・`spacing`・`absent` の 3 段階で、`[[…]]` のリンクは `in_scope` を付けて解決します。引用と数式の文字列は関数から出ません。ハッシュと文字数・行の範囲・一致したパスだけが出ます。
 12. **名前の変更** — `rename` がノートや添付の名前を変え、指すリンクを書き換えます。すべてのリンクは同じ対象を指し続けます。計画は書き直すリンクを行番号付きで出し、`--execute` が原子的に書き、`undo` でバイト単位で戻せます。コードブロックと `%%…%%` コメントは飛ばし、あいまいな名前だけのリンクは `ambiguous_kept` として残します。
-13. **Markdown の点検・タスク項目・HTML 書き出し** — `diagnose --checks markdown` が `heading_jump` と `fence_no_language` の所見を足し、`diagnose --require-key NAME` が `missing_front_key` の所見を足します。`tasks` が vault のタスク項目を数えます（タスクの本文は出しません）。`export-html` がノート 1 つにつき自己完結した HTML ファイルを 1 つ書きます（固定の最小限のスタイル、スクリプトなし、外部参照なし、時刻なし。元の `.md` ファイルは変わりません）。
+13. **Markdown の点検・タスク項目・HTML 書き出し** — `diagnose --checks markdown` が `heading_jump` と `fence_no_language` の所見を足し、`diagnose --require-key NAME` が `missing_front_key` の所見を足します。`tasks` が vault のタスク項目を数えます（タスクの本文は出しません）。`export-html` がノート 1 つにつき自己完結した HTML ファイルを 1 つ書きます（固定の最小限のスタイル、スクリプトなし、外部参照なし、時刻なし。元の `.md` ファイルは変わりません）。`export-site` が vault 全体（または選択範囲）をリンクで繋がった静的 HTML として書き出します（サイトマップと添付の複製付き）。
 
 標準ライブラリだけで動きます（実行時の依存は 1 つもありません）。
 Python 3.10 以上。オフラインで動き、利用の記録を送りません。
@@ -463,6 +463,10 @@ orphan => lonely
 - `sieve-notes tasks PATH [--format text|json]` — vault のタスク項目（既定は件数のみ。タスクの本文は出ません）。
 - `sieve-notes export-html PATH NOTE --out DIR [--on-exists error|overwrite|alias]
   [--lang CODE] [--include-frontmatter] [--format text|json]` — ノート 1 つにつき自己完結した HTML ファイルを 1 つ書きます（スクリプトなし、外部参照なし、時刻なし。元の `.md` ファイルは変わりません）。
+- `sieve-notes export-site VAULT OUT_DIR [--root REL ...] [--hops N]
+  [--direction out|in|both] [--component] [--where PRED ...]
+  [--exclude REL ...] [--on-exists error|overwrite] [--lang CODE]
+  [--include-frontmatter] [--no-attachments] [--json]` — vault 全体（または選択範囲）をリンクで繋がった静的 HTML として書き出します（`X.md` につき `X.html`、`sitemap.html`、参照された添付の複製。元の `.md` ファイルは変わりません）。
 - `sieve-notes --self-check` — 同梱の小さな試料で、観測と変換が
   期待どおりか確かめます（終了符号 0 / 1 / 2）。
 
@@ -481,9 +485,9 @@ Python からは `index_vault` / `diagnose_vault` / `find_vault` /
 0.8.0 の梱包の補助関数もライブラリ関数です: `pack_vault` / `pack_verify` /
 `pack_diff` / `list_templates` / `load_template` / `diet_text` / `chunks`
 が同じ契約を返します。0.9.0 の `reply_check` / `paths_from_receipt` /
-`rename_vault` もライブラリ関数です: `reply_check` は引用・数式・リンクと合計を返し（引用と数式の文字列は出ません。ハッシュと文字数・行の範囲・一致したパスだけが出ます）、`rename_vault` は計画を返すか、`execute=True` で名前を変えたファイルと書き直したノートのバイトと、`undo_apply_log` と互換の undo ログを書きます。0.10.0 の `tasks_vault` / `render_html_body` / `export_html` もライブラリ関数です: `tasks_vault` は合計とノートごとの件数・行番号を返し（タスクの本文は出ません）、`render_html_body` は HTML の断片を返し、`export_html` は相対出力パスか誤りの語を返します。
+`rename_vault` もライブラリ関数です: `reply_check` は引用・数式・リンクと合計を返し（引用と数式の文字列は出ません。ハッシュと文字数・行の範囲・一致したパスだけが出ます）、`rename_vault` は計画を返すか、`execute=True` で名前を変えたファイルと書き直したノートのバイトと、`undo_apply_log` と互換の undo ログを書きます。0.10.0 の `tasks_vault` / `render_html_body` / `export_html` もライブラリ関数です: `tasks_vault` は合計とノートごとの件数・行番号を返し（タスクの本文は出ません）、`render_html_body` は HTML の断片を返し、`export_html` は相対出力パスか誤りの語を返します。0.11.0 の `export_vault` もライブラリ関数です: ページ数・添付数・リンクと埋め込みの状態の件数・並べたファイル一覧・安定した `manifest_sha256` を返します。
 契約の詳細は `docs/editor.md`・`docs/pack.md`・`docs/reply-check.md`・
-`docs/rename.md`・`docs/markdown-checks.md`・`docs/export-html.md` に、トークンの見積もりと本文の測定と diet は `docs/tokens.md` にあります。
+`docs/rename.md`・`docs/markdown-checks.md`・`docs/export-html.md`・`docs/export-site.md` に、トークンの見積もりと本文の測定と diet は `docs/tokens.md` にあります。
 
 ## 対応する書式
 
@@ -512,7 +516,7 @@ Python からは `index_vault` / `diagnose_vault` / `find_vault` /
 エンジン: 安全な読み書きと復旧と増分観測）・`docs/tokens.md`
 （トークンの見積もりと本文の測定と diet）・`docs/pack.md`（素材の梱包・
 receipt・テンプレート・所見）・`docs/reply-check.md`（返答の裏取り）・
-`docs/rename.md`（ノートや添付の名前の変更）・`docs/export-html.md`（HTML の書き出し）。
+`docs/rename.md`（ノートや添付の名前の変更）・`docs/export-html.md`（HTML の書き出し）・`docs/export-site.md`（vault の書き出し）。
 
 ## ライセンス
 
