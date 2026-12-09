@@ -1,3 +1,13 @@
+## [0.12.0] - 2026-12-09
+
+### Added
+
+- `attachments_vault` observes the attachments of a vault: which are referenced by notes (via resolved `![[…]]`, `[[…]]`, `[text](path)` and `![alt](path)` links), which are unreferenced, and which share the same bytes (duplicate groups by SHA-256). The `sieve-notes attachments` CLI prints the totals or full JSON. Nothing is written, moved or deleted.
+
+### Fixed
+
+- `rename_vault` now refuses a new name that matches an existing directory name in the vault (`target_exists`), not just an existing file in the same folder. Renaming `index.md` to `ideas` when `ideas/` is a directory is now caught.
+
 ## [0.11.0] - 2026-12-10
 
 ### Added

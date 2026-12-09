@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.11.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.12.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -92,7 +92,7 @@ import unicodedata
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.11.0"
+__version__ = "0.12.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -2950,6 +2950,121 @@ def _frontmatter_values(lines):
                 continue
         values.setdefault(_fold_key(key), _fold_key(value))
     return values
+
+
+# ---------------------------------------------------------- attachments
+ATTACHMENT_IMAGE_EXTS = frozenset(
+    ("png", "jpg", "jpeg", "gif", "svg", "webp"))
+
+
+def attachments_vault(path, *, include_hidden_dirs=False,
+                      max_file_bytes=DEFAULT_MAX_FILE_BYTES,
+                      max_files=DEFAULT_MAX_FILES, no_names=False):
+    """Observe the attachments of a vault: which are referenced, which are
+    unreferenced, and which share the same bytes.
+
+    References are resolved links (``![[att]]``, ``[[att]]``,
+    ``[text](path)`` and ``![alt](path)``) that point at an existing
+    attachment. Code fences, comments and inline code are excluded (the
+    same rules as the rest of the observation). Nothing is written,
+    moved or deleted."""
+    root = Path(path)
+    if not root.exists():
+        return _error_dict("attachments", "input_not_found")
+    if not root.is_dir():
+        return _error_dict("attachments", "not_a_directory")
+    vault = _load_vault(path, include_hidden_dirs=include_hidden_dirs,
+                        max_file_bytes=max_file_bytes, max_files=max_files)
+    attachments = vault["attachments"]
+    notes = vault["notes"]
+    index = vault["index"]
+    att_set = {a["rel"] for a in attachments}
+
+    # Compute bytes and sha256 for each attachment.
+    att_info = {}
+    for att in attachments:
+        rel = att["rel"]
+        p = root.joinpath(*rel.split("/"))
+        try:
+            data = p.read_bytes()
+        except OSError:
+            data = b""
+        att_info[rel] = {
+            "path": rel,
+            "bytes": len(data),
+            "sha256": hashlib.sha256(data).hexdigest() if data else "",
+            "referenced_by": set(),
+        }
+
+    # Scan notes for references to attachments.
+    for note in notes:
+        note_rel = note["rel"]
+        for line_no, link_type, raw_target in note.get("links", []):
+            if link_type == "block_ref":
+                continue
+            kind, path_part, _frag = _classify_link_target(raw_target)
+            if kind != "attach":
+                continue
+            path_part = _normalize_link_path(path_part, note_rel)
+            if _SCHEME_RE.match(path_part):
+                continue
+            source_folder = note_rel.rsplit("/", 1)[0] if "/" in note_rel else ""
+            segs = _path_segments(path_part)
+            if path_part.startswith(("./", "../")) or path_part in (".", ".."):
+                segs = _resolve_segments(segs, _path_segments(source_folder))
+            joined = "/".join(segs)
+            if "/" in joined:
+                hits = index.resolve_attachment_target(joined)
+            else:
+                hits = index.resolve_attachment_basename(joined)
+            if len(hits) == 1:
+                att_info[hits[0]["rel"]]["referenced_by"].add(note_rel)
+
+    # Build sorted output.
+    att_list = []
+    for rel in sorted(att_info):
+        info = att_info[rel]
+        ref_by = len(info["referenced_by"])
+        entry = {
+            "path": info["path"],
+            "bytes": info["bytes"],
+            "sha256": info["sha256"],
+            "referenced_by": ref_by,
+            "state": "referenced" if ref_by > 0 else "unreferenced",
+        }
+        att_list.append(entry)
+
+    # Find duplicates (same sha256, 2+ files).
+    by_hash = {}
+    for entry in att_list:
+        if entry["sha256"]:
+            by_hash.setdefault(entry["sha256"], []).append(entry["path"])
+    duplicates = []
+    for sha in sorted(by_hash):
+        paths = sorted(by_hash[sha])
+        if len(paths) >= 2:
+            duplicates.append(paths)
+
+    ref_count = sum(1 for e in att_list if e["state"] == "referenced")
+    unref_count = len(att_list) - ref_count
+    total_bytes = sum(e["bytes"] for e in att_list)
+    dup_files = sum(len(g) for g in duplicates)
+
+    return {
+        "notes_version": NOTES_VERSION,
+        "command": "attachments",
+        "totals": {
+            "attachments": len(att_list),
+            "referenced": ref_count,
+            "unreferenced": unref_count,
+            "bytes": total_bytes,
+            "duplicate_groups": len(duplicates),
+            "duplicate_files": dup_files,
+        },
+        "attachments": att_list,
+        "duplicates": duplicates,
+        "exit_code": 0,
+    }
 
 
 def _resolved_rows(vault):
@@ -5942,6 +6057,14 @@ def rename_vault(vault, path, new_name, *, execute=False,
         if rel_folder == folder_prefix and \
                 rel_name.lower() == new_name.lower():
             return _error_dict("rename", "target_exists")
+    # Check if the new name collides with an existing directory.
+    dir_names = set()
+    for rel in files:
+        parts = rel.split("/")
+        for part in parts[:-1]:
+            dir_names.add(part.lower())
+    if new_name.lower() in dir_names:
+        return _error_dict("rename", "target_exists")
     moves = {path: new_path}
     rewrites, ambiguous_kept = _rename_plan(vault_data, notes_meta, moves)
     rows_check = _rename_rows_check(vault_data, notes_meta, moves, rewrites)
@@ -6190,6 +6313,45 @@ def _run_tasks_command(rest, fmt):
         _write_out(_dump_json(data))
         return data["exit_code"]
     _write_out(_tasks_text(data).encode("utf-8"))
+    return data["exit_code"]
+
+
+def _run_attachments_command(rest, fmt):
+    """Parse and run the `attachments` command."""
+    cleaned = []
+    include_hidden = False
+    no_names = False
+    for a in rest:
+        if a == "--include-hidden-dirs":
+            include_hidden = True
+            continue
+        if a == "--no-names":
+            no_names = True
+            continue
+        if a == "--json":
+            continue
+        if a.startswith("--"):
+            continue
+        cleaned.append(a)
+    if not cleaned or fmt not in ("text", "json"):
+        _write_out(_dump_json(_error_dict("attachments", "invalid_option")))
+        return 2
+    data = attachments_vault(cleaned[0], include_hidden_dirs=include_hidden,
+                             no_names=no_names)
+    if data.get("error"):
+        _write_out(_dump_json(data))
+        return data["exit_code"]
+    if fmt == "json":
+        _write_out(_dump_json(data))
+        return data["exit_code"]
+    lines = []
+    t = data["totals"]
+    lines.append("attachments: %d" % t["attachments"])
+    lines.append("referenced: %d" % t["referenced"])
+    lines.append("unreferenced: %d" % t["unreferenced"])
+    lines.append("bytes: %d" % t["bytes"])
+    lines.append("duplicate_groups: %d" % t["duplicate_groups"])
+    _write_out(("\n".join(lines) + "\n").encode("utf-8"))
     return data["exit_code"]
 
 
@@ -10837,6 +10999,8 @@ def main(argv=None) -> int:
             _write_out(text_fn(data).encode("utf-8"))
 
     fmt = opt_value(rest, "--format", "text")
+    if has_flag(rest, "--json"):
+        fmt = "json"
     if cmd not in ("graph", "plan", "apply", "undo") and \
             fmt not in ("text", "json"):
         data = _error_dict(cmd, "invalid_option")
@@ -11152,6 +11316,8 @@ def main(argv=None) -> int:
         return _run_rename_command(rest, fmt)
     if cmd == "tasks":
         return _run_tasks_command(rest, fmt)
+    if cmd == "attachments":
+        return _run_attachments_command(rest, fmt)
     if cmd == "export-html":
         return _run_export_html_command(rest, fmt)
     if cmd == "export-site":
