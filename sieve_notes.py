@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.12.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.13.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -92,7 +92,7 @@ import unicodedata
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.12.0"
+__version__ = "0.13.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -11322,9 +11322,377 @@ def main(argv=None) -> int:
         return _run_export_html_command(rest, fmt)
     if cmd == "export-site":
         return _run_export_site_command(rest, fmt)
+    if cmd == "export-slides":
+        return _run_export_slides_command(rest, fmt)
 
     _write_out(_dump_json(_error_dict(cmd, "invalid_option")))
     return 2
+
+
+# ---------------------------------------------------------- export slides
+EXPORT_SLIDES_ON_EXISTS = ("error", "overwrite", "alias")
+EXPORT_SLIDES_SPLIT = ("hr", "h1", "h2")
+EXPORT_SLIDES_ERROR_WORDS = ("input_not_found", "not_a_directory",
+                             "output_inside_vault", "output_exists",
+                             "empty_note", "invalid_option")
+
+_SLIDES_STYLE = _HTML_STYLE + (
+    "main.slides{max-width:none;margin:0;padding:0}"
+    ".slide{min-height:100vh;display:flex;flex-direction:column;"
+    "justify-content:center;scroll-snap-align:start;padding:32px 48px;"
+    "box-sizing:border-box}"
+    "main.slides{scroll-snap-type:y mandatory;scroll-behavior:smooth}"
+    ".slide-no{position:fixed;bottom:8px;right:16px;color:#999;"
+    "font-size:14px}"
+    "@page{size:A4 landscape;margin:0}"
+    "@media print{.slide{break-after:page;min-height:100vh;"
+    "page-break-after:always}}"
+)
+
+
+def _strip_comments(text):
+    """Remove %%...%% comment blocks from text (both inline and block)."""
+    result = []
+    lines = text.split("\n")
+    in_block = False
+    for line in lines:
+        if in_block:
+            if "%%" in line:
+                idx = line.index("%%")
+                rest = line[idx + 2:]
+                in_block = False
+                if rest.strip():
+                    result.append(rest)
+            continue
+        stripped = line.strip()
+        if stripped.startswith("%%") and "%%" not in stripped[2:]:
+            in_block = True
+            continue
+        # Inline comments on a single line: remove %%...%%
+        while "%%" in line:
+            start = line.index("%%")
+            end = line.find("%%", start + 2)
+            if end == -1:
+                line = line[:start]
+                break
+            line = line[:start] + line[end + 2:]
+        result.append(line)
+    return "\n".join(result)
+
+
+def _split_slides(text, split):
+    """Split note body text into slide chunks.
+
+    Returns a list of text chunks (one per slide). Empty/blank-only chunks
+    are dropped. `split` is 'hr', 'h1', or 'h2'.
+    """
+    nodes, _ = _parse_document(text)
+    if not nodes:
+        stripped = text.strip()
+        return [text] if stripped else []
+
+    if split == "hr":
+        chunks = []
+        current = []
+        for node in nodes:
+            if node["type"] == "rule":
+                if current:
+                    chunk_text = "\n".join(
+                        _node_lines(text, current))
+                    if chunk_text.strip():
+                        chunks.append(chunk_text)
+                    current = []
+            else:
+                current.append(node)
+        if current:
+            chunk_text = "\n".join(_node_lines(text, current))
+            if chunk_text.strip():
+                chunks.append(chunk_text)
+        return chunks
+
+    level = 1 if split == "h1" else 2
+    chunks = []
+    current = []
+    for node in nodes:
+        if node["type"] == "heading":
+            heading_level = _heading_level(node["lines"][0])
+            if heading_level is not None and heading_level <= level:
+                if current:
+                    chunk_text = "\n".join(_node_lines(text, current))
+                    if chunk_text.strip():
+                        chunks.append(chunk_text)
+                    current = []
+        current.append(node)
+    if current:
+        chunk_text = "\n".join(_node_lines(text, current))
+        if chunk_text.strip():
+            chunks.append(chunk_text)
+    return chunks
+
+
+def _heading_level(line):
+    """The heading level (1-6) of a line, or None if it is not a heading."""
+    m = re.match(r"^(#{1,6})\s", line)
+    return len(m.group(1)) if m else None
+
+
+def _node_lines(text, nodes):
+    """The original text lines covered by `nodes`."""
+    if not nodes:
+        return []
+    lines = text.split("\n")
+    start = nodes[0]["start"]
+    end = nodes[-1]["end"]
+    return lines[start - 1:end]
+
+
+def export_slides(vault, path, out_dir, *, split="hr",
+                  on_exists="error", lang="ja", copy_attachments=True):
+    """Render one note as a slide deck in a single HTML file.
+
+    The note body (frontmatter and comments stripped) is split into slides
+    by ``split`` (``hr``, ``h1`` or ``h2``). Each slide becomes a
+    ``<section class="slide">`` with a slide number. The CSS carries
+    ``scroll-snap``, ``@page`` and ``break-after`` rules so the deck
+    scrolls one slide at a time and prints one slide per page. No script
+    or external resource is included."""
+    if split not in EXPORT_SLIDES_SPLIT:
+        return _error_dict("export-slides", "invalid_option")
+    if on_exists not in EXPORT_SLIDES_ON_EXISTS:
+        return _error_dict("export-slides", "invalid_option")
+    root = Path(vault)
+    if not root.exists():
+        return _error_dict("export-slides", "input_not_found")
+    if not root.is_dir():
+        return _error_dict("export-slides", "not_a_directory")
+    note_path = root.joinpath(*path.split("/"))
+    if not note_path.exists() or not note_path.is_file():
+        return _error_dict("export-slides", "input_not_found")
+    out_root = Path(out_dir)
+    out_root_abs = os.path.abspath(out_root)
+    vault_root_abs = os.path.abspath(root)
+    if out_root_abs == vault_root_abs or \
+            out_root_abs.startswith(vault_root_abs + os.sep):
+        return _error_dict("export-slides", "output_inside_vault")
+
+    data = _read_note_bytes(note_path, DEFAULT_MAX_FILE_BYTES)[0]
+    if data is None:
+        return _error_dict("export-slides", "input_not_found")
+    text, decode_reason = _decode_policy(data)
+    if decode_reason is not None:
+        return _error_dict("export-slides", "input_not_found")
+    text = _normalize_text(text)
+
+    # Strip frontmatter
+    lines = text.split("\n")
+    region = _frontmatter_region(lines)
+    fm_title = None
+    if region is not None:
+        fm_lines = lines[region[0]:region[1] + 1]
+        body_text = "\n".join(lines[region[1] + 1:])
+        for fm_line in fm_lines:
+            if fm_line.strip().startswith("title:"):
+                fm_title = fm_line.split(":", 1)[1].strip()
+    else:
+        body_text = text
+
+    # Strip comments
+    body_text = _strip_comments(body_text)
+    body_text = _normalize_text(body_text)
+
+    # Split into slides
+    slide_texts = _split_slides(body_text, split)
+    if not slide_texts:
+        return _error_dict("export-slides", "empty_note")
+
+    # Set up the rendering context (single-note selection)
+    loaded = _load_vault(vault)
+    selected = {path}
+    heading_ids = {}
+    if path in {n["rel"] for n in loaded["notes"]}:
+        for n in loaded["notes"]:
+            if n["rel"] == path:
+                heading_ids[path] = _compute_heading_id_map(n["headings"])
+                break
+    ctx = _HtmlInlineCtx(loaded["index"], selected, heading_ids,
+                         EXPORT_SITE_IMAGE_EXTS)
+    ctx.source_rel = path
+
+    # Render each slide
+    slide_bodies = []
+    for st in slide_texts:
+        body = render_html_body(st, ctx)
+        slide_bodies.append(body)
+
+    # Determine title
+    if fm_title:
+        title = fm_title
+    else:
+        title = _html_title_from(slide_bodies[0], path)
+
+    # Build the slide HTML
+    total = len(slide_bodies)
+    sections = []
+    for i, body in enumerate(slide_bodies, 1):
+        sections.append(
+            '<section class="slide" id="slide-%d">\n%s\n'
+            '<p class="slide-no">%d / %d</p>\n</section>'
+            % (i, body.rstrip("\n"), i, total))
+    main_html = '<main class="slides">\n%s\n</main>\n' % "\n".join(sections)
+
+    document = ("<!doctype html>\n"
+                '<html lang="%s">\n'
+                "<head>\n"
+                '<meta charset="utf-8">\n'
+                "<title>%s</title>\n"
+                "<style>%s</style>\n"
+                "</head>\n"
+                "<body>\n"
+                "%s"
+                "</body>\n"
+                "</html>\n") % (_html_escape(lang, with_quote=True),
+                                _html_escape(title, with_quote=True),
+                                _SLIDES_STYLE, main_html)
+
+    # Determine output path
+    note_stem = path
+    if note_stem.lower().endswith(".md"):
+        note_stem = note_stem[:-3]
+    note_stem = note_stem.rsplit("/", 1)[-1]
+    out_name = note_stem + ".slides.html"
+    out_path = out_root / out_name
+
+    # Check on_exists
+    if out_path.exists() or (out_path.parent.exists() and
+                              out_path.name.casefold() in
+                              _html_spelling_list(out_path.parent)):
+        if on_exists == "error":
+            return _error_dict("export-slides", "output_exists")
+        elif on_exists == "alias":
+            out_path = _html_alias_path(out_path, out_path.parent)
+        # overwrite: keep out_path
+
+    # Collect attachments to copy (scan note links for embed references)
+    att_to_copy = []
+    if copy_attachments:
+        att_set = {a["rel"] for a in loaded["attachments"]}
+        notes_by_rel = {n["rel"]: n for n in loaded["notes"]}
+        if path in notes_by_rel:
+            note_data = notes_by_rel[path]
+            for line_no, link_type, raw_target in note_data.get("links", []):
+                if link_type != "embed":
+                    continue
+                att_rel = _resolve_attachment_rel(
+                    raw_target, path, loaded["index"])
+                if att_rel is not None and att_rel in att_set:
+                    if att_rel not in att_to_copy:
+                        att_to_copy.append(att_rel)
+
+    # Write everything
+    out_root.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(document.encode("utf-8"))
+    for att_rel in att_to_copy:
+        src = root.joinpath(*att_rel.split("/"))
+        dst = out_root.joinpath(*att_rel.split("/"))
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(src.read_bytes())
+
+    html_sha = hashlib.sha256(document.encode("utf-8")).hexdigest()
+    rel_out = out_path.relative_to(out_root).as_posix()
+    link_counts = dict(ctx.link_counts)
+    embed_counts = dict(ctx.embed_counts)
+
+    return {
+        "notes_version": NOTES_VERSION,
+        "command": "export-slides",
+        "path": rel_out,
+        "slides": total,
+        "split": split,
+        "attachments": len(att_to_copy),
+        "links": link_counts,
+        "embeds": embed_counts,
+        "sha256": html_sha,
+        "exit_code": 0,
+    }
+
+
+def _run_export_slides_command(rest, fmt):
+    """Parse and run the `export-slides` command."""
+    vault_path = None
+    note = None
+    out_dir = None
+    split = "hr"
+    on_exists = "error"
+    lang = "ja"
+    copy_attachments = True
+    missing_value = False
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a == "--out":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            out_dir = rest[i + 1]
+            i += 2
+            continue
+        if a == "--split":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            split = rest[i + 1]
+            i += 2
+            continue
+        if a == "--on-exists":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            on_exists = rest[i + 1]
+            i += 2
+            continue
+        if a == "--lang":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            lang = rest[i + 1]
+            i += 2
+            continue
+        if a == "--no-attachments":
+            copy_attachments = False
+            i += 1
+            continue
+        if a == "--json":
+            i += 1
+            continue
+        if a.startswith("--"):
+            i += 1
+            continue
+        if vault_path is None:
+            vault_path = a
+        elif note is None:
+            note = a
+        i += 1
+    if missing_value or vault_path is None or note is None or \
+            out_dir is None or fmt not in ("text", "json"):
+        _write_out(_dump_json(_error_dict("export-slides", "invalid_option")))
+        return 2
+    data = export_slides(vault_path, note, out_dir, split=split,
+                         on_exists=on_exists, lang=lang,
+                         copy_attachments=copy_attachments)
+    if fmt == "json":
+        _write_out(_dump_json(data))
+        return data.get("exit_code", 2)
+    if data.get("error"):
+        _write_out(_dump_json(data))
+        return data.get("exit_code", 2)
+    lines = [
+        "slides: %d" % data["slides"],
+        "split: %s" % data["split"],
+        "attachments: %d" % data["attachments"],
+        "path: %s" % data["path"],
+    ]
+    _write_out(("\n".join(lines) + "\n").encode("utf-8"))
+    return data.get("exit_code", 2)
 
 
 if __name__ == "__main__":
