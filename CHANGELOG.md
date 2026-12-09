@@ -1,3 +1,10 @@
+## [0.10.1] - 2026-12-08
+
+### Fixed
+
+- `export_html(..., include_frontmatter=True)` now prepends the frontmatter as `<pre class="frontmatter">` (with `&`, `<`, `>`, `"` escaped) at the top of the body; the default (`False`) stays silent. `render_html_body` is unchanged.
+- Markdown link URLs with nested parentheses — for example `[x](a(b)c)` — are now captured in full by counting balanced parentheses, so the `href` includes the inner parens. Disallowed schemes (`javascript:`, etc.) emit the link text only and consume the whole URL, including the trailing content that 0.10.0 leaked after the link.
+
 ## [0.10.0] - 2026-12-08
 
 ### Added

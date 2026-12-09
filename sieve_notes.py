@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.10.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.10.1 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -86,7 +86,7 @@ import unicodedata
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.10.0"
+__version__ = "0.10.1"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -7798,10 +7798,21 @@ def _html_inline(text):
         if c == "[":
             j = text.find("]", i + 1)
             if j != -1 and j + 1 < n and text[j + 1] == "(":
-                k = text.find(")", j + 2)
-                if k != -1:
+                # Walk the URL with balanced parens to find the closing ).
+                url_start = j + 2
+                depth = 0
+                k = url_start
+                while k < n:
+                    if text[k] == "(":
+                        depth += 1
+                    elif text[k] == ")":
+                        if depth == 0:
+                            break
+                        depth -= 1
+                    k += 1
+                if k < n:
                     link_text = text[i + 1:j]
-                    url = text[j + 2:k]
+                    url = text[url_start:k]
                     if _is_href_allowed(url):
                         out.append('<a href="%s">%s</a>' % (
                             _html_escape(url, with_quote=True),
@@ -8226,12 +8237,18 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
         return _error_dict("export-html", "input_not_found")
     text = _normalize_text(text)
     body_text = text
-    if not include_frontmatter:
-        region = _frontmatter_region(text.split("\n"))
-        if region is not None:
-            lines = text.split("\n")
-            body_text = "\n".join(lines[region[1] + 1:])
+    frontmatter_html = ""
+    region = _frontmatter_region(text.split("\n"))
+    if region is not None:
+        lines = text.split("\n")
+        fm_lines = lines[region[0]:region[1] + 1]
+        body_text = "\n".join(lines[region[1] + 1:])
+        if include_frontmatter:
+            fm_raw = "\n".join(fm_lines)
+            fm_escaped = _html_escape(fm_raw)
+            frontmatter_html = '<pre class="frontmatter">%s</pre>\n' % fm_escaped
     body = render_html_body(body_text)
+    body = frontmatter_html + body
     title = _html_title_from(body, note)
     document = _html_build_document(body, title, lang)
     rel_out = note
