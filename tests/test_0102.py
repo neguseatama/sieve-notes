@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.11.0: blank ask values."""
+"""Tests for Sieve Notes 0.12.0: blank ask values."""
 
 import sys
 import unittest
@@ -46,7 +46,7 @@ class TestBlankAskValue(unittest.TestCase):
 class TestVersionBump(unittest.TestCase):
     def test_version_is_0110(self):
         import sieve_notes
-        self.assertEqual(sieve_notes.__version__, "0.11.0")
+        self.assertEqual(sieve_notes.__version__, "0.12.0")
 
 
 if __name__ == "__main__":
