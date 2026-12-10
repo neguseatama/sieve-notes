@@ -1,3 +1,11 @@
+## [0.14.1] - 2026-12-09
+
+### Fixed
+
+- `export_html`, `export_vault` and `export_slides` now accept the `math` argument (`"raw"` or `"mathml"`) and the CLI `--math` flag, as the 0.14.0 changelog described. `export_html` and `export_vault` also accept `toc=True` (CLI `--toc`) for a table of contents; `export_slides` refuses `toc` with `invalid_arguments`.
+- `docs/math.md` is now shipped (the 0.14.0 changelog mentioned it but the file was missing).
+- `export_slides` CSS: the `body` margin and max-width are now zeroed in both screen and print media, so the first slide starts at the top edge and a 3-slide deck prints as exactly 3 pages.
+
 ## [0.14.0] - 2026-12-09
 
 ### Added
