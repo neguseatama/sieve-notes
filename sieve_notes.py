@@ -207,6 +207,7 @@ EXPORT_SITE_IMAGE_EXTS = frozenset(("png", "jpg", "jpeg", "gif", "svg",
                                     "webp"))
 EXPORT_SITE_BACKLINK_HEADINGS = {"ja": "リンク元", "en": "Linked from"}
 EXPORT_SITE_SITEMAP_TITLES = {"ja": "サイトマップ", "en": "Sitemap"}
+EXPORT_SITE_TAG_HEADINGS = {"ja": "タグ", "en": "Tags"}
 
 # ---------------------------------------------------------------- reading
 
@@ -10159,7 +10160,7 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                  component=False, where=None, exclude=None,
                  on_exists="error", lang="ja", include_frontmatter=False,
                  copy_attachments=True, math="raw", toc=False,
-                 aliases=False, embeds="keep"):
+                 aliases=False, embeds="keep", tag_pages=False):
     """Export an entire vault (or a selection) as interlinked static HTML.
 
     One ``X.html`` is written per selected ``X.md`` (same rendering as
@@ -10182,7 +10183,12 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     fragments keep the span form), and the ``embeds`` return value gains
     the ``expanded``, ``cycle``, ``depth_limit`` and ``fragment_missing``
     counts. With ``math='mathml'``, the return value also carries the
-    ``math`` summary of all pages.
+    ``math`` summary of all pages. With ``tag_pages=True``, a
+    ``tags/index.html`` and one ``tags/NAME.html`` page per tag of the
+    selected notes are added (the same tag rules as ``tags_vault``), every
+    tagged note page carries a ``<nav class="note-tags">`` before the
+    backlinks nav, the sitemap links the tag index, and the return value
+    carries ``tag_pages`` (the number of tag pages without the index).
     """
     if on_exists == "alias":
         return _error_dict("export-site", "invalid_arguments")
@@ -10226,6 +10232,15 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     if err is not None:
         return err
     selected_list = _fold_sorted(selected)
+
+    # the tags of the selected notes (the same reading tags_vault uses)
+    tag_word = EXPORT_SITE_TAG_HEADINGS.get(
+        lang, EXPORT_SITE_TAG_HEADINGS["ja"])
+    tag_notes = {}
+    if tag_pages:
+        for rel in selected_list:
+            for key in notes_by_rel[rel]["tag_data"]["names"]:
+                tag_notes.setdefault(key, []).append(rel)
 
     # heading ID maps per selected note (for heading fragment hrefs)
     heading_ids = {}
@@ -10298,6 +10313,20 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     for rel in selected_list:
         body = rendered[rel]
         title = titles[rel]
+        if tag_pages:
+            keys = notes_by_rel[rel]["tag_data"]["names"]
+            if keys:
+                folder = rel.rsplit("/", 1)[0] if "/" in rel else "."
+                items = ""
+                for key in keys:
+                    href = posixpath.relpath("tags/" + key + ".html",
+                                             folder)
+                    items += '<li><a href="%s">%s</a></li>' % (
+                        _html_escape(href, with_quote=True),
+                        _html_escape(key))
+                body = body + ('<nav class="note-tags"><p>%s</p><ul>%s'
+                               '</ul></nav>' % (_html_escape(tag_word),
+                                               items))
         bl_sources = sorted(backlinks[rel])
         if bl_sources:
             bl_lines = ['<nav class="backlinks"><p>%s</p><ul>'
@@ -10328,6 +10357,9 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         sm_lines.append('<li><a href="%s">%s</a></li>' % (
             _html_escape(page_path, with_quote=True),
             _html_escape(title)))
+    if tag_pages:
+        sm_lines.append('<li><a href="tags/index.html">%s</a></li>' % (
+            _html_escape(tag_word)))
     sm_lines.append("</ul>")
     sm_body = "\n".join(sm_lines) + "\n"
     sitemap_doc = _html_build_document(sm_body, sitemap_title, lang)
@@ -10354,6 +10386,48 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                     return _error_dict("export-site", "input_not_found")
 
     # build the full file list and check on_exists before writing anything
+    if tag_pages:
+        if "index" in tag_notes:
+            # the tag page of the tag named index would overwrite the
+            # tags index itself
+            return _error_dict("export-site", "output_collision")
+        existing_paths = set(pages)
+        existing_paths.add("sitemap.html")
+        if copy_attachments:
+            existing_paths.update(attachments)
+        folded_seen = {p.casefold(): p for p in existing_paths}
+        for key in sorted(tag_notes):
+            path = "tags/" + key + ".html"
+            folded = path.casefold()
+            if folded in folded_seen:
+                return _error_dict("export-site", "output_collision")
+            folded_seen[folded] = path
+        index_lines = ["<h1>%s</h1>" % _html_escape(tag_word), "<ul>"]
+        for key in sorted(tag_notes):
+            index_lines.append('<li><a href="%s">%s</a> (%d)</li>' % (
+                _html_escape(key + ".html", with_quote=True),
+                _html_escape(key), len(tag_notes[key])))
+        index_lines.append("</ul>")
+        pages["tags/index.html"] = _html_build_document(
+            "\n".join(index_lines) + "\n", tag_word,
+            lang).encode("utf-8")
+        for key in sorted(tag_notes):
+            folder = "tags/" + key.rsplit("/", 1)[0] if "/" in key \
+                else "tags"
+            lines = ["<h1>#%s</h1>" % _html_escape(key), "<ul>"]
+            for note_rel in tag_notes[key]:
+                page_path = note_rel[:-3] + ".html" \
+                    if note_rel.lower().endswith(".md") \
+                    else note_rel + ".html"
+                lines.append('<li><a href="%s">%s</a></li>' % (
+                    _html_escape(posixpath.relpath(page_path, folder),
+                                 with_quote=True),
+                    _html_escape(titles.get(note_rel,
+                                            _note_name(note_rel)))))
+            lines.append("</ul>")
+            pages["tags/" + key + ".html"] = _html_build_document(
+                "\n".join(lines) + "\n", "#" + key,
+                lang).encode("utf-8")
     output_files = dict(pages)
     if copy_attachments:
         for att_rel, content in attachments.items():
@@ -10401,6 +10475,8 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     }
     if math == "mathml":
         result["math"] = math_stats
+    if tag_pages:
+        result["tag_pages"] = len(tag_notes)
     return result
 
 
@@ -10952,8 +11028,10 @@ def _emit_export_site(data, fmt):
     embed_parts = " ".join(f"{k}={embeds[k]}" for k in EXPORT_SITE_EMBED_STATES)
     line = (f"pages {data['pages']} attachments {data['attachments']} "
             f"links {link_parts} embeds {embed_parts} "
-            f"files {len(data['files'])}\n")
-    _write_out(line.encode("utf-8"))
+            f"files {len(data['files'])}")
+    if "tag_pages" in data:
+        line += f" tag_pages {data['tag_pages']}"
+    _write_out((line + "\n").encode("utf-8"))
 
 
 def _run_export_site_command(rest, fmt):
@@ -10972,6 +11050,7 @@ def _run_export_site_command(rest, fmt):
     toc = False
     aliases = False
     embeds = "keep"
+    tag_pages = False
     vault_path = None
     out_dir = None
     json_flag = False
@@ -11089,6 +11168,10 @@ def _run_export_site_command(rest, fmt):
             embeds = v
             i += 2
             continue
+        if a == "--tag-pages":
+            tag_pages = True
+            i += 1
+            continue
         if a.startswith("--"):
             i += 1
             continue
@@ -11118,6 +11201,7 @@ def _run_export_site_command(rest, fmt):
         toc=toc,
         aliases=aliases,
         embeds=embeds,
+        tag_pages=tag_pages,
     )
     _emit_export_site(data, out_fmt)
     return data.get("exit_code", 2)

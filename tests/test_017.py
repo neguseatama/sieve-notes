@@ -56,6 +56,8 @@ GOLDEN_MATHML_HTML_SHA = \
     "6e05de9a8c0aa1c44e7c5238919886d8ee09f0c993c07de884fa28dace75e4cd"
 GOLDEN_RAW_HTML_SHA = \
     "7a4661f386a2166dc4ce918b02387bc9a10050df7d75c93e45b41ed8029ab822"
+GOLDEN_VT_EXPORT_SITE_MANIFEST_SHA = \
+    "c5910f0b54dd4ff60b5bc674352e863c70b8dd80cf78b9d5767a7efa01bb27d8"
 
 
 def write_vault(root, files, binaries=None):
@@ -98,6 +100,23 @@ def make_vp_vault(td):
     write_vault(v, {"index.md": VP_INDEX, "ch1.md": VP_CH1},
                 {"figures/d.png": VP_PNG})
     return v
+
+
+def make_vt_vault(td):
+    """The tag vault: inline tags with a nested name, a frontmatter tag,
+    and one note without tags."""
+    v = Path(td) / "vt"
+    write_vault(v, {"a.md": "# 甲\n\n#idea と #x/y\n",
+                    "b.md": "---\ntags: [idea]\n---\n# 乙\n\n本文\n",
+                    "c.md": "# 丙\n\n本文\n"})
+    return v
+
+
+def html_body(html):
+    """The body of one exported page (the text between <body> and
+    </body>)."""
+    start = html.index("<body>") + len("<body>\n")
+    return html[start:html.index("</body>")]
 
 
 class TestEmbedsExpand(unittest.TestCase):
@@ -698,6 +717,155 @@ class TestEpubExport(unittest.TestCase):
             v, out, data = self._book(td)
             check = EpubCheck(str(out))
             self.assertTrue(check.valid, check.messages)
+
+
+class TestTagPages(unittest.TestCase):
+    """`export_vault(tag_pages=True)` (CLI `--tag-pages`)."""
+
+    def test_tag_pages_of_the_request_vault(self):
+        with tempfile.TemporaryDirectory() as td:
+            from sieve_notes import tags_vault
+            v = make_vt_vault(td)
+            out = Path(td) / "o"
+            data = export_vault(str(v), str(out), tag_pages=True)
+            self.assertEqual(data["exit_code"], 0)
+            self.assertEqual(data["tag_pages"], 2)
+            self.assertEqual(data["files"], [
+                "a.html", "b.html", "c.html", "sitemap.html",
+                "tags/idea.html", "tags/index.html", "tags/x/y.html"])
+            self.assertEqual([m["path"] for m in data["manifest"]],
+                             data["files"])
+            self.assertEqual(html_body(
+                (out / "tags" / "index.html").read_text(encoding="utf-8"))
+                .rstrip("\n"),
+                '<h1>タグ</h1>\n<ul>\n'
+                '<li><a href="idea.html">idea</a> (2)</li>\n'
+                '<li><a href="x/y.html">x/y</a> (1)</li>\n</ul>')
+            self.assertEqual(html_body(
+                (out / "tags" / "idea.html").read_text(encoding="utf-8"))
+                .rstrip("\n"),
+                '<h1>#idea</h1>\n<ul>\n'
+                '<li><a href="../a.html">甲</a></li>\n'
+                '<li><a href="../b.html">乙</a></li>\n</ul>')
+            self.assertEqual(html_body(
+                (out / "tags" / "x" / "y.html").read_text(
+                    encoding="utf-8")).rstrip("\n"),
+                '<h1>#x/y</h1>\n<ul>\n'
+                '<li><a href="../../a.html">甲</a></li>\n</ul>')
+            a_body = html_body(
+                (out / "a.html").read_text(encoding="utf-8"))
+            self.assertIn('<nav class="note-tags"><p>タグ</p><ul>'
+                          '<li><a href="tags/idea.html">idea</a></li>'
+                          '<li><a href="tags/x/y.html">x/y</a></li>'
+                          '</ul></nav>', a_body)
+            self.assertNotIn("note-tags", html_body(
+                (out / "c.html").read_text(encoding="utf-8")))
+            self.assertIn('<nav class="note-tags"><p>タグ</p><ul>'
+                          '<li><a href="tags/idea.html">idea</a></li>'
+                          '</ul></nav>', html_body(
+                              (out / "b.html").read_text(encoding="utf-8")))
+            self.assertIn('<li><a href="tags/index.html">タグ</a></li>',
+                          html_body((out / "sitemap.html").read_text(
+                              encoding="utf-8")))
+            # the tag counts follow tags_vault
+            tags = tags_vault(str(v), with_notes=True)
+            idea = {t["name"]: t for t in tags["tags"]}["idea"]
+            self.assertEqual((idea["notes"], idea["occurrences"],
+                              idea["inline"], idea["frontmatter"]),
+                             (2, 2, 1, 1))
+
+    def test_default_output_is_byte_identical_to_the_previous_version(self):
+        with tempfile.TemporaryDirectory() as td:
+            v = make_vt_vault(td)
+            data = export_vault(str(v), str(Path(td) / "o"))
+            self.assertNotIn("tag_pages", data)
+            self.assertEqual(data["manifest_sha256"],
+                             GOLDEN_VT_EXPORT_SITE_MANIFEST_SHA)
+            self.assertNotIn("tags", [f for f in data["files"]])
+            self.assertFalse((Path(td) / "o" / "tags").exists())
+
+    def test_two_runs_produce_the_same_bytes(self):
+        with tempfile.TemporaryDirectory() as td:
+            v = make_vt_vault(td)
+            first = export_vault(str(v), str(Path(td) / "a"),
+                                 tag_pages=True)
+            second = export_vault(str(v), str(Path(td) / "b"),
+                                  tag_pages=True)
+            self.assertEqual(first["manifest_sha256"],
+                             second["manifest_sha256"])
+            for f in first["files"]:
+                self.assertEqual(
+                    (Path(td) / "a" / f).read_bytes(),
+                    (Path(td) / "b" / f).read_bytes(), f)
+
+    def test_tags_outside_the_selection_do_not_appear(self):
+        with tempfile.TemporaryDirectory() as td:
+            v = make_vt_vault(td)
+            out = Path(td) / "o"
+            data = export_vault(str(v), str(out), tag_pages=True,
+                                exclude=("a.md",))
+            self.assertEqual(data["files"], [
+                "b.html", "c.html", "sitemap.html", "tags/idea.html",
+                "tags/index.html"])
+            self.assertEqual(data["tag_pages"], 1)
+            self.assertEqual(html_body(
+                (out / "tags" / "index.html").read_text(encoding="utf-8"))
+                .rstrip("\n"),
+                '<h1>タグ</h1>\n<ul>\n'
+                '<li><a href="idea.html">idea</a> (1)</li>\n</ul>')
+            self.assertFalse((out / "tags" / "x" / "y.html").exists())
+
+    def test_name_collisions_are_refused(self):
+        with tempfile.TemporaryDirectory() as td:
+            v = Path(td) / "v1"
+            write_vault(v, {"a.md": "# 甲\n\n#idea\n",
+                            "tags/idea.md": "# 衝突\n"})
+            self.assertEqual(export_vault(str(v), str(Path(td) / "o1"),
+                                          tag_pages=True)["error"],
+                             "output_collision")
+            v2 = Path(td) / "v2"
+            write_vault(v2, {"a.md": "# 甲\n\n#Index\n"})
+            self.assertEqual(export_vault(str(v2), str(Path(td) / "o2"),
+                                          tag_pages=True)["error"],
+                             "output_collision")
+
+    def test_english_words(self):
+        with tempfile.TemporaryDirectory() as td:
+            v = make_vt_vault(td)
+            out = Path(td) / "o"
+            export_vault(str(v), str(out), tag_pages=True, lang="en")
+            self.assertTrue(html_body(
+                (out / "tags" / "index.html").read_text(
+                    encoding="utf-8")).startswith("<h1>Tags</h1>"))
+            self.assertIn('<nav class="note-tags"><p>Tags</p><ul>',
+                          html_body((out / "a.html").read_text(
+                              encoding="utf-8")))
+            self.assertIn('<li><a href="tags/index.html">Tags</a></li>',
+                          html_body((out / "sitemap.html").read_text(
+                              encoding="utf-8")))
+
+    def test_originals_are_untouched(self):
+        with tempfile.TemporaryDirectory() as td:
+            v = make_vt_vault(td)
+            before = {p: hashlib.sha256(p.read_bytes()).hexdigest()
+                      for p in sorted(v.rglob("*")) if p.is_file()}
+            export_vault(str(v), str(Path(td) / "o"), tag_pages=True)
+            after = {p: hashlib.sha256(p.read_bytes()).hexdigest()
+                     for p in sorted(v.rglob("*")) if p.is_file()}
+            self.assertEqual(before, after)
+
+    def test_cli_tag_pages_flag(self):
+        with tempfile.TemporaryDirectory() as td:
+            v = make_vt_vault(td)
+            proc = run_cli(["export-site", str(v), str(Path(td) / "o"),
+                            "--tag-pages", "--json"])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(json.loads(proc.stdout)["tag_pages"], 2)
+            proc2 = run_cli(["export-site", str(v), str(Path(td) / "o2"),
+                             "--tag-pages"])
+            self.assertTrue(proc2.stdout.strip().endswith("tag_pages 2"))
+            proc3 = run_cli(["export-site", str(v), str(Path(td) / "o3")])
+            self.assertNotIn("tag_pages", proc3.stdout)
 
 
 if __name__ == "__main__":
