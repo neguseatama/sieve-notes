@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.15.0: export math/toc args and slides CSS."""
+"""Tests for Sieve Notes 0.16.0: export math/toc args and slides CSS."""
 
 import inspect
 import os
@@ -200,7 +200,7 @@ class TestCliMathFlag(unittest.TestCase):
 
 class TestVersion(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(sieve_notes.__version__, "0.15.0")
+        self.assertEqual(sieve_notes.__version__, "0.16.0")
 
 
 if __name__ == "__main__":

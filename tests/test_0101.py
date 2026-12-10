@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.15.0: the HTML export fixes."""
+"""Tests for Sieve Notes 0.16.0: the HTML export fixes."""
 
 import json
 import os
@@ -72,7 +72,7 @@ class TestFrontmatterExport(unittest.TestCase):
 class TestVersionBump(unittest.TestCase):
     def test_version_is_0110(self):
         import sieve_notes
-        self.assertEqual(sieve_notes.__version__, "0.15.0")
+        self.assertEqual(sieve_notes.__version__, "0.16.0")
 
 
 if __name__ == "__main__":
