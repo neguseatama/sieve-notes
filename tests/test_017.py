@@ -429,7 +429,8 @@ class TestChapter1Distribution(unittest.TestCase):
             self.skipTest("sdist build unavailable")
         for doc in ("docs/math.md", "docs/export-html.md",
                     "docs/export-site.md", "docs/export-slides.md",
-                    "docs/aliases.md", "CHANGELOG.md"):
+                    "docs/export-epub.md", "docs/aliases.md",
+                    "CHANGELOG.md"):
             self.assertTrue(
                 any(n.endswith("/" + doc) for n in self.sdist_names), doc)
 

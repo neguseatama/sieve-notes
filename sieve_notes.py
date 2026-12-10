@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.16.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.17.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -104,7 +104,7 @@ import zipfile
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.16.0"
+__version__ = "0.17.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary

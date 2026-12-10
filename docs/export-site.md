@@ -15,7 +15,8 @@ sieve_notes.py export-site VAULT OUT_DIR
                           [--lang CODE] [--include-frontmatter]
                           [--no-attachments]
                           [--math raw|mathml] [--toc]
-                          [--embeds keep|expand] [--aliases] [--json]
+                          [--embeds keep|expand] [--aliases] [--tag-pages]
+                          [--json]
 ```
 
 `VAULT` is the vault root, `OUT_DIR` is the output directory (it must sit
@@ -149,7 +150,39 @@ nav entirely.
 The title is `サイトマップ` by default (`Sitemap` when `--lang en` is
 given). If a note named `sitemap.md` exists in the vault, or an
 attachment named `sitemap.html`, the run stops with `output_collision`
-(exit 2, nothing is written).
+(exit 2, nothing is written). With `--tag-pages`, the sitemap ends with a
+link to `tags/index.html` (the tag word).
+
+## Tag pages
+
+With `--tag-pages` (`tag_pages=True`), the export adds a page per tag of
+the selected notes, using the same tag reading as `tags` (the `#tag`
+marks of the bodies and the `tags` frontmatter lists; the same name
+normalization). Without the flag nothing of this is written and the
+output is unchanged.
+
+- `tags/index.html` — the tag word as the heading (`タグ`, `Tags` with
+  `--lang en`) and one `<li>` per tag in the ascending name order:
+  `<li><a href="NAME.html">NAME</a> (N)</li>` where `N` is the number of
+  selected notes carrying the tag.
+- `tags/NAME.html` — one page per tag; the heading is `#NAME`, and the
+  list carries every selected note carrying the tag, in the ascending
+  path order, as `<li><a href="REL">TITLE</a></li>` (the `href` is
+  relative to the tag page; `TITLE` is the note's title). A nested tag
+  (`x/y`) gets its own folder (`tags/x/y.html`); a parent tag without
+  tags of its own gets no page.
+- Every note page that carries tags ends (before the backlinks nav) with
+  `<nav class="note-tags"><p>タグ</p><ul><li><a
+  href="tags/NAME.html">NAME</a>...</ul></nav>` (the links relative to
+  the note page).
+
+The return value gains `tag_pages` (the number of the tag pages without
+`tags/index.html`), and the manifest covers the tag pages like any other
+file. When a tag page name would collide with an existing page name
+(a note `tags/idea.md`, an attachment, the tag index itself — the
+comparison folds case, so a case-insensitive file system cannot merge
+them silently), the run stops with `output_collision` before anything is
+written.
 
 ## Attachments
 

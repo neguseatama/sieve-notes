@@ -1,4 +1,4 @@
-# Sieve Notes v0.16.0
+# Sieve Notes v0.17.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -61,7 +61,9 @@ selection of notes:
     with a sitemap and copied attachments. The exports take `--math
     mathml` (LaTeX to MathML, with a `math` summary in the result),
     `--toc`, `--embeds expand` and `--aliases`; `docs/math.md` documents
-    the supported math notation.
+    the supported math notation. `export-epub` writes the selection as an
+    EPUB 3 book (chapters, nav, package and images; byte-identical
+    output), and `export-site` gains `--tag-pages` for one page per tag.
 14. **Alias links and tidy-up observations** — `--aliases` resolves a
     `[[name]]` link that no file name matches through the frontmatter
     `aliases` values of the notes (one owner resolves the link, two or
