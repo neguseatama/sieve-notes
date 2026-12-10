@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.13.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.14.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -92,7 +92,7 @@ import unicodedata
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.13.0"
+__version__ = "0.14.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -8121,7 +8121,7 @@ def _render_embed_export(name, ctx):
         _html_escape(name))
 
 
-def _html_inline(text, ctx=None):
+def _html_inline(text, ctx=None, math="raw", math_stats=None):
     """Render the inline markdown of one line as HTML.
 
     When ``ctx`` (a ``_HtmlInlineCtx``) is provided, wikilinks and embeds
@@ -8147,8 +8147,23 @@ def _html_inline(text, ctx=None):
             while j < n and text[j] != "$":
                 j += 1
             if j < n and j > i + 1:
-                out.append('<code class="math">' +
-                           _html_escape(text[i:j + 1]) + "</code>")
+                inner = text[i + 1:j]
+                if math == "mathml":
+                    r = latex_to_mathml(inner)
+                    if r["state"] == "rendered":
+                        if math_stats is not None:
+                            math_stats["rendered"] += 1
+                        out.append(r["mathml"])
+                    else:
+                        if math_stats is not None:
+                            math_stats["not_rendered"] += 1
+                            math_stats["reasons"][r["reason"]] += 1
+                        out.append('<code class="math">' +
+                                   _html_escape(text[i:j + 1]) +
+                                   "</code>")
+                else:
+                    out.append('<code class="math">' +
+                               _html_escape(text[i:j + 1]) + "</code>")
                 i = j + 1
                 continue
         if text[i:i + 3] == "![[":
@@ -8200,7 +8215,7 @@ def _html_inline(text, ctx=None):
                             _html_escape(url, with_quote=True),
                             _html_escape(alt, with_quote=True)))
                     else:
-                        out.append(_html_inline(alt, ctx))
+                        out.append(_html_inline(alt, ctx, math, math_stats))
                     i = k + 1
                     continue
         if c == "[":
@@ -8241,36 +8256,36 @@ def _html_inline(text, ctx=None):
                                     href = url
                         out.append('<a href="%s">%s</a>' % (
                             _html_escape(href, with_quote=True),
-                            _html_inline(link_text)))
+                            _html_inline(link_text, ctx, math, math_stats)))
                     else:
-                        out.append(_html_inline(link_text))
+                        out.append(_html_inline(link_text, ctx, math, math_stats))
                     i = k + 1
                     continue
         if text[i:i + 2] == "**":
             j = text.find("**", i + 2)
             if j != -1:
-                out.append("<strong>" + _html_inline(text[i + 2:j], ctx) +
+                out.append("<strong>" + _html_inline(text[i + 2:j], ctx, math, math_stats) +
                            "</strong>")
                 i = j + 2
                 continue
         if text[i:i + 2] == "~~":
             j = text.find("~~", i + 2)
             if j != -1:
-                out.append("<del>" + _html_inline(text[i + 2:j], ctx) +
+                out.append("<del>" + _html_inline(text[i + 2:j], ctx, math, math_stats) +
                            "</del>")
                 i = j + 2
                 continue
         if text[i:i + 2] == "==":
             j = text.find("==", i + 2)
             if j != -1:
-                out.append("<mark>" + _html_inline(text[i + 2:j], ctx) +
+                out.append("<mark>" + _html_inline(text[i + 2:j], ctx, math, math_stats) +
                            "</mark>")
                 i = j + 2
                 continue
         if c == "*":
             j = text.find("*", i + 1)
             if j != -1:
-                out.append("<em>" + _html_inline(text[i + 1:j], ctx) + "</em>")
+                out.append("<em>" + _html_inline(text[i + 1:j], ctx, math, math_stats) + "</em>")
                 i = j + 1
                 continue
         if c == "#" and (i == 0 or text[i - 1].isspace()):
@@ -8365,7 +8380,7 @@ def _strip_inline_for_id(text):
     return "".join(out)
 
 
-def _html_render_list(items, seen, ctx=None):
+def _html_render_list(items, seen, ctx=None, math="raw", math_stats=None):
     """Render a run of consecutive list_item nodes as HTML lines."""
     lines = []
     stack = []
@@ -8394,9 +8409,9 @@ def _html_render_list(items, seen, ctx=None):
                 checkbox += " checked"
             checkbox += ">"
             li = ('<li class="task" data-done="%s">%s %s'
-                  % (data_done, checkbox, _html_inline(text, ctx)))
+                  % (data_done, checkbox, _html_inline(text, ctx, math, math_stats)))
         else:
-            li = "<li>%s" % _html_inline(content, ctx)
+            li = "<li>%s" % _html_inline(content, ctx, math, math_stats)
         if has_children:
             lines.append(li)
         else:
@@ -8427,11 +8442,11 @@ def _html_table_align(row):
     return aligns
 
 
-def _html_table_cell(cell, ctx=None):
-    return _html_inline(cell.strip(), ctx)
+def _html_table_cell(cell, ctx=None, math="raw", math_stats=None):
+    return _html_inline(cell.strip(), ctx, math, math_stats)
 
 
-def _html_render_table(node, ctx=None):
+def _html_render_table(node, ctx=None, math="raw", math_stats=None):
     """Render one table node as HTML lines."""
     lines = node["lines"]
     if len(lines) < 2:
@@ -8443,9 +8458,9 @@ def _html_render_table(node, ctx=None):
         align = aligns[i] if i < len(aligns) else None
         if align:
             out.append('<th align="%s">%s</th>' % (align,
-                                                   _html_table_cell(cell, ctx)))
+                                                   _html_table_cell(cell, ctx, math, math_stats)))
         else:
-            out.append("<th>%s</th>" % _html_table_cell(cell, ctx))
+            out.append("<th>%s</th>" % _html_table_cell(cell, ctx, math, math_stats))
     out.append("</tr>")
     out.append("</thead>")
     out.append("<tbody>")
@@ -8456,16 +8471,16 @@ def _html_render_table(node, ctx=None):
             align = aligns[i] if i < len(aligns) else None
             if align:
                 out.append('<td align="%s">%s</td>' % (align,
-                                                       _html_table_cell(cell, ctx)))
+                                                       _html_table_cell(cell, ctx, math, math_stats)))
             else:
-                out.append("<td>%s</td>" % _html_table_cell(cell, ctx))
+                out.append("<td>%s</td>" % _html_table_cell(cell, ctx, math, math_stats))
         out.append("</tr>")
     out.append("</tbody>")
     out.append("</table>")
     return out
 
 
-def _html_render_callout(node, seen, ctx=None):
+def _html_render_callout(node, seen, ctx=None, math="raw", math_stats=None):
     """Render one callout node as HTML lines."""
     first = node["lines"][0]
     m = _CALLOUT_RE.match(first)
@@ -8475,18 +8490,18 @@ def _html_render_callout(node, seen, ctx=None):
     out = ['<div class="callout" data-type="%s">' % _html_escape(
         callout_type, with_quote=True)]
     if title:
-        out.append('<p class="callout-title">%s</p>' % _html_inline(title, ctx))
+        out.append('<p class="callout-title">%s</p>' % _html_inline(title, ctx, math, math_stats))
     for line in node["lines"][1:]:
         if not line.startswith(">"):
             continue
         body = line[1:].lstrip()
         if body:
-            out.append("<p>%s</p>" % _html_inline(body, ctx))
+            out.append("<p>%s</p>" % _html_inline(body, ctx, math, math_stats))
     out.append("</div>")
     return out
 
 
-def _html_render_quote(node, ctx=None):
+def _html_render_quote(node, ctx=None, math="raw", math_stats=None):
     """Render one blockquote node as HTML lines."""
     out = ["<blockquote>"]
     for line in node["lines"]:
@@ -8494,7 +8509,7 @@ def _html_render_quote(node, ctx=None):
             continue
         body = line[1:].lstrip()
         if body:
-            out.append("<p>%s</p>" % _html_inline(body, ctx))
+            out.append("<p>%s</p>" % _html_inline(body, ctx, math, math_stats))
     out.append("</blockquote>")
     return out
 
@@ -8514,13 +8529,700 @@ def _html_render_code(node):
     return ["<pre><code>%s</code></pre>" % body]
 
 
-def _html_render_math(node):
-    """Render one display math node as a single multi-line HTML block."""
-    body = _html_escape("\n".join(node["lines"]), with_quote=True)
+
+# ---------------------------------------------------------- latex to mathml
+_LATEX_GREEK = {
+    "alpha": "\u03b1", "beta": "\u03b2", "gamma": "\u03b3", "delta": "\u03b4",
+    "epsilon": "\u03b5", "varepsilon": "\u03b5", "zeta": "\u03b6", "eta": "\u03b7",
+    "theta": "\u03b8", "vartheta": "\u03d1", "iota": "\u03b9", "kappa": "\u03ba",
+    "lambda": "\u03bb", "mu": "\u03bc", "nu": "\u03bd", "xi": "\u03be",
+    "pi": "\u03c0", "varpi": "\u03d6", "rho": "\u03c1", "varrho": "\u03f1",
+    "sigma": "\u03c3", "varsigma": "\u03c2", "tau": "\u03c4", "upsilon": "\u03c5",
+    "phi": "\u03c6", "varphi": "\u03d5", "chi": "\u03c7", "psi": "\u03c8",
+    "omega": "\u03c9", "Gamma": "\u0393", "Delta": "\u0394", "Theta": "\u0398",
+    "Lambda": "\u039b", "Xi": "\u039e", "Pi": "\u03a0", "Sigma": "\u03a3",
+    "Upsilon": "\u03a5", "Phi": "\u03a6", "Psi": "\u03a8", "Omega": "\u03a9",
+}
+_LATEX_SYMBOLS = {
+    "times": "\u00d7", "cdot": "\u22c5", "div": "\u00f7", "pm": "\u00b1",
+    "mp": "\u2213", "le": "\u2264", "leq": "\u2264", "ge": "\u2265",
+    "geq": "\u2265", "ne": "\u2260", "neq": "\u2260", "approx": "\u2248",
+    "equiv": "\u2261", "sim": "\u223c", "to": "\u2192", "rightarrow": "\u2192",
+    "Rightarrow": "\u21d2", "leftarrow": "\u2190", "leftrightarrow": "\u2194",
+    "in": "\u2208", "notin": "\u2209", "subset": "\u2282", "subseteq": "\u2286",
+    "cup": "\u222a", "cap": "\u2229", "forall": "\u2200", "exists": "\u2203",
+    "ldots": "\u2026", "cdots": "\u22ef",
+}
+_LATEX_MI_SYMBOLS = {"infty": "\u221e", "partial": "\u2202", "nabla": "\u2207"}
+_LATEX_FUNCS = frozenset([
+    "sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan",
+    "sinh", "cosh", "tanh", "log", "ln", "exp", "lim", "max", "min", "sup",
+    "inf", "det", "gcd", "dim"])
+_LATEX_BIGOPS = {
+    "sum": "\u2211", "prod": "\u220f", "int": "\u222b", "oint": "\u222e",
+    "bigcup": "\u22c3", "bigcap": "\u22c2"}
+_LATEX_LIMITS = frozenset([
+    "sum", "prod", "lim", "max", "min", "sup", "inf", "bigcup", "bigcap"])
+_LATEX_ACCENTS = {"hat": "^", "bar": "\u00af", "overline": "\u00af",
+                   "vec": "\u2192", "tilde": "~"}
+_LATEX_SPACES = {",": "0.1667em", ":": "0.2222em", ";": "0.2778em",
+                  "quad": "1em", "qquad": "2em"}
+_LATEX_MATHBB = {"C": "\u2102", "H": "\u210d", "N": "\u2115", "P": "\u2119",
+                  "Q": "\u211a", "R": "\u211d", "Z": "\u2124"}
+_LATEX_ENVS = frozenset([
+    "matrix", "pmatrix", "bmatrix", "vmatrix", "cases", "aligned"])
+_LATEX_FENCE = {
+    "(": "(", ")": ")", "[": "[", "]": "]",
+    "\\{": "{", "\\}": "}", "|": "|", "\\|": "\u2016",
+    "\\langle": "\u27e8", "\\rangle": "\u27e9", ".": None}
+
+
+class _LatexError(Exception):
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
+
+
+class _LatexParser:
+    def __init__(self, text):
+        self.t = text
+        self.p = 0
+        self.n = len(text)
+
+    def parse(self):
+        s = self.t.strip()
+        if not s:
+            raise _LatexError("empty")
+        return self._grp(None)
+
+    def _sk(self):
+        while self.p < self.n and self.t[self.p] in " \t\n\r":
+            self.p += 1
+
+    def _grp(self, stop):
+        out = []
+        while self.p < self.n:
+            self._sk()
+            if self.p >= self.n:
+                break
+            c = self.t[self.p]
+            if stop is not None and c == stop:
+                break
+            if c == "\\":
+                el = self._cmd()
+                if el is not None:
+                    out.append(el)
+            elif c == "{":
+                self.p += 1
+                inner = self._grp("}")
+                if self.p >= self.n or self.t[self.p] != "}":
+                    raise _LatexError("unbalanced")
+                self.p += 1
+                out.append(inner[0] if len(inner) == 1 else
+                           "<mrow></mrow>" if not inner else
+                           "<mrow>" + "".join(inner) + "</mrow>")
+            elif c == "&":
+                out.append(None)
+                self.p += 1
+            elif c.isdigit():
+                num = ""
+                while self.p < self.n and self.t[self.p].isdigit():
+                    num += self.t[self.p]
+                    self.p += 1
+                if self.p < self.n and self.t[self.p] == ".":
+                    num += "."
+                    self.p += 1
+                    while self.p < self.n and self.t[self.p].isdigit():
+                        num += self.t[self.p]
+                        self.p += 1
+                out.append("<mn>%s</mn>" % num)
+            elif c.isalpha():
+                out.append("<mi>%s</mi>" % c)
+                self.p += 1
+            elif c == "+":
+                out.append("<mo>+</mo>")
+                self.p += 1
+            elif c == "-":
+                out.append("<mo>\u2212</mo>")
+                self.p += 1
+            elif c == "=":
+                out.append("<mo>=</mo>")
+                self.p += 1
+            elif c == "<":
+                out.append("<mo>&lt;</mo>")
+                self.p += 1
+            elif c == ">":
+                out.append("<mo>&gt;</mo>")
+                self.p += 1
+            elif c == "/":
+                out.append("<mo>/</mo>")
+                self.p += 1
+            elif c == "|":
+                out.append("<mo>|</mo>")
+                self.p += 1
+            elif c == "!":
+                out.append("<mo>!</mo>")
+                self.p += 1
+            elif c == "'":
+                out.append("<mo>'</mo>")
+                self.p += 1
+            elif c == "*":
+                out.append("<mo>\u2217</mo>")
+                self.p += 1
+            elif c in "()[]":
+                out.append('<mo fence="true" stretchy="false">%s</mo>' % c)
+                self.p += 1
+            elif c == ",":
+                out.append('<mo separator="true">,</mo>')
+                self.p += 1
+            elif c == ";":
+                out.append('<mo separator="true">;</mo>')
+                self.p += 1
+            else:
+                out.append("<mo>%s</mo>" % c)
+                self.p += 1
+            # subscript/superscript
+            if out and out[-1] is not None:
+                while self.p < self.n and self.t[self.p] in "^_":
+                    base = out[-1]
+                    is_lim = False
+                    m = re.match(r"<mo>(.)</mo>", base)
+                    if m:
+                        sym = m.group(1)
+                        for nm, sp in _LATEX_BIGOPS.items():
+                            if sp == sym and nm in _LATEX_LIMITS:
+                                is_lim = True
+                                break
+                        if sym in "\u222b\u222e":
+                            is_lim = False
+                    subs = []
+                    while self.p < self.n and self.t[self.p] in "^_":
+                        is_sup = self.t[self.p] == "^"
+                        self.p += 1
+                        self._sk()
+                        subs.append((is_sup, self._arg()))
+                    if not subs:
+                        continue
+                    out.pop()
+                    sub_a = sup_a = None
+                    for is_sup, a in subs:
+                        if is_sup:
+                            sup_a = a
+                        else:
+                            sub_a = a
+                    if is_lim:
+                        if sub_a and sup_a:
+                            out.append("<munderover>%s%s%s</munderover>" % (base, sub_a, sup_a))
+                        elif sub_a:
+                            out.append("<munder>%s%s</munder>" % (base, sub_a))
+                        elif sup_a:
+                            out.append("<mover>%s%s</mover>" % (base, sup_a))
+                    else:
+                        if sub_a and sup_a:
+                            out.append("<msubsup>%s%s%s</msubsup>" % (base, sub_a, sup_a))
+                        elif sub_a:
+                            out.append("<msub>%s%s</msub>" % (base, sub_a))
+                        elif sup_a:
+                            out.append("<msup>%s%s</msup>" % (base, sup_a))
+        return [e for e in out if e is not None]
+
+    def _arg(self):
+        self._sk()
+        if self.p >= self.n:
+            raise _LatexError("unbalanced")
+        c = self.t[self.p]
+        if c == "{":
+            self.p += 1
+            inner = self._grp("}")
+            if self.p >= self.n or self.t[self.p] != "}":
+                raise _LatexError("unbalanced")
+            self.p += 1
+            if not inner:
+                return "<mrow></mrow>"
+            return inner[0] if len(inner) == 1 else "<mrow>" + "".join(inner) + "</mrow>"
+        if c == "\\":
+            return self._cmd()
+        if c.isdigit():
+            num = c
+            self.p += 1
+            return "<mn>%s</mn>" % num
+        if c.isalpha():
+            self.p += 1
+            return "<mi>%s</mi>" % c
+        raise _LatexError("unsupported_command")
+
+    def _cmd(self):
+        self.p += 1  # backslash
+        if self.p >= self.n:
+            raise _LatexError("unsupported_command")
+        if self.t[self.p] == "\\":
+            self.p += 1
+            if self.p < self.n and self.t[self.p] == "[":
+                while self.p < self.n and self.t[self.p] != "]":
+                    self.p += 1
+                if self.p < self.n:
+                    self.p += 1
+            return None
+        if self.t[self.p] in ",:;":
+            cmd = self.t[self.p]
+            self.p += 1
+            return '<mspace width="%s"></mspace>' % _LATEX_SPACES[cmd]
+        name = ""
+        while self.p < self.n and self.t[self.p].isalpha():
+            name += self.t[self.p]
+            self.p += 1
+        if not name:
+            raise _LatexError("unsupported_command")
+        if name in _LATEX_GREEK:
+            return "<mi>%s</mi>" % _LATEX_GREEK[name]
+        if name in _LATEX_SYMBOLS:
+            return "<mo>%s</mo>" % _LATEX_SYMBOLS[name]
+        if name in _LATEX_MI_SYMBOLS:
+            return "<mi>%s</mi>" % _LATEX_MI_SYMBOLS[name]
+        if name in _LATEX_FUNCS:
+            return '<mi mathvariant="normal">%s</mi>' % name
+        if name in _LATEX_BIGOPS:
+            return "<mo>%s</mo>" % _LATEX_BIGOPS[name]
+        if name == "frac":
+            return "<mfrac>%s%s</mfrac>" % (self._arg(), self._arg())
+        if name == "sqrt":
+            self._sk()
+            if self.p < self.n and self.t[self.p] == "[":
+                self.p += 1
+                idx = ""
+                while self.p < self.n and self.t[self.p] != "]":
+                    idx += self.t[self.p]
+                    self.p += 1
+                if self.p >= self.n:
+                    raise _LatexError("unbalanced")
+                self.p += 1
+                ie = _LatexParser(idx).parse()
+                i = ie[0] if len(ie) == 1 else "<mrow>" + "".join(ie) + "</mrow>"
+                return "<mroot>%s%s</mroot>" % (self._arg(), i)
+            return "<msqrt>%s</msqrt>" % self._arg()
+        if name == "text":
+            if self.p >= self.n or self.t[self.p] != "{":
+                raise _LatexError("unbalanced")
+            self.p += 1
+            d = 1
+            txt = ""
+            while self.p < self.n and d > 0:
+                c = self.t[self.p]
+                if c == "{":
+                    d += 1
+                    txt += c
+                elif c == "}":
+                    d -= 1
+                    if d > 0:
+                        txt += c
+                else:
+                    txt += c
+                self.p += 1
+            if d != 0:
+                raise _LatexError("unbalanced")
+            return "<mtext>%s</mtext>" % txt.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        if name == "left":
+            return self._parse_left()
+        if name == "right":
+            raise _LatexError("unbalanced")
+        if name in _LATEX_ACCENTS:
+            return '<mover accent="true">%s<mo>%s</mo></mover>' % (self._arg(), _LATEX_ACCENTS[name])
+        if name == "mathrm":
+            a = self._arg()
+            m = re.match(r"<(?:mi|mrow)[^>]*>(.*)</(?:mi|mrow)>", a, re.S)
+            return '<mi mathvariant="normal">%s</mi>' % (m.group(1) if m else a)
+        if name == "mathbb":
+            a = self._arg()
+            m = re.match(r"<(?:mi|mrow)[^>]*>(.*)</(?:mi|mrow)>", a, re.S)
+            inner = m.group(1) if m else a
+            r = ""
+            for ch in inner:
+                if ch in _LATEX_MATHBB:
+                    r += _LATEX_MATHBB[ch]
+                elif ch.isalpha() and ch.isupper():
+                    r += ch
+                else:
+                    raise _LatexError("unsupported_command")
+            return "<mi>%s</mi>" % r
+        if name == "mathbf":
+            a = self._arg()
+            m = re.match(r"<(?:mi|mrow)[^>]*>(.*)</(?:mi|mrow)>", a, re.S)
+            inner = m.group(1) if m else a
+            return '<mi mathvariant="bold">%s</mi>' % inner
+        if name in _LATEX_SPACES:
+            return '<mspace width="%s"></mspace>' % _LATEX_SPACES[name]
+        if name == "begin":
+            return self._env()
+        if name == "end":
+            raise _LatexError("unbalanced")
+        raise _LatexError("unsupported_command")
+
+    def _env(self):
+        self._sk()
+        if self.p >= self.n or self.t[self.p] != "{":
+            raise _LatexError("unbalanced")
+        self.p += 1
+        env = ""
+        while self.p < self.n and self.t[self.p] != "}":
+            env += self.t[self.p]
+            self.p += 1
+        if self.p >= self.n:
+            raise _LatexError("unbalanced")
+        self.p += 1
+        if self.p < self.n and self.t[self.p] == "[":
+            while self.p < self.n and self.t[self.p] != "]":
+                self.p += 1
+            if self.p < self.n:
+                self.p += 1
+        if env not in _LATEX_ENVS:
+            raise _LatexError("unsupported_environment")
+        bs = self.p
+        d = 1
+        while self.p < self.n:
+            if self.t[self.p:self.p + 5] == "\\begin":
+                d += 1
+                self.p += 5
+                self._sk()
+                if self.p < self.n and self.t[self.p] == "{":
+                    while self.p < self.n and self.t[self.p] != "}":
+                        self.p += 1
+                    if self.p < self.n:
+                        self.p += 1
+            elif self.t[self.p:self.p + 4] == "\\end":
+                d -= 1
+                if d == 0:
+                    break
+                self.p += 4
+                self._sk()
+                if self.p < self.n and self.t[self.p] == "{":
+                    while self.p < self.n and self.t[self.p] != "}":
+                        self.p += 1
+                    if self.p < self.n:
+                        self.p += 1
+            else:
+                self.p += 1
+        if self.p >= self.n:
+            raise _LatexError("unbalanced")
+        body = self.t[bs:self.p]
+        self.p += 4
+        self._sk()
+        if self.p < self.n and self.t[self.p] == "{":
+            while self.p < self.n and self.t[self.p] != "}":
+                self.p += 1
+            if self.p < self.n:
+                self.p += 1
+        rows = []
+        cur = []
+        db = 0
+        for c in body:
+            if c == "{":
+                db += 1
+                cur.append(c)
+            elif c == "}":
+                db -= 1
+                cur.append(c)
+            elif db == 0 and body[len("".join(cur)):len("".join(cur)) + 2] if False else False:
+                pass
+            else:
+                cur.append(c)
+        # split rows by \\
+        raw_rows = re.split(r'\\\\', body)
+        table_rows = []
+        for rr in raw_rows:
+            cells = re.split(r'&', rr)
+            parsed = []
+            for cell in cells:
+                cell = cell.strip()
+                if cell:
+                    ce = _LatexParser(cell).parse()
+                    if len(ce) == 0:
+                        parsed.append("<mtd></mtd>")
+                    elif len(ce) == 1:
+                        parsed.append("<mtd>%s</mtd>" % ce[0])
+                    else:
+                        parsed.append("<mtd><mrow>%s</mrow></mtd>" % "".join(ce))
+                else:
+                    parsed.append("<mtd></mtd>")
+            table_rows.append("<mtr>%s</mtr>" % "".join(parsed))
+        mt = "<mtable>%s</mtable>" % "".join(table_rows)
+        if env == "matrix":
+            return mt
+        if env == "pmatrix":
+            return '<mrow><mo fence="true" stretchy="true">(</mo>%s<mo fence="true" stretchy="true">)</mo></mrow>' % mt
+        if env == "bmatrix":
+            return '<mrow><mo fence="true" stretchy="true">[</mo>%s<mo fence="true" stretchy="true">]</mo></mrow>' % mt
+        if env == "vmatrix":
+            return '<mrow><mo fence="true" stretchy="true">|</mo>%s<mo fence="true" stretchy="true">|</mo></mrow>' % mt
+        if env == "cases":
+            return '<mrow><mo fence="true" stretchy="true">{</mo><mtable columnalign="left">%s</mtable></mrow>' % "".join(table_rows)
+        if env == "aligned":
+            return '<mrow><mtable columnalign="right left">%s</mtable></mrow>' % "".join(table_rows)
+        raise _LatexError("unsupported_environment")
+
+    def _parse_left(self):
+        """Parse \\left ... \\right ... and return an mrow with fences."""
+        self._sk()
+        # Read the opening fence char
+        open_char = self._read_fence()
+        if open_char is None:
+            raise _LatexError("unbalanced")
+        # Parse content until \right
+        content = self._grp_stop_at_right()
+        if content is None:
+            raise _LatexError("unbalanced")
+        # Read \right
+        self._sk()
+        if self.t[self.p:self.p + 6] != "\\right":
+            raise _LatexError("unbalanced")
+        self.p += 6
+        self._sk()
+        close_char = self._read_fence()
+        parts = ""
+        if open_char is not None:
+            parts += '<mo fence="true" stretchy="true">%s</mo>' % open_char
+        parts += "".join(content)
+        if close_char is not None:
+            parts += '<mo fence="true" stretchy="true">%s</mo>' % close_char
+        return "<mrow>%s</mrow>" % parts
+
+    def _read_fence(self):
+        """Read one fence character after \\left or \\right."""
+        if self.p >= self.n:
+            raise _LatexError("unbalanced")
+        c = self.t[self.p]
+        if c == "\\":
+            # \{ \} \| \langle \rangle
+            self.p += 1
+            name = ""
+            while self.p < self.n and self.t[self.p].isalpha():
+                name += self.t[self.p]
+                self.p += 1
+            if name == "{":
+                return "{"
+            if name == "}":
+                return "}"
+            if name == "|":
+                return "\u2016"
+            if name == "langle":
+                return "\u27e8"
+            if name == "rangle":
+                return "\u27e9"
+            raise _LatexError("unsupported_command")
+        if c == ".":
+            self.p += 1
+            return None  # no fence
+        self.p += 1
+        return c
+
+    def _grp_stop_at_right(self):
+        """Parse elements until \\right is found. Returns list or None."""
+        out = []
+        while self.p < self.n:
+            self._sk()
+            if self.p >= self.n:
+                return None
+            if self.t[self.p:self.p + 6] == "\\right":
+                return out
+            c = self.t[self.p]
+            if c == "\\":
+                el = self._cmd()
+                if el is not None:
+                    out.append(el)
+            elif c == "{":
+                self.p += 1
+                inner = self._grp("}")
+                if self.p >= self.n or self.t[self.p] != "}":
+                    return None
+                self.p += 1
+                out.append(inner[0] if len(inner) == 1 else
+                           "<mrow></mrow>" if not inner else
+                           "<mrow>" + "".join(inner) + "</mrow>")
+            elif c.isdigit():
+                num = ""
+                while self.p < self.n and self.t[self.p].isdigit():
+                    num += self.t[self.p]
+                    self.p += 1
+                if self.p < self.n and self.t[self.p] == ".":
+                    num += "."
+                    self.p += 1
+                    while self.p < self.n and self.t[self.p].isdigit():
+                        num += self.t[self.p]
+                        self.p += 1
+                out.append("<mn>%s</mn>" % num)
+            elif c.isalpha():
+                out.append("<mi>%s</mi>" % c)
+                self.p += 1
+            elif c == "+":
+                out.append("<mo>+</mo>")
+                self.p += 1
+            elif c == "-":
+                out.append("<mo>\u2212</mo>")
+                self.p += 1
+            elif c == "=":
+                out.append("<mo>=</mo>")
+                self.p += 1
+            elif c in "()[]":
+                out.append('<mo fence="true" stretchy="false">%s</mo>' % c)
+                self.p += 1
+            elif c == " ":
+                self.p += 1
+            else:
+                out.append("<mo>%s</mo>" % c)
+                self.p += 1
+            # sub/sup
+            if out and out[-1] is not None:
+                while self.p < self.n and self.t[self.p] in "^_":
+                    base = out[-1]
+                    is_lim = False
+                    m = re.match(r"<mo>(.)</mo>", base)
+                    if m:
+                        sym = m.group(1)
+                        for nm, sp in _LATEX_BIGOPS.items():
+                            if sp == sym and nm in _LATEX_LIMITS:
+                                is_lim = True
+                                break
+                        if sym in "\u222b\u222e":
+                            is_lim = False
+                    subs = []
+                    while self.p < self.n and self.t[self.p] in "^_":
+                        is_sup = self.t[self.p] == "^"
+                        self.p += 1
+                        self._sk()
+                        subs.append((is_sup, self._arg()))
+                    if not subs:
+                        continue
+                    out.pop()
+                    sub_a = sup_a = None
+                    for is_sup, a in subs:
+                        if is_sup:
+                            sup_a = a
+                        else:
+                            sub_a = a
+                    if is_lim:
+                        if sub_a and sup_a:
+                            out.append("<munderover>%s%s%s</munderover>" % (base, sub_a, sup_a))
+                        elif sub_a:
+                            out.append("<munder>%s%s</munder>" % (base, sub_a))
+                        elif sup_a:
+                            out.append("<mover>%s%s</mover>" % (base, sup_a))
+                    else:
+                        if sub_a and sup_a:
+                            out.append("<msubsup>%s%s%s</msubsup>" % (base, sub_a, sup_a))
+                        elif sub_a:
+                            out.append("<msub>%s%s</msub>" % (base, sub_a))
+                        elif sup_a:
+                            out.append("<msup>%s%s</msup>" % (base, sup_a))
+        return None
+
+
+MATHML_REASON_WORDS = ("unsupported_command", "unsupported_environment",
+                       "unbalanced", "empty")
+
+
+def latex_to_mathml(latex, *, display=False):
+    """Convert a LaTeX math expression to MathML.
+
+    Returns a dict with keys (sorted): ``mathml`` (string, empty if not
+    rendered), ``reason`` (string or None), ``state`` ("rendered" or
+    "not_rendered"). Standard library only. Deterministic. Pure function.
+    """
+    if not latex or not latex.strip():
+        return {"mathml": "", "reason": "empty", "state": "not_rendered"}
+    try:
+        parser = _LatexParser(latex)
+        elements = parser.parse()
+        if not elements:
+            return {"mathml": "", "reason": "empty", "state": "not_rendered"}
+        if len(elements) == 1:
+            inner = elements[0]
+        else:
+            inner = "<mrow>" + "".join(elements) + "</mrow>"
+        esc = latex.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        tag = '<math xmlns="http://www.w3.org/1998/Math/MathML"'
+        if display:
+            tag += ' display="block"'
+        tag += ">"
+        return {"mathml": tag + "<semantics>" + inner +
+                '<annotation encoding="application/x-tex">' + esc +
+                "</annotation></semantics></math>",
+                "reason": None, "state": "rendered"}
+    except _LatexError as e:
+        return {"mathml": "", "reason": e.reason, "state": "not_rendered"}
+    except Exception:
+        return {"mathml": "", "reason": "unsupported_command",
+                "state": "not_rendered"}
+
+
+def _html_render_math(node, math="raw", math_stats=None):
+    """Render one display math node as a single multi-line HTML block.
+
+    When ``math`` is ``"mathml"``, display math whose first line starts
+    with ``$$`` and whose last line ends with ``$$`` is converted to
+    MathML; everything else stays as the raw text.
+    """
+    raw = "\n".join(node["lines"])
+    if math == "mathml":
+        lines = node["lines"]
+        first = lines[0].strip()
+        last = lines[-1].strip()
+        if first.startswith("$$") and last.endswith("$$") and \
+                len(first) > 2 or first == "$$":
+            # Extract the LaTeX content between the opening and closing $$
+            if first == "$$" and last == "$$":
+                inner = "\n".join(lines[1:-1]).strip()
+            elif first.startswith("$$") and last == "$$":
+                inner = (first[2:] + "\n" +
+                         "\n".join(lines[1:-1])).strip()
+                if inner:
+                    inner += "\n"
+                if len(lines) > 2:
+                    inner += last[:-2]
+                inner = inner.strip()
+            elif first == "$$" and last.endswith("$$"):
+                inner = "\n".join(lines[1:-1]).strip()
+                if inner:
+                    inner += "\n"
+                inner += last[:-2].strip()
+            else:
+                # first starts with $$ and last ends with $$
+                inner = (first[2:] + "\n" +
+                         "\n".join(lines[1:-1]) +
+                         ("\n" + last[:-2] if len(lines) > 2 else
+                          last[:-2])).strip()
+            r = latex_to_mathml(inner, display=True)
+            if r["state"] == "rendered":
+                if math_stats is not None:
+                    math_stats["rendered"] += 1
+                return ['<div class="math-block">%s</div>' % r["mathml"]]
+            else:
+                if math_stats is not None:
+                    math_stats["not_rendered"] += 1
+                    math_stats["reasons"][r["reason"]] += 1
+                body = _html_escape(raw, with_quote=True)
+                return ['<pre class="math">%s</pre>' % body]
+    body = _html_escape(raw, with_quote=True)
     return ['<pre class="math">%s</pre>' % body]
 
 
-def render_html_body(text, ctx=None):
+def _html_inline_math_replacement(latex_text, math_stats, display=False):
+    """Convert inline math `$...$` to MathML, or return the raw form."""
+    r = latex_to_mathml(latex_text, display=display)
+    if r["state"] == "rendered":
+        if math_stats is not None:
+            math_stats["rendered"] += 1
+        return r["mathml"]
+    else:
+        if math_stats is not None:
+            math_stats["not_rendered"] += 1
+            math_stats["reasons"][r["reason"]] += 1
+        if display:
+            return '<pre class="math">$$%s$$</pre>' % _html_escape(
+                latex_text, with_quote=True)
+        return '<code class="math">$%s$</code>' % _html_escape(
+            latex_text, with_quote=True)
+
+
+def render_html_body(text, ctx=None, *, math="raw"):
     """Render a note body to a self-contained HTML fragment.
 
     The fragment carries no ``<html>``, ``<head>`` or ``<body>`` element.
@@ -8534,11 +9236,20 @@ def render_html_body(text, ctx=None):
     When ``ctx`` (a ``_HtmlInlineCtx``) is provided, wikilinks and embeds
     are resolved and rewritten (see ``export_vault``); otherwise the
     default behavior is unchanged.
+
+    When ``math`` is ``"mathml"``, inline ``$...$`` and display
+    ``$$...$$`` math are converted to MathML (rendered expressions only;
+    unrendered ones keep the raw form).
     """
     norm = _normalize_text(text)
     nodes, _ = _parse_document(norm)
     out = []
     seen_ids = set()
+    math_stats = ({"rendered": 0, "not_rendered": 0,
+                   "reasons": {"empty": 0, "unbalanced": 0,
+                               "unsupported_command": 0,
+                               "unsupported_environment": 0}}
+                  if math == "mathml" else None)
     i = 0
     while i < len(nodes):
         node = nodes[i]
@@ -8551,7 +9262,8 @@ def render_html_body(text, ctx=None):
             while i < len(nodes) and nodes[i]["type"] == "list_item":
                 group.append(nodes[i])
                 i += 1
-            out.extend(_html_render_list(group, seen_ids, ctx))
+            out.extend(_html_render_list(group, seen_ids, ctx, math,
+                                          math_stats))
             continue
         if ntype == "heading":
             level = node["level"]
@@ -8559,27 +9271,28 @@ def render_html_body(text, ctx=None):
             heading_id = _html_heading_id(text_part, seen_ids)
             out.append('<h%d id="%s">%s</h%d>' % (
                 level, _html_escape(heading_id, with_quote=True),
-                _html_inline(text_part, ctx), level))
+                _html_inline(text_part, ctx, math, math_stats), level))
         elif ntype == "paragraph":
             body = " ".join(line.strip() for line in node["lines"])
-            out.append("<p>%s</p>" % _html_inline(body, ctx))
+            out.append("<p>%s</p>" % _html_inline(
+                body, ctx, math, math_stats))
         elif ntype == "code":
             out.extend(_html_render_code(node))
         elif ntype == "math":
-            out.extend(_html_render_math(node))
+            out.extend(_html_render_math(node, math, math_stats))
         elif ntype == "rule":
             out.append("<hr>")
         elif ntype == "table":
-            out.extend(_html_render_table(node, ctx))
+            out.extend(_html_render_table(node, ctx, math, math_stats))
         elif ntype == "callout":
-            out.extend(_html_render_callout(node, seen_ids, ctx))
+            out.extend(_html_render_callout(node, seen_ids, ctx, math,
+                                             math_stats))
         elif ntype == "quote":
-            out.extend(_html_render_quote(node, ctx))
+            out.extend(_html_render_quote(node, ctx, math, math_stats))
         elif ntype == "html":
             body = _html_escape("\n".join(node["lines"]))
             out.append(body)
         elif ntype == "properties":
-            # properties (key:: value) are kept as escaped text
             out.append("<p>%s</p>" % _html_escape(node["lines"][0]))
         i += 1
     return "\n".join(out) + "\n" if out else ""
@@ -11338,15 +12051,17 @@ EXPORT_SLIDES_ERROR_WORDS = ("input_not_found", "not_a_directory",
 
 _SLIDES_STYLE = _HTML_STYLE + (
     "main.slides{max-width:none;margin:0;padding:0}"
-    ".slide{min-height:100vh;display:flex;flex-direction:column;"
-    "justify-content:center;scroll-snap-align:start;padding:32px 48px;"
+    ".slide{position:relative;min-height:100vh;display:flex;"
+    "flex-direction:column;justify-content:center;"
+    "scroll-snap-align:start;padding:32px 48px;"
     "box-sizing:border-box}"
-    "main.slides{scroll-snap-type:y mandatory;scroll-behavior:smooth}"
-    ".slide-no{position:fixed;bottom:8px;right:16px;color:#999;"
+    "html{scroll-snap-type:y mandatory;scroll-behavior:smooth}"
+    ".slide-no{position:absolute;bottom:8px;right:16px;color:#999;"
     "font-size:14px}"
     "@page{size:A4 landscape;margin:0}"
     "@media print{.slide{break-after:page;min-height:100vh;"
-    "page-break-after:always}}"
+    "page-break-after:always}"
+    ".slide:last-child{break-after:auto;page-break-after:auto}}"
 )
 
 

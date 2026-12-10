@@ -1,3 +1,15 @@
+## [0.14.0] - 2026-12-09
+
+### Added
+
+- `latex_to_mathml` converts a LaTeX math expression to MathML (standard library only, deterministic). The closed notation set covers letters, numbers, operators, Greek letters, symbols, function names, big operators, fractions, roots, subscripts/superscripts, fences, font variants, text, accents, spaces and environments. Unsupported input returns `not_rendered` with one of four reason words. `export_html`, `export_vault` and `export_slides` accept `math='mathml'` (CLI `--math mathml`) to replace rendered `$...$` and `$$...$$` with `<math>` elements; unrendered expressions keep the raw form. The original LaTeX is preserved in an `<annotation>` inside the MathML.
+- `export_html` and `export_vault` accept `toc=True` (CLI `--toc`) to insert a table of contents (`<nav class="toc">`) after the first heading. Entries with 2+ items only, nested for deeper headings. `export_slides` refuses `toc` with `invalid_arguments`.
+- `docs/math.md` documents the supported notation, the four reason words and the annotation.
+
+### Fixed
+
+- `export_slides` CSS: `.slide` is now `position:relative` and `.slide-no` is `position:absolute` (the number stays in its own slide); `scroll-snap-type` moved to `html` (the scroll container); the last slide no longer creates a blank print page (`break-after:auto`).
+
 ## [0.13.0] - 2026-12-09
 
 ### Added
