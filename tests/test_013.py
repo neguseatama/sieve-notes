@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.14.0: export_slides."""
+"""Tests for Sieve Notes 0.14.1: export_slides."""
 
 import hashlib
 import json
@@ -221,7 +221,7 @@ class TestCLI(unittest.TestCase):
 class TestVersion(unittest.TestCase):
     def test_version(self):
         import sieve_notes
-        self.assertEqual(sieve_notes.__version__, "0.14.0")
+        self.assertEqual(sieve_notes.__version__, "0.14.1")
 
 
 if __name__ == "__main__":
