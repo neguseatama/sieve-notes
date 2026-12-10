@@ -1,4 +1,4 @@
-"""Sieve Notes 0.17.0 — acceptance tests for observation, block trees,
+"""Sieve Notes 0.17.1 — acceptance tests for observation, block trees,
 conversion, and the graph, plan and tags commands.
 
 Conventions:
@@ -906,7 +906,7 @@ class NT_T14_PackagingZeroDeps(unittest.TestCase):
                              if n.endswith(".dist-info/METADATA")][0]
                 meta = zf.read(meta_name).decode("utf-8")
             self.assertIn("Name: sieve-notes", meta)
-            self.assertIn("Version: 0.17.0", meta)
+            self.assertIn("Version: 0.17.1", meta)
             self.assertIn("License-Expression: MIT", meta)
             self.assertNotIn("Requires-Dist:", meta)
             with tempfile.TemporaryDirectory() as vd:
@@ -939,11 +939,11 @@ class NT_T15_VersionDocsPublicTextAndRelease(unittest.TestCase):
     """Version, README, docs, public text check and the structure of release.yml."""
 
     def test_version_pins_agree(self):
-        self.assertEqual(sieve_notes.__version__, "0.17.0")
+        self.assertEqual(sieve_notes.__version__, "0.17.1")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.17.0"', pyproject)
+        self.assertIn('version = "0.17.1"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.17.0]"))
+        self.assertTrue(changelog.startswith("## [0.17.1]"))
 
     def test_public_text_checker_clean_zero_findings(self):
         proc = subprocess.run(
@@ -1696,9 +1696,9 @@ class NT_T24_VersionChangelogDocsMath(unittest.TestCase):
     (the tests ride with the files they describe)."""
 
     def test_version_pins_agree(self):
-        self.assertEqual(sieve_notes.__version__, "0.17.0")
+        self.assertEqual(sieve_notes.__version__, "0.17.1")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.17.0"', pyproject)
+        self.assertIn('version = "0.17.1"', pyproject)
 
     def test_changelog_newest_section_has_three_to_five_items(self):
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
@@ -1715,8 +1715,8 @@ class NT_T24_VersionChangelogDocsMath(unittest.TestCase):
         self.assertIn("- Tags (`#tag` in bodies, `tags` in frontmatter)", en)
         self.assertIn("- 数式（インライン `$…$`、表示 `$$…$$`）", ja)
         self.assertIn("- タグ（本文の `#タグ` と frontmatter の `tags`）", ja)
-        self.assertEqual(en.count("# Sieve Notes v0.17.0"), 1)
-        self.assertEqual(ja.count("# Sieve Notes v0.17.0"), 1)
+        self.assertEqual(en.count("# Sieve Notes v0.17.1"), 1)
+        self.assertEqual(ja.count("# Sieve Notes v0.17.1"), 1)
 
     def test_docs_describe_math_and_tags(self):
         formats = (REPO / "docs" / "formats.md").read_text(encoding="utf-8")
@@ -2942,11 +2942,11 @@ class NT_T40_VersionDocsVocabularyAndReadme(unittest.TestCase):
     vocabulary document agrees with the implementation."""
 
     def test_version_pins_agree(self):
-        self.assertEqual(sieve_notes.__version__, "0.17.0")
+        self.assertEqual(sieve_notes.__version__, "0.17.1")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.17.0"', pyproject)
+        self.assertIn('version = "0.17.1"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.17.0]"))
+        self.assertTrue(changelog.startswith("## [0.17.1]"))
 
     def test_closed_word_lists_in_the_implementation(self):
         self.assertEqual(sieve_notes.GRAPH_VIEWS, ("links", "folders", "tree"))
@@ -3070,8 +3070,8 @@ class NT_T40_VersionDocsVocabularyAndReadme(unittest.TestCase):
     def test_readme_example_outputs_match_the_real_output(self):
         en = (REPO / "README.md").read_text(encoding="utf-8")
         ja = (REPO / "README.ja.md").read_text(encoding="utf-8")
-        self.assertEqual(en.count("# Sieve Notes v0.17.0"), 1)
-        self.assertEqual(ja.count("# Sieve Notes v0.17.0"), 1)
+        self.assertEqual(en.count("# Sieve Notes v0.17.1"), 1)
+        self.assertEqual(ja.count("# Sieve Notes v0.17.1"), 1)
         for text in (en, ja):
             self.assertIn("sieve-notes graph", text)
             self.assertIn("sieve-notes plan", text)
@@ -4162,15 +4162,15 @@ class NT_T53_VersionDocsAndReadmeForTags(unittest.TestCase):
     implementation and formats.md observes tags."""
 
     def test_version_pins(self):
-        self.assertEqual(sieve_notes.__version__, "0.17.0")
+        self.assertEqual(sieve_notes.__version__, "0.17.1")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.17.0"', pyproject)
+        self.assertIn('version = "0.17.1"', pyproject)
         module = (REPO / "sieve_notes.py").read_text(encoding="utf-8")
-        self.assertIn('Sieve Notes 0.17.0', module)
+        self.assertIn('Sieve Notes 0.17.1', module)
 
     def test_changelog_section(self):
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.17.0]"))
+        self.assertTrue(changelog.startswith("## [0.17.1]"))
         section = changelog.split("\n## [", 1)[0]
         items = [l for l in section.split("\n") if l.startswith("- ")]
         self.assertGreaterEqual(len(items), 1)
@@ -7251,14 +7251,14 @@ class NT_T88_VersionDocsVocabularyAndStructure(unittest.TestCase):
     stays standard-library only and the CLI surface is unchanged."""
 
     def test_version_pins(self):
-        self.assertEqual(sieve_notes.__version__, "0.17.0")
+        self.assertEqual(sieve_notes.__version__, "0.17.1")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.17.0"', pyproject)
+        self.assertIn('version = "0.17.1"', pyproject)
         module = (REPO / "sieve_notes.py").read_text(encoding="utf-8")
-        self.assertIn('Sieve Notes 0.17.0', module)
+        self.assertIn('Sieve Notes 0.17.1', module)
         self.assertEqual(sieve_notes.NOTES_VERSION, 1)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.17.0]"))
+        self.assertTrue(changelog.startswith("## [0.17.1]"))
 
     def test_changelog_section(self):
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
@@ -7336,7 +7336,7 @@ class NT_T88_VersionDocsVocabularyAndStructure(unittest.TestCase):
 
     def test_the_cli_surface_is_unchanged(self):
         proc = run_cli(["--version"])
-        self.assertEqual(proc.stdout, "sieve-notes 0.17.0\n")
+        self.assertEqual(proc.stdout, "sieve-notes 0.17.1\n")
         help_text = run_cli(["--help"]).stdout
         for word in ("index", "blocks", "convert", "tags", "graph", "plan",
                      "diagnose", "find", "diff", "apply", "undo"):
@@ -7612,18 +7612,18 @@ class NT_T91_NameRulesAndFolderCase(unittest.TestCase):
 
 
 class NT_T92_Version071DocsAndUnchangedOutputs(unittest.TestCase):
-    """T92: the 0.17.0 stamps, the closed editor vocabulary unchanged, the
+    """T92: the 0.17.1 stamps, the closed editor vocabulary unchanged, the
     editor doc carrying the measurement and the listings, and the CLI
     surface unchanged."""
 
     def test_version_and_changelog_pins(self):
-        self.assertEqual(sieve_notes.__version__, "0.17.0")
+        self.assertEqual(sieve_notes.__version__, "0.17.1")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.17.0"', pyproject)
+        self.assertIn('version = "0.17.1"', pyproject)
         module = (REPO / "sieve_notes.py").read_text(encoding="utf-8")
-        self.assertIn('Sieve Notes 0.17.0', module)
+        self.assertIn('Sieve Notes 0.17.1', module)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.17.0]"))
+        self.assertTrue(changelog.startswith("## [0.17.1]"))
         section = changelog.split("\n## [", 1)[0]
         self.assertIn("`reply_check`", changelog)  # rides in 0.9.0
         self.assertIn("`rename_vault`", changelog)  # rides in 0.9.0
@@ -7636,7 +7636,7 @@ class NT_T92_Version071DocsAndUnchangedOutputs(unittest.TestCase):
             self.assertIn(word, changelog)  # ride in 0.8.0
         for name in ("README.md", "README.ja.md"):
             text = (REPO / name).read_text(encoding="utf-8")
-            self.assertEqual(text.count("# Sieve Notes v0.17.0"), 1, name)
+            self.assertEqual(text.count("# Sieve Notes v0.17.1"), 1, name)
 
     def test_editor_vocabulary_sets_unchanged(self):
         self.assertEqual(sieve_notes.NOTE_MODES,
@@ -7681,7 +7681,7 @@ class NT_T92_Version071DocsAndUnchangedOutputs(unittest.TestCase):
 
     def test_cli_surface_unchanged(self):
         proc = run_cli(["--version"])
-        self.assertEqual(proc.stdout, "sieve-notes 0.17.0\n")
+        self.assertEqual(proc.stdout, "sieve-notes 0.17.1\n")
         help_text = run_cli(["--help"]).stdout
         for word in ("index", "blocks", "convert", "tags", "graph", "plan",
                      "diagnose", "find", "diff", "apply", "undo"):

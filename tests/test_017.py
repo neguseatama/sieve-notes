@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.17.0: the carried-over embed expansion and the
+"""Tests for Sieve Notes 0.17.1: the carried-over embed expansion and the
 math summary of the exports."""
 
 import hashlib
@@ -129,9 +129,11 @@ class TestEmbedsExpand(unittest.TestCase):
             data = export_vault(str(v), str(out), embeds="expand")
             self.assertEqual(data["exit_code"], 0)
             html = (out / "index.html").read_text(encoding="utf-8")
-            self.assertIn('<div class="embed-note"><h1 id="章">章</h1>\n'
-                          '<h2 id="節">節</h2>', html)
-            self.assertIn('<div class="embed-note"><h2 id="節">節</h2>\n'
+            self.assertIn('<div class="embed-note">'
+                          '<h1 id="embed-1-章">章</h1>\n'
+                          '<h2 id="embed-1-節">節</h2>', html)
+            self.assertIn('<div class="embed-note">'
+                          '<h2 id="embed-2-節">節</h2>\n'
                           '<p>節の本文</p></div>', html)
             self.assertIn('<div class="embed-note"><p>段落</p></div>', html)
 
@@ -254,7 +256,8 @@ class TestEmbedsExpand(unittest.TestCase):
             data = export_html(str(v), "index.md", str(out), embeds="expand")
             self.assertEqual(data["exit_code"], 0)
             html = (out / "index.html").read_text(encoding="utf-8")
-            self.assertIn('<div class="embed-note"><h2 id="節">節</h2>\n'
+            self.assertIn('<div class="embed-note">'
+                          '<h2 id="embed-2-節">節</h2>\n'
                           '<p>節の本文</p></div>', html)
 
     def test_invalid_embeds_word_is_refused(self):
