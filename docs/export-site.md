@@ -13,7 +13,9 @@ sieve_notes.py export-site VAULT OUT_DIR
                           [--where PRED ...] [--exclude REL ...]
                           [--on-exists error|overwrite]
                           [--lang CODE] [--include-frontmatter]
-                          [--no-attachments] [--json]
+                          [--no-attachments]
+                          [--math raw|mathml] [--toc]
+                          [--embeds keep|expand] [--aliases] [--json]
 ```
 
 `VAULT` is the vault root, `OUT_DIR` is the output directory (it must sit
@@ -69,6 +71,13 @@ five states:
 The `display` text is the alias (the part after `|`) when one is given,
 otherwise the whole content (target plus fragment).
 
+With `--aliases`, a name-only link that no file name matches falls back to
+the frontmatter `aliases` values (the rules are documented in
+`docs/aliases.md`): one owner resolves the link to that note's page, two
+or more owners give `ambiguous`, and the link counts, the backlinks and
+the selection expansion follow the resolution. A link that carries a path
+never uses an alias.
+
 ### Embeds
 
 `![[name]]` is resolved against the vault. The outcome selects one of
@@ -86,6 +95,18 @@ three forms:
   `<span class="embed" data-state="unresolved">display</span>`.
 - **note embed** — when the target is a note (not an attachment) —
   `<span class="embed">display</span>` (unchanged from `export-html`).
+
+With `--embeds expand`, a note embed that fills a whole paragraph is
+inlined as `<div class="embed-note">BODY</div>` instead: `![[note]]`
+carries the whole body, `![[note#heading]]` the section from that heading
+to the next heading of the same or a higher level, and `![[note#^block]]`
+that one block (its `^id` marker stripped). Nested embeds expand up to
+depth 3; an embed that would nest deeper, a cycle (the page itself and
+every note already being expanded count as one), and a missing heading or
+block ID keep the span form, as does an embed inside other text, inside a
+heading, or with a `|` alias. The links inside the expanded body resolve
+and count for the page that embeds it. With the default `keep` the output
+is unchanged.
 
 ### Markdown links
 
@@ -151,6 +172,13 @@ link).
 All file contents are built before any file is written, so an error
 leaves `OUT_DIR` untouched.
 
+## `math='mathml'` and `toc`
+
+`--math mathml` converts rendered `$...$` and `$$...$$` expressions on
+every page to MathML (see `docs/math.md`); the return value carries the
+`math` summary summed over all pages. `--toc` inserts a table of contents
+after the first `<h1>` of each page (the same rules as `export-html`).
+
 ## Return value
 
 `export_vault(vault, out_dir, ...)` returns a dict with:
@@ -162,7 +190,10 @@ leaves `OUT_DIR` untouched.
 - `links` — `{resolved, outside, broken, ambiguous, fragment_missing}`
   (wikilinks and rewritten markdown links)
 - `embeds` — `{attached, unresolved}` (image and non-image attachments
-  that exist; note embeds are not counted)
+  that exist; note embeds are not counted). With `embeds='expand'` the
+  dict gains `expanded`, `cycle`, `depth_limit` and `fragment_missing`
+  (the note embeds that were inlined, and the ones stopped by a cycle, by
+  the depth bound and by a missing fragment).
 - `files` — the sorted relative paths of every written file (pages,
   sitemap, attachments)
 - `manifest` — one `{path, sha256}` per file, in path order

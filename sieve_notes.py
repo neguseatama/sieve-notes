@@ -188,6 +188,10 @@ EXPORT_SITE_ON_EXISTS = ("error", "overwrite")
 EXPORT_SITE_LINK_STATES = ("resolved", "outside", "broken", "ambiguous",
                            "fragment_missing")
 EXPORT_SITE_EMBED_STATES = ("attached", "unresolved")
+EXPORT_SITE_EMBED_EXPAND_STATES = ("expanded", "cycle", "depth_limit",
+                                   "fragment_missing")
+_EMBED_EXPAND_DEPTH = 3
+EXPORT_SITE_EMBEDS = ("keep", "expand")
 EXPORT_SITE_ERROR_WORDS = ("input_not_found", "not_a_directory",
                            "output_exists", "output_inside_vault",
                            "output_collision", "invalid_arguments",
@@ -6567,6 +6571,7 @@ def _run_export_html_command(rest, fmt):
     math = "raw"
     toc = False
     aliases = False
+    embeds = "keep"
     missing_value = False
     i = 0
     while i < len(rest):
@@ -6617,6 +6622,13 @@ def _run_export_html_command(rest, fmt):
             aliases = True
             i += 1
             continue
+        if a == "--embeds":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            embeds = rest[i + 1]
+            i += 2
+            continue
         if a.startswith("--"):
             i += 1
             continue
@@ -6631,7 +6643,7 @@ def _run_export_html_command(rest, fmt):
         return 2
     data = export_html(vault_path, note, out_dir, on_exists=on_exists,
                        lang=lang, include_frontmatter=include_frontmatter,
-                       math=math, toc=toc, aliases=aliases)
+                       math=math, toc=toc, aliases=aliases, embeds=embeds)
     _emit_export_html(data, fmt)
     return data.get("exit_code", 2)
 
@@ -8208,35 +8220,51 @@ class _HtmlInlineCtx:
     When passed to ``_html_inline`` (and the block renderers that call it),
     wikilinks and embeds are resolved against the vault and rewritten to
     interlinked HTML; markdown links to selected notes get ``.md`` →
-    ``.html``. The context accumulates link and embed state counts across
-    every page that shares it. The ``source_rel`` attribute is set per
-    page before the body is rendered. With ``aliases``, broken name-only
-    links fall back to the frontmatter ``aliases`` values (see
-    ``_resolve_detailed``).
+    ``link_ext`` (``.html`` by default). The context accumulates link and
+    embed state counts across every page that shares it. The ``source_rel``
+    attribute is set per page before the body is rendered. With ``aliases``,
+    broken name-only links fall back to the frontmatter ``aliases`` values
+    (see ``_resolve_detailed``). With ``embeds='expand'``, a note embed that
+    fills a whole paragraph (or sits where a div is allowed) is inlined as
+    ``<div class="embed-note">``; ``note_text`` carries the body text the
+    expansion reads, ``embed_depth`` and ``embed_chain`` bound the recursion.
     """
     __slots__ = ("vault", "selection", "heading_ids", "image_exts",
-                 "source_rel", "link_counts", "embed_counts", "aliases")
+                 "source_rel", "link_counts", "embed_counts", "aliases",
+                 "link_ext", "embeds", "note_text", "embed_depth",
+                 "embed_chain", "embed_expand_counts", "skip_attachments",
+                 "attachments_skipped")
 
     def __init__(self, vault, selection, heading_ids, image_exts,
-                 aliases=False):
+                 aliases=False, link_ext=".html", embeds="keep",
+                 note_text=None):
         self.vault = vault
         self.selection = selection
         self.heading_ids = heading_ids
         self.image_exts = image_exts
         self.aliases = aliases
+        self.link_ext = link_ext
+        self.embeds = embeds
+        self.note_text = note_text or {}
+        self.embed_depth = 0
+        self.embed_chain = []
+        self.skip_attachments = False
+        self.attachments_skipped = 0
         self.source_rel = None
         self.link_counts = {s: 0 for s in EXPORT_SITE_LINK_STATES}
         self.embed_counts = {s: 0 for s in EXPORT_SITE_EMBED_STATES}
+        self.embed_expand_counts = {
+            s: 0 for s in EXPORT_SITE_EMBED_EXPAND_STATES}
 
 
-def _relative_html_path(source_rel, target_rel):
+def _relative_html_path(source_rel, target_rel, ext=".html"):
     """The relative path from a source note to a target note, with the
-    target's ``.md`` suffix replaced by ``.html``."""
+    target's ``.md`` suffix replaced by ``ext``."""
     source_folder = source_rel.rsplit("/", 1)[0] if "/" in source_rel else "."
     target_path = target_rel
     if target_path.lower().endswith(".md"):
         target_path = target_path[:-3]
-    target_path = target_path + ".html"
+    target_path = target_path + ext
     return posixpath.relpath(target_path, source_folder)
 
 
@@ -8294,7 +8322,8 @@ def _render_wikilink_export(content, ctx):
                 _fold_key(fragment), "")
             href = "#" + hid if hid else "#"
         else:
-            rel = _relative_html_path(ctx.source_rel, target_rel)
+            rel = _relative_html_path(ctx.source_rel, target_rel,
+                                      ctx.link_ext)
             if fragment and not is_block_ref:
                 hid = ctx.heading_ids.get(target_rel, {}).get(
                     _fold_key(fragment), "")
@@ -8343,14 +8372,31 @@ def _parse_image_dim(text):
     return None
 
 
-def _render_embed_export(name, ctx):
-    """Render one embed content (between ``![[`` and ``]]``) for export."""
+def _render_embed_export(name, ctx, math="raw", math_stats=None,
+                         allow_div=True):
+    """Render one embed content (between ``![[`` and ``]]``) for export.
+
+    With ``ctx.embeds == 'expand'``, a note embed (``![[note]]``,
+    ``![[note#heading]]``, ``![[note#^block]]``, no ``|`` alias) whose
+    expansion is allowed at this position is inlined as
+    ``<div class="embed-note">``; a cycle, a depth beyond
+    ``_EMBED_EXPAND_DEPTH`` and a missing fragment keep the
+    ``<span class="embed">`` form and are counted in
+    ``ctx.embed_expand_counts``. With ``ctx.skip_attachments``, embeds of
+    attachments outside ``ctx.image_exts`` keep the span form and are
+    counted in ``ctx.attachments_skipped``.
+    """
     if ".." in name:
         ctx.embed_counts["unresolved"] += 1
         return '<span class="embed" data-state="unresolved">%s</span>' % \
             _html_escape(name)
     kind, _path_part, fragment = _classify_link_target(name)
     if kind == "note":
+        if ctx.embeds == "expand" and "|" not in name:
+            expanded = _expand_note_embed(name, ctx, math, math_stats,
+                                          allow_div)
+            if expanded is not None:
+                return expanded
         return '<span class="embed">%s</span>' % _html_escape(name)
     att_rel = _resolve_attachment_rel(name, ctx.source_rel, ctx.vault)
     if att_rel is None:
@@ -8388,20 +8434,140 @@ def _render_embed_export(name, ctx):
         return attrs + ">"
     href_rel = _relative_attachment_path(ctx.source_rel, att_rel)
     href = href_rel + "#" + fragment if fragment else href_rel
+    if ctx.skip_attachments:
+        ctx.attachments_skipped += 1
+        return '<span class="embed">%s</span>' % _html_escape(name)
     ctx.embed_counts["attached"] += 1
     return '<a class="embed" href="%s">%s</a>' % (
         _html_escape(href, with_quote=True),
         _html_escape(name))
 
 
-def _html_inline(text, ctx=None, math="raw", math_stats=None):
+def _expand_note_embed(name, ctx, math, math_stats, allow_div):
+    """The ``<div class="embed-note">`` form of one note embed, or None.
+
+    The target is resolved like a wikilink (with ``aliases``). A missing
+    heading or block ID counts as ``fragment_missing``; a target that is
+    already being expanded (the page itself included) counts as
+    ``cycle``; an expansion that would nest deeper than
+    ``_EMBED_EXPAND_DEPTH`` counts as ``depth_limit``. Every other note
+    embed that cannot expand here returns None and keeps the
+    ``<span class="embed">`` form without a count.
+    """
+    if not allow_div:
+        return None
+    state, target_rel, _reason, _cands = _resolve_detailed(
+        "wikilink", name, ctx.source_rel, ctx.vault, aliases=ctx.aliases)
+    if state == "fragment_missing":
+        ctx.embed_expand_counts["fragment_missing"] += 1
+        return None
+    if state != "resolved" or target_rel is None:
+        return None
+    text = ctx.note_text.get(target_rel)
+    if text is None:
+        return None
+    if target_rel in ctx.embed_chain:
+        ctx.embed_expand_counts["cycle"] += 1
+        return None
+    if ctx.embed_depth + 1 > _EMBED_EXPAND_DEPTH:
+        ctx.embed_expand_counts["depth_limit"] += 1
+        return None
+    body = _embed_body_text(text, name)
+    if body is None:
+        return None
+    ctx.embed_expand_counts["expanded"] += 1
+    ctx.embed_chain.append(target_rel)
+    ctx.embed_depth += 1
+    try:
+        inner = render_html_body(body, ctx=ctx, math=math,
+                                 math_stats=math_stats)
+    finally:
+        ctx.embed_depth -= 1
+        ctx.embed_chain.pop()
+    if inner.endswith("\n"):
+        inner = inner[:-1]
+    return '<div class="embed-note">%s</div>' % inner
+
+
+def _embed_body_text(text, target):
+    """The body text one note embed expands to: the whole body, or the
+    section of one heading, or the block of one block ID. None when the
+    fragment names nothing readable."""
+    _kind, _path_part, fragment = _classify_link_target(target)
+    if not fragment:
+        return text
+    lines = text.split("\n")
+    if fragment.startswith("^"):
+        return _embed_block_lines(lines, fragment[1:])
+    return _embed_section_lines(lines, fragment)
+
+
+def _embed_section_lines(lines, fragment):
+    """The lines of one heading's section: the heading itself and every
+    node before the next heading of the same or a higher level."""
+    nodes, _ = _parse_document("\n".join(lines))
+    key = _fold_key(fragment)
+    start_node = None
+    level = None
+    for node in nodes:
+        if node["type"] != "heading":
+            continue
+        m = _HEADING_RE.match(node["lines"][0])
+        if not m:
+            continue
+        if _fold_key(m.group(2).strip()) == key:
+            start_node = node
+            level = len(m.group(1))
+            break
+    if start_node is None:
+        return None
+    end_line = len(lines)
+    for node in nodes:
+        if node["start"] <= start_node["start"]:
+            continue
+        if node["type"] != "heading":
+            continue
+        m = _HEADING_RE.match(node["lines"][0])
+        if m and len(m.group(1)) <= level:
+            end_line = node["start"] - 1
+            break
+    return "\n".join(lines[start_node["start"] - 1:end_line])
+
+
+def _embed_block_lines(lines, block_id):
+    """The lines of the block one block ID is attached to (the ``^id``
+    marker itself is stripped from the line it ends)."""
+    line_no = None
+    for i, line in enumerate(lines):
+        m = _BLOCK_ID_TAIL_RE.search(line)
+        if m and m.group(1) == block_id:
+            line_no = i + 1
+            break
+    if line_no is None:
+        return None
+    nodes, _ = _parse_document("\n".join(lines))
+    for node in nodes:
+        if node["start"] <= line_no <= node["end"]:
+            out = list(lines[node["start"] - 1:node["end"]])
+            idx = line_no - node["start"]
+            m = _BLOCK_ID_TAIL_RE.search(out[idx])
+            if m:
+                out[idx] = out[idx][:m.start()].rstrip()
+            return "\n".join(out)
+    return lines[line_no - 1]
+
+
+def _html_inline(text, ctx=None, math="raw", math_stats=None,
+                 allow_div=True):
     """Render the inline markdown of one line as HTML.
 
     When ``ctx`` (a ``_HtmlInlineCtx``) is provided, wikilinks and embeds
     are resolved against the vault and rewritten; markdown links to
-    selected notes get ``.md`` → ``.html``. When ``ctx`` is None (the
-    default), wikilinks and embeds become plain spans and markdown links
-    follow the ``_is_href_allowed`` rule — the same behavior as before.
+    selected notes get ``.md`` → ``ctx.link_ext``. When ``ctx`` is None
+    (the default), wikilinks and embeds become plain spans and markdown
+    links follow the ``_is_href_allowed`` rule — the same behavior as
+    before. ``allow_div`` is False inside ``<p>`` and heading elements,
+    where an expanded embed keeps the span form.
     """
     out = []
     i = 0
@@ -8444,7 +8610,8 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None):
             if j != -1:
                 name = text[i + 3:j]
                 if ctx is not None:
-                    out.append(_render_embed_export(name, ctx))
+                    out.append(_render_embed_export(name, ctx, math,
+                                                    math_stats, allow_div))
                 else:
                     out.append('<span class="embed">' +
                                _html_escape(name) + "</span>")
@@ -8511,7 +8678,7 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None):
                         out.append(attrs + ">")
                     else:
                         out.append(_html_inline(img_alt, ctx, math,
-                                                  math_stats))
+                                                  math_stats, allow_div))
                     i = k + 1
                     continue
         if c == "[":
@@ -8547,41 +8714,47 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None):
                                 else:
                                     p, frag = url, ""
                                 if p.lower().endswith(".md"):
-                                    href = p[:-3] + ".html" + frag
+                                    href = p[:-3] + ctx.link_ext + frag
                                 else:
                                     href = url
                         out.append('<a href="%s">%s</a>' % (
                             _html_escape(href, with_quote=True),
-                            _html_inline(link_text, ctx, math, math_stats)))
+                            _html_inline(link_text, ctx, math, math_stats,
+                                         allow_div)))
                     else:
-                        out.append(_html_inline(link_text, ctx, math, math_stats))
+                        out.append(_html_inline(link_text, ctx, math,
+                                                math_stats, allow_div))
                     i = k + 1
                     continue
         if text[i:i + 2] == "**":
             j = text.find("**", i + 2)
             if j != -1:
-                out.append("<strong>" + _html_inline(text[i + 2:j], ctx, math, math_stats) +
+                out.append("<strong>" + _html_inline(text[i + 2:j], ctx, math, math_stats,
+                                                     allow_div) +
                            "</strong>")
                 i = j + 2
                 continue
         if text[i:i + 2] == "~~":
             j = text.find("~~", i + 2)
             if j != -1:
-                out.append("<del>" + _html_inline(text[i + 2:j], ctx, math, math_stats) +
+                out.append("<del>" + _html_inline(text[i + 2:j], ctx, math, math_stats,
+                                                  allow_div) +
                            "</del>")
                 i = j + 2
                 continue
         if text[i:i + 2] == "==":
             j = text.find("==", i + 2)
             if j != -1:
-                out.append("<mark>" + _html_inline(text[i + 2:j], ctx, math, math_stats) +
+                out.append("<mark>" + _html_inline(text[i + 2:j], ctx, math, math_stats,
+                                                   allow_div) +
                            "</mark>")
                 i = j + 2
                 continue
         if c == "*":
             j = text.find("*", i + 1)
             if j != -1:
-                out.append("<em>" + _html_inline(text[i + 1:j], ctx, math, math_stats) + "</em>")
+                out.append("<em>" + _html_inline(text[i + 1:j], ctx, math, math_stats,
+                                                 allow_div) + "</em>")
                 i = j + 1
                 continue
         if c == "#" and (i == 0 or text[i - 1].isspace()):
@@ -8786,13 +8959,15 @@ def _html_render_callout(node, seen, ctx=None, math="raw", math_stats=None):
     out = ['<div class="callout" data-type="%s">' % _html_escape(
         callout_type, with_quote=True)]
     if title:
-        out.append('<p class="callout-title">%s</p>' % _html_inline(title, ctx, math, math_stats))
+        out.append('<p class="callout-title">%s</p>' % _html_inline(
+            title, ctx, math, math_stats, False))
     for line in node["lines"][1:]:
         if not line.startswith(">"):
             continue
         body = line[1:].lstrip()
         if body:
-            out.append("<p>%s</p>" % _html_inline(body, ctx, math, math_stats))
+            out.append("<p>%s</p>" % _html_inline(body, ctx, math,
+                                                 math_stats, False))
     out.append("</div>")
     return out
 
@@ -8805,7 +8980,8 @@ def _html_render_quote(node, ctx=None, math="raw", math_stats=None):
             continue
         body = line[1:].lstrip()
         if body:
-            out.append("<p>%s</p>" % _html_inline(body, ctx, math, math_stats))
+            out.append("<p>%s</p>" % _html_inline(body, ctx, math,
+                                                  math_stats, False))
     out.append("</blockquote>")
     return out
 
@@ -9415,6 +9591,14 @@ MATHML_REASON_WORDS = ("unsupported_command", "unsupported_environment",
                        "unbalanced", "empty")
 
 
+def _new_math_stats():
+    """A fresh math summary dict (the shape the exports return)."""
+    return {"rendered": 0, "not_rendered": 0,
+            "reasons": {"empty": 0, "unbalanced": 0,
+                        "unsupported_command": 0,
+                        "unsupported_environment": 0}}
+
+
 def latex_to_mathml(latex, *, display=False):
     """Convert a LaTeX math expression to MathML.
 
@@ -9518,7 +9702,10 @@ def _html_inline_math_replacement(latex_text, math_stats, display=False):
             latex_text, with_quote=True)
 
 
-def render_html_body(text, ctx=None, *, math="raw"):
+_SOLO_EMBED_RE = re.compile(r"!\[\[([^\]]*)\]\]")
+
+
+def render_html_body(text, ctx=None, *, math="raw", math_stats=None):
     """Render a note body to a self-contained HTML fragment.
 
     The fragment carries no ``<html>``, ``<head>`` or ``<body>`` element.
@@ -9535,17 +9722,18 @@ def render_html_body(text, ctx=None, *, math="raw"):
 
     When ``math`` is ``"mathml"``, inline ``$...$`` and display
     ``$$...$$`` math are converted to MathML (rendered expressions only;
-    unrendered ones keep the raw form).
+    unrendered ones keep the raw form); the counts accumulate into
+    ``math_stats`` when one is passed.
     """
     norm = _normalize_text(text)
     nodes, _ = _parse_document(norm)
     out = []
     seen_ids = set()
-    math_stats = ({"rendered": 0, "not_rendered": 0,
-                   "reasons": {"empty": 0, "unbalanced": 0,
-                               "unsupported_command": 0,
-                               "unsupported_environment": 0}}
-                  if math == "mathml" else None)
+    if math == "mathml":
+        if math_stats is None:
+            math_stats = _new_math_stats()
+    else:
+        math_stats = None
     i = 0
     while i < len(nodes):
         node = nodes[i]
@@ -9567,11 +9755,19 @@ def render_html_body(text, ctx=None, *, math="raw"):
             heading_id = _html_heading_id(text_part, seen_ids)
             out.append('<h%d id="%s">%s</h%d>' % (
                 level, _html_escape(heading_id, with_quote=True),
-                _html_inline(text_part, ctx, math, math_stats), level))
+                _html_inline(text_part, ctx, math, math_stats, False),
+                level))
         elif ntype == "paragraph":
             body = " ".join(line.strip() for line in node["lines"])
+            if ctx is not None and ctx.embeds == "expand":
+                solo = _SOLO_EMBED_RE.fullmatch(body)
+                if solo:
+                    out.append(_render_embed_export(
+                        solo.group(1), ctx, math, math_stats))
+                    i += 1
+                    continue
             out.append("<p>%s</p>" % _html_inline(
-                body, ctx, math, math_stats))
+                body, ctx, math, math_stats, False))
         elif ntype == "code":
             out.extend(_html_render_code(node))
         elif ntype == "math":
@@ -9652,7 +9848,7 @@ def _html_alias_path(out_path, base_dir):
 
 def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
                 include_frontmatter=False, math="raw", toc=False,
-                aliases=False):
+                aliases=False, embeds="keep"):
     """Render one note to a self-contained HTML file.
 
     The output path is `out_dir / note` with the `.md` suffix replaced by
@@ -9663,15 +9859,23 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
     same input always produces byte-identical output.
 
     ``math`` is ``"raw"`` (default) or ``"mathml"`` (converts LaTeX to
-    MathML). ``toc=True`` inserts a table of contents after the first
+    MathML; with ``mathml`` the return value also carries the ``math``
+    summary). ``toc=True`` inserts a table of contents after the first
     heading (when there are 2+ entries). With ``aliases=True``, a
     name-only link that no file name matches falls back to the frontmatter
     ``aliases`` values, so an alias link points at the page of the owning
-    note (the written display text is kept).
+    note (the written display text is kept). ``embeds`` is ``"keep"``
+    (default) or ``"expand"``: with ``expand`` a note embed
+    (``![[note]]``, ``![[note#heading]]``, ``![[note#^block]]``) that
+    fills a whole paragraph is inlined as ``<div class="embed-note">``,
+    nested embeds expand up to depth 3, and cycles, deeper embeds and
+    missing fragments keep the ``<span class="embed">`` form.
     """
     if on_exists not in EXPORT_HTML_ON_EXISTS:
         return _error_dict("export-html", "invalid_option")
     if math not in ("raw", "mathml"):
+        return _error_dict("export-html", "invalid_option")
+    if embeds not in EXPORT_SITE_EMBEDS:
         return _error_dict("export-html", "invalid_option")
     root = Path(vault)
     if not root.exists():
@@ -9714,9 +9918,15 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
             heading_ids[note] = _compute_heading_id_map(n["headings"])
             break
     ctx = _HtmlInlineCtx(loaded["index"], selected, heading_ids,
-                         EXPORT_SITE_IMAGE_EXTS, aliases=aliases)
+                         EXPORT_SITE_IMAGE_EXTS, aliases=aliases,
+                         embeds=embeds,
+                         note_text={n["rel"]: "\n".join(n["lines"])
+                                    for n in loaded["notes"]})
     ctx.source_rel = note
-    body = render_html_body(body_text, ctx=ctx, math=math)
+    ctx.embed_chain = [note]
+    math_stats = _new_math_stats() if math == "mathml" else None
+    body = render_html_body(body_text, ctx=ctx, math=math,
+                            math_stats=math_stats)
     body = frontmatter_html + body
     # Table of contents
     if toc:
@@ -9743,6 +9953,8 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
     rel_out_str = out_path.relative_to(out_root).as_posix()
     result = {"notes_version": NOTES_VERSION, "command": "export-html",
               "path": rel_out_str, "exit_code": 0}
+    if math == "mathml":
+        result["math"] = math_stats
     return result
 
 
@@ -9939,7 +10151,7 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                  component=False, where=None, exclude=None,
                  on_exists="error", lang="ja", include_frontmatter=False,
                  copy_attachments=True, math="raw", toc=False,
-                 aliases=False):
+                 aliases=False, embeds="keep"):
     """Export an entire vault (or a selection) as interlinked static HTML.
 
     One ``X.html`` is written per selected ``X.md`` (same rendering as
@@ -9956,11 +10168,21 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     matches falls back to the frontmatter ``aliases`` values: the link
     counts and the backlinks follow the resolution, an alias link points
     at the page of the owning note, and the selection expansion follows it
-    like any resolved link.
+    like any resolved link. With ``embeds='expand'``, a note embed that
+    fills a whole paragraph is inlined as ``<div class="embed-note">`
+    (nested embeds up to depth 3; cycles, deeper embeds and missing
+    fragments keep the span form), and the ``embeds`` return value gains
+    the ``expanded``, ``cycle``, ``depth_limit`` and ``fragment_missing``
+    counts. With ``math='mathml'``, the return value also carries the
+    ``math`` summary of all pages.
     """
     if on_exists == "alias":
         return _error_dict("export-site", "invalid_arguments")
     if on_exists not in EXPORT_SITE_ON_EXISTS:
+        return _error_dict("export-site", "invalid_option")
+    if math not in ("raw", "mathml"):
+        return _error_dict("export-site", "invalid_option")
+    if embeds not in EXPORT_SITE_EMBEDS:
         return _error_dict("export-site", "invalid_option")
     if direction not in PACK_DIRECTIONS:
         return _error_dict("export-site", "invalid_option")
@@ -10016,7 +10238,11 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                 backlinks[target].add(src)
 
     ctx = _HtmlInlineCtx(loaded["index"], selected, heading_ids,
-                         EXPORT_SITE_IMAGE_EXTS, aliases=aliases)
+                         EXPORT_SITE_IMAGE_EXTS, aliases=aliases,
+                         embeds=embeds,
+                         note_text={n["rel"]: "\n".join(n["lines"])
+                                    for n in loaded["notes"]})
+    math_stats = _new_math_stats() if math == "mathml" else None
 
     # pass 1: render each body and compute the title
     rendered = {}
@@ -10043,7 +10269,10 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                 frontmatter_html = \
                     '<pre class="frontmatter">%s</pre>\n' % fm_escaped
         ctx.source_rel = rel
-        body = render_html_body(body_text, ctx=ctx, math=math)
+        ctx.embed_chain = [rel]
+        ctx.embed_depth = 0
+        body = render_html_body(body_text, ctx=ctx, math=math,
+                                math_stats=math_stats)
         body = frontmatter_html + body
         # Table of contents
         if toc:
@@ -10147,18 +10376,24 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     manifest_sha = hashlib.sha256(
         "".join(manifest_text_parts).encode("utf-8")).hexdigest()
 
-    return {
+    embeds_out = dict(ctx.embed_counts)
+    if embeds == "expand":
+        embeds_out.update(ctx.embed_expand_counts)
+    result = {
         "notes_version": NOTES_VERSION,
         "command": "export-site",
         "pages": len(selected_list),
         "attachments": len(attachments) if copy_attachments else 0,
         "links": dict(ctx.link_counts),
-        "embeds": dict(ctx.embed_counts),
+        "embeds": embeds_out,
         "files": files_sorted,
         "manifest": manifest,
         "manifest_sha256": manifest_sha,
         "exit_code": 0,
     }
+    if math == "mathml":
+        result["math"] = math_stats
+    return result
 
 
 def _dump_json(data) -> bytes:
@@ -10375,6 +10610,7 @@ def _run_export_site_command(rest, fmt):
     math = "raw"
     toc = False
     aliases = False
+    embeds = "keep"
     vault_path = None
     out_dir = None
     json_flag = False
@@ -10484,6 +10720,14 @@ def _run_export_site_command(rest, fmt):
             aliases = True
             i += 1
             continue
+        if a == "--embeds":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            embeds = v
+            i += 2
+            continue
         if a.startswith("--"):
             i += 1
             continue
@@ -10512,6 +10756,7 @@ def _run_export_site_command(rest, fmt):
         math=math,
         toc=toc,
         aliases=aliases,
+        embeds=embeds,
     )
     _emit_export_site(data, out_fmt)
     return data.get("exit_code", 2)
@@ -12694,8 +12939,9 @@ def export_slides(vault, path, out_dir, *, split="hr",
 
     # Render each slide
     slide_bodies = []
+    math_stats = _new_math_stats() if math == "mathml" else None
     for st in slide_texts:
-        body = render_html_body(st, ctx, math=math)
+        body = render_html_body(st, ctx, math=math, math_stats=math_stats)
         slide_bodies.append(body)
 
     # Determine title
@@ -12787,6 +13033,7 @@ def export_slides(vault, path, out_dir, *, split="hr",
         "embeds": embed_counts,
         "sha256": html_sha,
         "exit_code": 0,
+        **({"math": math_stats} if math == "mathml" else {}),
     }
 
 

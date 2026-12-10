@@ -58,7 +58,10 @@ selection of notes:
     call (a fixed minimal style, no scripts, no external resources, no
     timestamps; the original `.md` file is never touched); `export-site`
     writes an entire vault (or a selection) as interlinked static HTML
-    with a sitemap and copied attachments.
+    with a sitemap and copied attachments. The exports take `--math
+    mathml` (LaTeX to MathML, with a `math` summary in the result),
+    `--toc`, `--embeds expand` and `--aliases`; `docs/math.md` documents
+    the supported math notation.
 14. **Alias links and tidy-up observations** — `--aliases` resolves a
     `[[name]]` link that no file name matches through the frontmatter
     `aliases` values of the notes (one owner resolves the link, two or
