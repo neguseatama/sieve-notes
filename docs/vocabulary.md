@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.15.0 are limited to the
+The words that appear in the output of Sieve Notes 0.16.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -248,19 +248,23 @@ The recovery reject (exactly one):
 
 The encodings of the reading core (exactly two): `utf-8` and `cp932`.
 
-## Finding kinds (`diagnose`, ten in `FINDING_KINDS`)
+## Finding kinds (`diagnose`, twelve in `FINDING_KINDS`)
 
 `broken_link`, `ambiguous_link`, `fragment_missing`, `orphan_note`,
 `duplicate_name`, `empty_note`, `skipped_file` are always present.
 `heading_jump`, `fence_no_language` join `counts` and `findings` when
 `diagnose --checks markdown` is given; `missing_front_key` joins them when
-`diagnose --require-key NAME` is given. The seven base kinds are
-byte-identical to the report without the flags. A finding row carries
-`note`, `line` (0 = the whole note, 1 = the frontmatter), `kind`, and
-where they apply `name` (the link target name, the folded duplicate name,
-the skip reason, the `<prev>-<this>` heading levels or the required key)
-and `paths` (the members of a `duplicate_name` group). See
-`docs/diagnose.md` and `docs/markdown-checks.md`.
+`diagnose --require-key NAME` is given; `unreferenced_attachment` joins
+them when `diagnose --checks attachments` is given and
+`duplicate_note_content` joins them when `diagnose --checks duplicates`
+is given. The seven base kinds are byte-identical to the report without
+the flags. A finding row carries `note`, `line` (0 = the whole note, 1 =
+the frontmatter), `kind`, and where they apply `name` (the link target
+name, the folded duplicate name, the skip reason, the `<prev>-<this>`
+heading levels, the required key or the content checksum) and `paths`
+(the members of a `duplicate_name` or `duplicate_note_content` group).
+See `docs/diagnose.md`, `docs/markdown-checks.md` and
+`docs/diagnose-checks.md`.
 
 ## Link reasons (`index --explain`, exactly nine)
 
@@ -442,7 +446,9 @@ The 0.10.0 `tasks` and `export-html` commands add these closed sets; no
 other word is emitted. See `docs/markdown-checks.md` and
 `docs/export-html.md`.
 
-- Diagnose checks (exactly one): `markdown` (the value of `--checks`).
+- Diagnose checks (exactly three): `markdown`, `attachments` and
+  `duplicates` (the values of `--checks`; several values can be
+  comma-joined or the flag can be repeated).
 - Task kinds (exactly three): `open` (`[ ]`), `done` (`[x]`/`[X]`) and
   `other` (`[c]` with any other single character). The task text is never
   emitted; only the counts and the line numbers per note are.

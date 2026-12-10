@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.15.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.16.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -97,7 +97,7 @@ import unicodedata
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.15.0"
+__version__ = "0.16.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -3127,7 +3127,6 @@ def attachments_vault(path, *, include_hidden_dirs=False,
     vault = _load_vault(path, include_hidden_dirs=include_hidden_dirs,
                         max_file_bytes=max_file_bytes, max_files=max_files)
     attachments = vault["attachments"]
-    notes = vault["notes"]
     index = vault["index"]
     att_set = {a["rel"] for a in attachments}
 

@@ -1,6 +1,6 @@
 # Link resolution rules
 
-The rules by which Sieve Notes 0.15.0 resolves links. The official
+The rules by which Sieve Notes 0.16.0 resolves links. The official
 documentation listed in `docs/formats.md` is the basis for these rules. Where
 the documentation is silent, the rule written here is the default.
 
@@ -13,6 +13,9 @@ the documentation is silent, the rule written here is the default.
   must match, on component boundaries: `a/b` matches `x/a/b` but not `x/ab`.
 - An attachment is matched by its name with the extension (also by the end of
   the path when a path is given). The content of an attachment is not read.
+- With the `--aliases` option of `index`, `diagnose`, `graph`, `pack` and
+  the exports, a name-only link that no file name matches falls back to the
+  frontmatter `aliases` values; see `docs/aliases.md`.
 - More than one candidate gives `ambiguous`, none gives `broken`, exactly one
   gives `resolved`.
 

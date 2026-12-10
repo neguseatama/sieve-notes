@@ -1,4 +1,4 @@
-# Sieve Notes v0.15.0
+# Sieve Notes v0.16.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -59,6 +59,13 @@ selection of notes:
     timestamps; the original `.md` file is never touched); `export-site`
     writes an entire vault (or a selection) as interlinked static HTML
     with a sitemap and copied attachments.
+14. **Alias links and tidy-up observations** — `--aliases` resolves a
+    `[[name]]` link that no file name matches through the frontmatter
+    `aliases` values of the notes (one owner resolves the link, two or
+    more give `ambiguous`); `diagnose --checks attachments,duplicates`
+    adds the `unreferenced_attachment` and `duplicate_note_content`
+    findings (the attachments no note references, and the groups of notes
+    whose body content is equal; observation only).
 
 It runs on the standard library alone (no runtime dependencies).
 Python 3.10 or later. It works offline and sends no telemetry.
@@ -461,11 +468,14 @@ orphan => lonely
 - `sieve-notes index PATH` — observe the vault relations.
   `--strict` exits 1 when a broken link, an ambiguous resolution or a
   missing fragment is present. `--no-names` omits the link target names,
-  `--scope FOLDER` reports one folder out of the whole-vault resolution and
-  `--explain` adds the reason of every broken link.
+  `--scope FOLDER` reports one folder out of the whole-vault resolution,
+  `--explain` adds the reason of every broken link and `--aliases`
+  resolves a name-only link that no file name matches through the
+  frontmatter `aliases` values.
 - `sieve-notes diagnose PATH` — the health findings, counts per kind first.
   `--strict` exits 1 when any finding is present; `--no-names` omits the
-  names.
+  names; `--checks markdown|attachments|duplicates` adds the optional
+  kinds and `--aliases` follows the frontmatter `aliases` values.
 - `sieve-notes find PATH --where PRED [--where PRED ...]` — the notes that
   match the predicates of `plan`, joined with AND.
 - `sieve-notes diff PATH_A PATH_B` — the difference between two vault
@@ -477,7 +487,8 @@ orphan => lonely
   spaces); `--check` reports the round trip without writing.
 - `sieve-notes graph PATH` — the link graph
   (`--view links|folders|tree`, `--format svg|dot|mermaid|json`,
-  `--scope DIR`, `--depth N`, `--max-nodes N`, `--no-names`, `-o FILE`).
+  `--scope DIR`, `--depth N`, `--max-nodes N`, `--no-names`, `--aliases`,
+  `-o FILE`).
 - `sieve-notes plan PATH` — a placement or order plan
   (`--rules FILE`, `--order name|links|backlinks|heading|size`,
   `--order-file FILE`, `--reverse`, `--strict`, `--explain` with `--rules`).
@@ -486,7 +497,7 @@ orphan => lonely
 - `sieve-notes pack PATH --root REL [--root REL ...] [--hops N]
   [--direction out|in|both] [--component] [--template NAME] [--goal TEXT]
   [--constraints TEXT] [--ask LABEL=VALUE ...] [--budget N] [--diet]
-  -o OUT [--receipt FILE]` — packs a selection of notes into one materials
+  [--aliases] -o OUT [--receipt FILE]` — packs a selection of notes into one materials
   file (the materials body and the input values go to the file, not to
   stdout; the count and the inspection counts are printed). `pack --verify
   RECEIPT PATH` re-runs a receipt against the vault and exits 0 when the
@@ -509,21 +520,25 @@ orphan => lonely
   target. The default is a dry run; `--execute` writes and requires
   `--undo-log FILE` outside the vault (`undo` reverses it byte for
   byte).
-- `sieve-notes diagnose PATH [--checks markdown] [--require-key NAME ...]
-  [--strict] [--no-names] [--format text|json]` — the health findings
-  (the seven base kinds, plus `heading_jump` and `fence_no_language`
-  with `--checks markdown`, plus `missing_front_key` with
-  `--require-key`).
+- `sieve-notes diagnose PATH [--checks markdown|attachments|duplicates]
+  [--require-key NAME ...] [--strict] [--no-names] [--aliases]
+  [--format text|json]` — the health findings (the seven base kinds,
+  plus `heading_jump` and `fence_no_language` with `--checks markdown`,
+  plus `missing_front_key` with `--require-key`, plus
+  `unreferenced_attachment` with `--checks attachments` and
+  `duplicate_note_content` with `--checks duplicates`; several check
+  values can be comma-joined).
 - `sieve-notes tasks PATH [--format text|json]` — the task items of a
   vault (counts only by default; the task text is never emitted).
 - `sieve-notes export-html PATH NOTE --out DIR [--on-exists error|overwrite|alias]
-  [--lang CODE] [--include-frontmatter] [--format text|json]` — one
+  [--lang CODE] [--include-frontmatter] [--aliases] [--format text|json]` — one
   self-contained HTML file per note call (no scripts, no external
   resources, no timestamps; the original `.md` file is never touched).
 - `sieve-notes export-site VAULT OUT_DIR [--root REL ...] [--hops N]
   [--direction out|in|both] [--component] [--where PRED ...]
   [--exclude REL ...] [--on-exists error|overwrite] [--lang CODE]
-  [--include-frontmatter] [--no-attachments] [--json]` — exports an
+  [--include-frontmatter] [--no-attachments] [--aliases] [--json]` —
+  exports an
   entire vault (or a selection) as interlinked static HTML (one
   `X.html` per `X.md`, a `sitemap.html`, and a copy of every referenced
   attachment; the original `.md` files are never touched).
@@ -588,7 +603,10 @@ check), `docs/graph.md` (the link graph and its components),
 `docs/plan.md` (the placement and order plans),
 `docs/tags.md` (the tags and the `tag:` predicate),
 `docs/diagnose.md` (the health findings), `docs/markdown-checks.md` (the
-`diagnose --checks markdown` and `--require-key` findings), `docs/find.md` (the predicate
+`diagnose --checks markdown` and `--require-key` findings),
+`docs/diagnose-checks.md` (the attachment and duplicate findings),
+`docs/aliases.md` (the alias link resolution), `docs/find.md` (the
+predicate
 search), `docs/diff.md` (the vault comparison), `docs/editor.md` (the
 editor engine: safe reading and writing, recovery, incremental
 observation), `docs/tokens.md` (the token estimate, the body measurement
