@@ -1,4 +1,4 @@
-# Sieve Notes v0.15.0
+# Sieve Notes v0.16.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -20,6 +20,7 @@ Markdown のノートを集めたフォルダ（ノート用アプリの保管�
 11. **返答の裏取り** — `reply-check` が返答の引用・数式・リンクを材料のノートと照らします: 引用ブロックと `「…」` の引用は `exact`・`spacing`・`absent`・`short` の 4 段階、表示数式は `exact`・`spacing`・`absent` の 3 段階で、`[[…]]` のリンクは `in_scope` を付けて解決します。引用と数式の文字列は関数から出ません。ハッシュと文字数・行の範囲・一致したパスだけが出ます。
 12. **名前の変更** — `rename` がノートや添付の名前を変え、指すリンクを書き換えます。すべてのリンクは同じ対象を指し続けます。計画は書き直すリンクを行番号付きで出し、`--execute` が原子的に書き、`undo` でバイト単位で戻せます。コードブロックと `%%…%%` コメントは飛ばし、あいまいな名前だけのリンクは `ambiguous_kept` として残します。
 13. **Markdown の点検・タスク項目・HTML 書き出し** — `diagnose --checks markdown` が `heading_jump` と `fence_no_language` の所見を足し、`diagnose --require-key NAME` が `missing_front_key` の所見を足します。`tasks` が vault のタスク項目を数えます（タスクの本文は出しません）。`export-html` がノート 1 つにつき自己完結した HTML ファイルを 1 つ書きます（固定の最小限のスタイル、スクリプトなし、外部参照なし、時刻なし。元の `.md` ファイルは変わりません）。`export-site` が vault 全体（または選択範囲）をリンクで繋がった静的 HTML として書き出します（サイトマップと添付の複製付き）。
+14. **別名リンクと整理の観測** — `--aliases` を付けると、ファイル名で見つからない `[[名前]]` のリンクを、フロントマターの `aliases` の値で解決します（持ち主が 1 つのノートならそのノートに解決し、2 つ以上なら `ambiguous` になります）。`diagnose --checks attachments,duplicates` が、どのノートからも参照されていない添付（`unreferenced_attachment`）と、中身が同じノートのグループ（`duplicate_note_content`）の所見を足します（観測だけで、何も変更しません）。
 
 標準ライブラリだけで動きます（実行時の依存は 1 つもありません）。
 Python 3.10 以上。オフラインで動き、利用の記録を送りません。
@@ -418,10 +419,13 @@ orphan => lonely
   `--strict` は切れたリンク・あいまいな解決・見つからない断片があったとき
   終了符号 1 で終わります。`--no-names` はリンク先の名前を出さない形、
   `--scope FOLDER` は vault 全体の解決から 1 フォルダだけを報告する形、
-  `--explain` は切れたリンクに理由を付ける形にします。
+  `--explain` は切れたリンクに理由を付ける形、`--aliases` はファイル名で
+  見つからない名前だけのリンクを frontmatter の `aliases` の値で解決する
+  形にします。
 - `sieve-notes diagnose PATH` — vault の所見。種類ごとの件数が先頭です。
   `--strict` は所見が 1 件でもあれば終了符号 1 で終わります。
-  `--no-names` は名前を出しません。
+  `--no-names` は名前を出しません。`--checks markdown|attachments|duplicates`
+  が追加の種類を足し、`--aliases` が frontmatter の `aliases` の値に従います。
 - `sieve-notes find PATH --where PRED [--where PRED ...]` — `plan` と同じ
   述語に合うノートの一覧（AND 結合）。
 - `sieve-notes diff PATH_A PATH_B` — 2 つの vault の観察の差
@@ -433,7 +437,8 @@ orphan => lonely
   `--check` は往復の構造を何も書かずに確かめます。
 - `sieve-notes graph PATH` — リンク関係の図
   （`--view links|folders|tree`、`--format svg|dot|mermaid|json`、
-  `--scope DIR`、`--depth N`、`--max-nodes N`、`--no-names`、`-o FILE`）。
+  `--scope DIR`、`--depth N`、`--max-nodes N`、`--no-names`、
+  `--aliases`、`-o FILE`）。
 - `sieve-notes plan PATH` — 置き場所と並び順の計画
   （`--rules FILE`、`--order name|links|backlinks|heading|size`、
   `--order-file FILE`、`--reverse`、`--strict`、`--rules` と併せて `--explain`）。
@@ -442,7 +447,7 @@ orphan => lonely
 - `sieve-notes pack PATH --root REL [--root REL ...] [--hops N]
   [--direction out|in|both] [--component] [--template NAME] [--goal TEXT]
   [--constraints TEXT] [--ask LABEL=VALUE ...] [--budget N] [--diet]
-  -o OUT [--receipt FILE]` — 選んだノートを 1 つの素材ファイルに梱包
+  [--aliases] -o OUT [--receipt FILE]` — 選んだノートを 1 つの素材ファイルに梱包
   します（素材の本文と入力値はファイルに書かれ、標準出力には出ません。
   件数と所見の件数だけを出します）。`pack --verify RECEIPT PATH` は
   receipt を vault に再実行し、出力が再現されれば 0、変わっていれば 1
@@ -458,15 +463,16 @@ orphan => lonely
   FILE) [--min-chars N] [--format text|json]` — 返答の引用・数式・ウィキリンクを材料のノートと照らします（引用と数式の文字列は関数から出ません。ハッシュと文字数・行の範囲・一致したパスだけが出ます）。`--path REL` で材料のノートを指定し、`--receipt FILE` で pack の receipt から読みます。
 - `sieve-notes rename PATH REL NEW_NAME [--execute] [--undo-log FILE]
   [--format text|json]` — ノートや添付 1 つの名前を変え、他のノートのリンクを同じ対象を指すように書き換えます。既定は予行で、`--execute` が書き込みます（vault の外の `--undo-log FILE` が必須。`undo` がバイト単位で戻します）。
-- `sieve-notes diagnose PATH [--checks markdown] [--require-key NAME ...]
-  [--strict] [--no-names] [--format text|json]` — vault の所見（7 つの基本の語に、`--checks markdown` で `heading_jump` と `fence_no_language`、`--require-key` で `missing_front_key` を足します）。
+- `sieve-notes diagnose PATH [--checks markdown|attachments|duplicates]
+  [--require-key NAME ...] [--strict] [--no-names] [--aliases]
+  [--format text|json]` — vault の所見（7 つの基本の語に、`--checks markdown` で `heading_jump` と `fence_no_language`、`--require-key` で `missing_front_key`、`--checks attachments` で `unreferenced_attachment`、`--checks duplicates` で `duplicate_note_content` を足します。チェックの値はカンマで連ねられます）。
 - `sieve-notes tasks PATH [--format text|json]` — vault のタスク項目（既定は件数のみ。タスクの本文は出ません）。
 - `sieve-notes export-html PATH NOTE --out DIR [--on-exists error|overwrite|alias]
-  [--lang CODE] [--include-frontmatter] [--format text|json]` — ノート 1 つにつき自己完結した HTML ファイルを 1 つ書きます（スクリプトなし、外部参照なし、時刻なし。元の `.md` ファイルは変わりません）。
+  [--lang CODE] [--include-frontmatter] [--aliases] [--format text|json]` — ノート 1 つにつき自己完結した HTML ファイルを 1 つ書きます（スクリプトなし、外部参照なし、時刻なし。元の `.md` ファイルは変わりません）。
 - `sieve-notes export-site VAULT OUT_DIR [--root REL ...] [--hops N]
   [--direction out|in|both] [--component] [--where PRED ...]
   [--exclude REL ...] [--on-exists error|overwrite] [--lang CODE]
-  [--include-frontmatter] [--no-attachments] [--json]` — vault 全体（または選択範囲）をリンクで繋がった静的 HTML として書き出します（`X.md` につき `X.html`、`sitemap.html`、参照された添付の複製。元の `.md` ファイルは変わりません）。
+  [--include-frontmatter] [--no-attachments] [--aliases] [--json]` — vault 全体（または選択範囲）をリンクで繋がった静的 HTML として書き出します（`X.md` につき `X.html`、`sitemap.html`、参照された添付の複製。元の `.md` ファイルは変わりません）。
 - `sieve-notes --self-check` — 同梱の小さな試料で、観測と変換が
   期待どおりか確かめます（終了符号 0 / 1 / 2）。
 
@@ -511,7 +517,7 @@ Python からは `index_vault` / `diagnose_vault` / `find_vault` /
 `docs/graph.md`（リンク関係の図と連結成分）・
 `docs/plan.md`（置き場所と並び順の計画）・
 `docs/tags.md`（タグと `tag:` 述語）・
-`docs/diagnose.md`（vault の所見）・`docs/markdown-checks.md`（`diagnose --checks markdown` と `--require-key` の所見）・`docs/find.md`（述語での一覧）・
+`docs/diagnose.md`（vault の所見）・`docs/markdown-checks.md`（`diagnose --checks markdown` と `--require-key` の所見）・`docs/diagnose-checks.md`（添付と重複の所見）・`docs/aliases.md`（別名でのリンク解決）・`docs/find.md`（述語での一覧）・
 `docs/diff.md`（vault の比較）・`docs/editor.md`（エディタのための
 エンジン: 安全な読み書きと復旧と増分観測）・`docs/tokens.md`
 （トークンの見積もりと本文の測定と diet）・`docs/pack.md`（素材の梱包・

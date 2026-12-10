@@ -1,4 +1,4 @@
-"""Sieve Notes 0.15.0 — acceptance tests for the markdown checks, the
+"""Sieve Notes 0.16.0 — acceptance tests for the markdown checks, the
 task item counts and the HTML export.
 
 Conventions:
@@ -422,7 +422,7 @@ class T07_ExistingCommandsUnchanged(unittest.TestCase):
 
     def test_version_string(self):
         proc = run_cli(["--version"])
-        self.assertEqual(proc.stdout, "sieve-notes 0.15.0\n")
+        self.assertEqual(proc.stdout, "sieve-notes 0.16.0\n")
 
 
 class T08_HtmlFeatures(unittest.TestCase):
@@ -502,17 +502,18 @@ class T08_HtmlFeatures(unittest.TestCase):
 
 
 class T09_NewVocabularyAndVersionPins(unittest.TestCase):
-    """The 0.15.0 vocabulary and version pins."""
+    """The 0.16.0 vocabulary and version pins."""
 
     def test_version_pins(self):
-        self.assertEqual(sieve_notes.__version__, "0.15.0")
+        self.assertEqual(sieve_notes.__version__, "0.16.0")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.15.0"', pyproject)
+        self.assertIn('version = "0.16.0"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.15.0]"))
+        self.assertTrue(changelog.startswith("## [0.16.0]"))
 
     def test_new_constants(self):
-        self.assertEqual(sieve_notes.DIAGNOSE_CHECKS, ("markdown",))
+        self.assertEqual(sieve_notes.DIAGNOSE_CHECKS,
+                         ("markdown", "attachments", "duplicates"))
         self.assertEqual(sieve_notes.TASK_KINDS, ("open", "done", "other"))
         self.assertEqual(sieve_notes.EXPORT_HTML_ON_EXISTS,
                          ("error", "overwrite", "alias"))
@@ -526,7 +527,8 @@ class T09_NewVocabularyAndVersionPins(unittest.TestCase):
                          ("broken_link", "ambiguous_link", "fragment_missing",
                           "orphan_note", "duplicate_name", "empty_note",
                           "skipped_file", "heading_jump", "fence_no_language",
-                          "missing_front_key"))
+                          "missing_front_key", "unreferenced_attachment",
+                          "duplicate_note_content"))
 
     def test_public_api(self):
         for name in ("tasks_vault", "render_html_body", "export_html"):

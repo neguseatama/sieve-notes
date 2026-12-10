@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.15.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.16.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -9,10 +9,15 @@ Command-line tool and library for Markdown note vaults.
                                       math ranges. `--explain` adds the reason
                                       of every broken link; `--scope` reports
                                       one folder out of the whole-vault
-                                      resolution.
+                                      resolution; `--aliases` resolves a
+                                      name-only link that no file name matches
+                                      through the `aliases` frontmatter values.
 - `diagnose PATH`: the health findings of a vault (the count per finding
                                       kind first, then one line per finding;
-                                      nothing is written).
+                                      nothing is written). `--checks` adds the
+                                      optional kinds (`markdown`,
+                                      `attachments`, `duplicates`),
+                                      `--require-key` adds `missing_front_key`.
 - `find PATH`    : the notes that match predicates (the same predicates as
                                       `plan`; nothing is written).
 - `diff PATH_A PATH_B`: the difference between two vault observations
@@ -92,7 +97,7 @@ import unicodedata
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.15.0"
+__version__ = "0.16.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -112,7 +117,8 @@ SHAPE_WORDS = ("list_became_paragraphs", "ordered_list_became_bullets",
 FINDING_KINDS = ("broken_link", "ambiguous_link", "fragment_missing",
                  "orphan_note", "duplicate_name", "empty_note",
                  "skipped_file", "heading_jump", "fence_no_language",
-                 "missing_front_key")
+                 "missing_front_key", "unreferenced_attachment",
+                 "duplicate_note_content")
 LINK_REASONS = ("no_such_note", "no_such_attachment", "empty_target",
                 "no_such_block_id", "heading_missing", "block_id_missing",
                 "several_notes", "several_attachments",
@@ -170,7 +176,7 @@ RECOVERY_REJECTS = ("recovery_inside_vault",)
 RENAME_ERROR_WORDS = ("not_found", "case_only", "target_exists")
 
 # ---- 0.10.0: the markdown-checks, tasks and export-html vocabulary
-DIAGNOSE_CHECKS = ("markdown",)
+DIAGNOSE_CHECKS = ("markdown", "attachments", "duplicates")
 TASK_KINDS = ("open", "done", "other")
 EXPORT_HTML_ON_EXISTS = ("error", "overwrite", "alias")
 EXPORT_HTML_ERROR_WORDS = ("input_not_found", "not_a_directory",
@@ -1198,6 +1204,61 @@ def _frontmatter_tag_entries(lines):
     return names, ignored
 
 
+def _clean_alias_item(item):
+    """Strip the surrounding whitespace and one pair of quotes; None when
+    the result is empty or a flow collection (not a string)."""
+    item = item.strip()
+    if len(item) >= 2 and item[0] == item[-1] and item[0] in "\"'":
+        item = item[1:-1].strip()
+    if not item or item[0] in "[{":
+        return None
+    return item
+
+
+def _frontmatter_alias_names(lines):
+    """The `aliases` values of the leading `---` block: the `[a, b]`
+    one-line list, the `- name` block list and the single `name` form.
+    One pair of surrounding quotes is stripped; empty values and
+    non-string values are ignored. Returns the values in written order
+    (the same reading parts the `tags` lists use)."""
+    region = _frontmatter_region(lines)
+    if region is None:
+        return []
+    _start, end = region
+    names = []
+    i = 1
+    while i < end:
+        line = lines[i]
+        key, sep, value = line.partition(":")
+        if not sep or key.strip() != "aliases" or line[:1] in (" ", "\t"):
+            i += 1
+            continue
+        value = value.strip()
+        if value:
+            if value[0] == "[" and value[-1] == "]":
+                inner = value[1:-1]
+                for item in (inner.split(",") if inner.strip() else []):
+                    raw = _clean_alias_item(item)
+                    if raw:
+                        names.append(raw)
+            else:
+                raw = _clean_alias_item(value)
+                if raw:
+                    names.append(raw)
+            i += 1
+            continue
+        i += 1
+        while i < end:
+            m = _BULLET_RE.match(lines[i])
+            if not m:
+                break
+            raw = _clean_alias_item(m.group(2) or "")
+            if raw:
+                names.append(raw)
+            i += 1
+    return names
+
+
 def _note_tag_data(lines, dialect, node_view):
     """The tag observations of one note:
     {"inline": {key: [occurrences, first raw]}, "frontmatter": {...},
@@ -1358,6 +1419,7 @@ class _VaultIndex:
         self.notes = []        # {"rel", "lines", "nodes", ...}
         self.attachments = []  # {"rel"}
         self.block_ids = {}    # id value -> [note rel]
+        self.aliases = {}      # folded alias -> [note rel, ...]
 
     def note_keys(self):
         for note in self.notes:
@@ -1405,6 +1467,19 @@ class _VaultIndex:
         return [n for n in self.notes if _match_keys(n, True)[1] == key]
 
 
+def _build_alias_map(vault: _VaultIndex):
+    """Fold the frontmatter `aliases` values of every readable note into
+    `vault.aliases` (folded alias -> the owning note paths in vault order).
+    Notes that could not be read own nothing."""
+    aliases = {}
+    for note in vault.notes:
+        if "lines" not in note:
+            continue
+        for raw in _frontmatter_alias_names(note["lines"]):
+            aliases.setdefault(_fold_key(raw), []).append(note["rel"])
+    vault.aliases = aliases
+
+
 def _classify_link_target(target: str):
     """Return (kind, path_part, fragment). kind: note|attach|none.
 
@@ -1426,13 +1501,21 @@ def _classify_link_target(target: str):
     return "note", path_part, fragment
 
 
-def _resolve_detailed(link_type, raw_target, source_rel, vault: _VaultIndex):
+def _resolve_detailed(link_type, raw_target, source_rel, vault: _VaultIndex,
+                      aliases=False, record=None):
     """Resolve one link; returns (state, target_rel, reason, candidates).
 
     state and target_rel are the same values `_resolve_one` returns. reason
     is a word of the closed link-reason vocabulary for every row `index`
     reports (None when the link resolves); candidates is the ascending tuple
     of the candidate paths of a `several_*` reason (empty otherwise).
+
+    With `aliases`, a name-only link to a note that no file name matches
+    falls back to the frontmatter `aliases` values: one owner resolves the
+    link to that note (the fragment rules apply to it as usual), two or
+    more owners give `ambiguous`. A link that carries a path never uses an
+    alias. When `record` is a list, every alias-resolved link appends its
+    (source, type, raw target) identity to it.
     """
     if link_type == "block_ref":
         target = raw_target.strip()
@@ -1482,6 +1565,18 @@ def _resolve_detailed(link_type, raw_target, source_rel, vault: _VaultIndex):
         hits = vault.resolve_note_target(joined, source_rel)
     else:
         hits = vault.resolve_note_basename(joined)
+    if not hits and aliases and kind == "note" and joined \
+            and "/" not in joined:
+        # the file names match nothing: the frontmatter aliases of the
+        # readable notes are tried with the same name-matching rules
+        owners = vault.aliases.get(_fold_key(joined), [])
+        if len(owners) == 1:
+            if record is not None:
+                record.append((source_rel, link_type, raw_target))
+            hits = [n for n in vault.notes if n["rel"] == owners[0]]
+        elif owners:
+            return "ambiguous", None, "several_notes", \
+                tuple(sorted(owners))
     if len(hits) == 1:
         note = hits[0]
         if fragment:
@@ -1502,10 +1597,11 @@ def _resolve_detailed(link_type, raw_target, source_rel, vault: _VaultIndex):
         tuple(sorted(n["rel"] for n in hits))
 
 
-def _resolve_one(link_type, raw_target, source_rel, vault: _VaultIndex):
+def _resolve_one(link_type, raw_target, source_rel, vault: _VaultIndex,
+                 aliases=False):
     """Resolve one link and return (state, target_note_rel|None)."""
     state, target, _reason, _candidates = _resolve_detailed(
-        link_type, raw_target, source_rel, vault)
+        link_type, raw_target, source_rel, vault, aliases=aliases)
     return state, target
 
 
@@ -1602,10 +1698,11 @@ def _observe_notes(root, vault, max_file_bytes):
     for note in vault.notes:
         for bid in note.get("block_ids", set()):
             vault.block_ids.setdefault(bid, []).append(note["rel"])
+    _build_alias_map(vault)
     return skip_map
 
 
-def _resolve_vault_links(vault, no_names, detailed=False):
+def _resolve_vault_links(vault, no_names, detailed=False, aliases=False):
     """Resolve every link of every readable note of the vault.
 
     Returns (link_rows, notes_sorted): link_rows holds the rows of the
@@ -1613,7 +1710,9 @@ def _resolve_vault_links(vault, no_names, detailed=False):
     each readable note carries its `backlinks` count (self links excluded).
     With `detailed`, every row also carries `reason` (a word of the closed
     link-reason vocabulary) and, for a `several_*` reason, the ascending
-    `candidates` path list. Shared by `index` and `diagnose`.
+    `candidates` path list. Shared by `index` and `diagnose`. With
+    `aliases`, broken name-only links fall back to the frontmatter `aliases`
+    values (see `_resolve_detailed`).
     """
     notes_sorted = {n["rel"]: n for n in vault.notes}
     link_rows = []
@@ -1622,7 +1721,7 @@ def _resolve_vault_links(vault, no_names, detailed=False):
             continue
         for line_no, link_type, raw_target in note["links"]:
             state, target_rel, reason, candidates = _resolve_detailed(
-                link_type, raw_target, note["rel"], vault)
+                link_type, raw_target, note["rel"], vault, aliases=aliases)
             if state != "resolved":
                 name = raw_target.split("|", 1)[0].strip()
                 row = {"note": note["rel"], "line": line_no,
@@ -1646,7 +1745,7 @@ def _resolve_vault_links(vault, no_names, detailed=False):
 def index_vault(path, *, include_hidden_dirs=False,
                 max_file_bytes=DEFAULT_MAX_FILE_BYTES,
                 max_files=DEFAULT_MAX_FILES, no_names=False, scope=None,
-                explain=False):
+                explain=False, aliases=False):
     """Observe a vault and return a dict in the same shape as the CLI (notes_version: 1).
 
     With `scope`, the whole vault is resolved and only the notes inside the
@@ -1654,7 +1753,12 @@ def index_vault(path, *, include_hidden_dirs=False,
     prints, including the backlinks from outside the scope); the totals are
     the sums over the reported rows. With `explain`, every row of
     `broken_links` carries `reason` and, for a `several_*` reason,
-    `candidates`; without it the rows are the 0.4.0 rows.
+    `candidates`; without it the rows are the 0.4.0 rows. With `aliases`, a
+    name-only link that no file name matches falls back to the frontmatter
+    `aliases` values (one owner resolves the link, two or more give
+    `ambiguous`); the totals then also carry `alias_resolved`, the number of
+    reported links whose target was found through an alias (the fragment
+    state does not matter).
     """
     root = Path(path)
     if not root.exists():
@@ -1691,8 +1795,10 @@ def index_vault(path, *, include_hidden_dirs=False,
         skipped[reason] = sum(1 for r in skip_map.values() if r == reason)
 
     link_rows, _notes_sorted = _resolve_vault_links(vault, no_names,
-                                                    detailed=explain)
+                                                    detailed=explain,
+                                                    aliases=aliases)
 
+    alias_record = [] if aliases else None
     per_note = {}
     for note in vault.notes:
         if "links" not in note:
@@ -1700,8 +1806,9 @@ def index_vault(path, *, include_hidden_dirs=False,
         counts = {state: 0 for state in LINK_STATES}
         by_type = {lt: 0 for lt in LINK_TYPES}
         for line_no, link_type, raw_target in note["links"]:
-            state, _target_rel = _resolve_one(link_type, raw_target,
-                                              note["rel"], vault)
+            state, _target_rel, _reason, _candidates = _resolve_detailed(
+                link_type, raw_target, note["rel"], vault,
+                aliases=aliases, record=alias_record)
             counts[state] += 1
             by_type[link_type] += 1
         per_note[note["rel"]] = (counts, by_type)
@@ -1742,19 +1849,25 @@ def index_vault(path, *, include_hidden_dirs=False,
 
     orphan_count = sum(1 for n in notes_out if n["backlinks"] == 0)
 
+    totals = {
+        "notes": len(notes_out),
+        "links": totals_links,
+        "link_states": totals_states,
+        "orphan_notes": orphan_count,
+        "excluded_dirs": excluded_dirs,
+        "skipped": skipped,
+        "math_blocks": totals_math_blocks,
+        "math_inline": totals_math_inline,
+    }
+    if aliases:
+        reported = {row["path"] for row in notes_out}
+        totals["alias_resolved"] = sum(1 for src, _lt, _raw in alias_record
+                                       if src in reported)
+
     return {
         "notes_version": NOTES_VERSION,
         "command": "index",
-        "totals": {
-            "notes": len(notes_out),
-            "links": totals_links,
-            "link_states": totals_states,
-            "orphan_notes": orphan_count,
-            "excluded_dirs": excluded_dirs,
-            "skipped": skipped,
-            "math_blocks": totals_math_blocks,
-            "math_inline": totals_math_inline,
-        },
+        "totals": totals,
         "notes": notes_out,
         "broken_links": link_rows,
         "exit_code": 0,
@@ -2296,7 +2409,7 @@ def _self_check():
             if again_back["output_text"].encode("utf-8") != \
                     back["output_text"].encode("utf-8"):
                 return 1, "P2 fixed point mismatch"
-            for words, expected in ((FINDING_KINDS, 10), (LINK_REASONS, 9),
+            for words, expected in ((FINDING_KINDS, 12), (LINK_REASONS, 9),
                                     (NOTE_DIFF_STATES, 4),
                                     (ROUND_TRIP_RESULTS, 2),
                                     (ACTION_WORDS, 5),
@@ -2507,7 +2620,7 @@ def _self_check():
                 return 1, f"reply quote types {qtypes}"
             # ---- 0.10.0: the markdown-checks, tasks and export-html
             # vocabulary counts, plus one tasks count and one html render
-            for words, expected in ((DIAGNOSE_CHECKS, 1),
+            for words, expected in ((DIAGNOSE_CHECKS, 3),
                                     (TASK_KINDS, 3),
                                     (EXPORT_HTML_ON_EXISTS, 3),
                                     (EXPORT_HTML_ERROR_WORDS, 5)):
@@ -2762,6 +2875,7 @@ def _load_vault(path, *, include_hidden_dirs=False,
     for note in vault.notes:
         for bid in note["block_ids"]:
             vault.block_ids.setdefault(bid, []).append(note["rel"])
+    _build_alias_map(vault)
     return {"root": root, "files": files, "excluded_dirs": excluded_dirs,
             "skipped": skipped, "notes": vault.notes,
             "attachments": vault.attachments, "index": vault}
@@ -2957,6 +3071,42 @@ ATTACHMENT_IMAGE_EXTS = frozenset(
     ("png", "jpg", "jpeg", "gif", "svg", "webp"))
 
 
+def _referenced_attachments(vault: _VaultIndex):
+    """{attachment path: set of referencing note paths} over the whole vault.
+
+    The reference judgment of `attachments_vault`: a resolved wikilink,
+    embed or markdown link that points at an existing attachment. Block
+    references never target an attachment; code fences, inline code and
+    math are excluded by the link scan, so a reference inside a `%%...%%`
+    comment still counts."""
+    refs = {a["rel"]: set() for a in vault.attachments}
+    for note in vault.notes:
+        note_rel = note["rel"]
+        for _line_no, link_type, raw_target in note.get("links", []):
+            if link_type == "block_ref":
+                continue
+            kind, path_part, _frag = _classify_link_target(raw_target)
+            if kind != "attach":
+                continue
+            path_part = _normalize_link_path(path_part, note_rel)
+            if _SCHEME_RE.match(path_part):
+                continue
+            source_folder = note_rel.rsplit("/", 1)[0] \
+                if "/" in note_rel else ""
+            segs = _path_segments(path_part)
+            if path_part.startswith(("./", "../")) or \
+                    path_part in (".", ".."):
+                segs = _resolve_segments(segs, _path_segments(source_folder))
+            joined = "/".join(segs)
+            if "/" in joined:
+                hits = vault.resolve_attachment_target(joined)
+            else:
+                hits = vault.resolve_attachment_basename(joined)
+            if len(hits) == 1:
+                refs[hits[0]["rel"]].add(note_rel)
+    return refs
+
+
 def attachments_vault(path, *, include_hidden_dirs=False,
                       max_file_bytes=DEFAULT_MAX_FILE_BYTES,
                       max_files=DEFAULT_MAX_FILES, no_names=False):
@@ -2965,8 +3115,9 @@ def attachments_vault(path, *, include_hidden_dirs=False,
 
     References are resolved links (``![[att]]``, ``[[att]]``,
     ``[text](path)`` and ``![alt](path)``) that point at an existing
-    attachment. Code fences, comments and inline code are excluded (the
-    same rules as the rest of the observation). Nothing is written,
+    attachment. Code fences, inline code and math are excluded (the
+    same rules as the rest of the observation); a reference inside a
+    ``%%...%%`` comment still counts. Nothing is written,
     moved or deleted."""
     root = Path(path)
     if not root.exists():
@@ -2976,7 +3127,6 @@ def attachments_vault(path, *, include_hidden_dirs=False,
     vault = _load_vault(path, include_hidden_dirs=include_hidden_dirs,
                         max_file_bytes=max_file_bytes, max_files=max_files)
     attachments = vault["attachments"]
-    notes = vault["notes"]
     index = vault["index"]
     att_set = {a["rel"] for a in attachments}
 
@@ -2997,28 +3147,8 @@ def attachments_vault(path, *, include_hidden_dirs=False,
         }
 
     # Scan notes for references to attachments.
-    for note in notes:
-        note_rel = note["rel"]
-        for line_no, link_type, raw_target in note.get("links", []):
-            if link_type == "block_ref":
-                continue
-            kind, path_part, _frag = _classify_link_target(raw_target)
-            if kind != "attach":
-                continue
-            path_part = _normalize_link_path(path_part, note_rel)
-            if _SCHEME_RE.match(path_part):
-                continue
-            source_folder = note_rel.rsplit("/", 1)[0] if "/" in note_rel else ""
-            segs = _path_segments(path_part)
-            if path_part.startswith(("./", "../")) or path_part in (".", ".."):
-                segs = _resolve_segments(segs, _path_segments(source_folder))
-            joined = "/".join(segs)
-            if "/" in joined:
-                hits = index.resolve_attachment_target(joined)
-            else:
-                hits = index.resolve_attachment_basename(joined)
-            if len(hits) == 1:
-                att_info[hits[0]["rel"]]["referenced_by"].add(note_rel)
+    for rel, note_rels in _referenced_attachments(index).items():
+        att_info[rel]["referenced_by"] = note_rels
 
     # Build sorted output.
     att_list = []
@@ -3067,15 +3197,17 @@ def attachments_vault(path, *, include_hidden_dirs=False,
     }
 
 
-def _resolved_rows(vault):
+def _resolved_rows(vault, aliases=False):
     """All resolved note-to-note links: (source, line, type, target) in scan
     order. Self links are included; links that resolve to attachments are
-    not (their resolution carries no target note)."""
+    not (their resolution carries no target note). With `aliases`, broken
+    name-only links fall back to the frontmatter `aliases` values."""
     rows = []
     for note in vault["notes"]:
         for line_no, link_type, raw_target in note["links"]:
             state, target = _resolve_one(link_type, raw_target,
-                                         note["rel"], vault["index"])
+                                         note["rel"], vault["index"],
+                                         aliases=aliases)
             if state == "resolved" and target is not None:
                 rows.append((note["rel"], line_no, link_type, target))
     return rows
@@ -3258,11 +3390,11 @@ def _graph_structure(nodes, inner_pairs):
     return comp_out, cyc_out, isolated
 
 
-def _graph_data(vault, view, scope_segs, depth):
+def _graph_data(vault, view, scope_segs, depth, aliases=False):
     """Build the node/edge lists of one view (paths, not ids yet)."""
     notes_in = [n for n in vault["notes"]
                 if _in_scope(n["rel"], scope_segs)]
-    rows = _resolved_rows(vault)
+    rows = _resolved_rows(vault, aliases=aliases)
     outside = sum(1 for src, _l, _lt, dst in rows
                   if _in_scope(src, scope_segs) != _in_scope(dst, scope_segs))
     inner = [r for r in rows
@@ -3727,12 +3859,15 @@ def _svg_tree(out, data):
 
 def graph_vault(path, *, view="links", fmt="svg", scope=None, depth=None,
                 max_nodes=GRAPH_MAX_NODES_DEFAULT, no_names=False,
-                include_hidden_dirs=False, out_path=None):
+                include_hidden_dirs=False, out_path=None, aliases=False):
     """Build the link graph of a vault (the same shape as the CLI).
 
     Returns the contract dict; the rendered figure rides in `output_text`.
     With `out_path`, the figure is written to that new file (an existing
-    file is never overwritten) and nothing is printed.
+    file is never overwritten) and nothing is printed. With `aliases`,
+    broken name-only links fall back to the frontmatter `aliases` values
+    (see `_resolve_detailed`), so an alias link becomes an edge to the
+    owning note.
     """
     root = Path(path)
     if not root.exists():
@@ -3764,7 +3899,7 @@ def graph_vault(path, *, view="links", fmt="svg", scope=None, depth=None,
     if out_path is not None and Path(out_path).exists():
         return _error_dict("graph", "output_exists")
     vault = _load_vault(root, include_hidden_dirs=include_hidden_dirs)
-    data = _graph_data(vault, view, scope_segs, depth)
+    data = _graph_data(vault, view, scope_segs, depth, aliases=aliases)
     if data["totals"]["nodes"] > max_nodes:
         return _error_dict("graph", "too_many_nodes")
     out, _ids = _assign_ids(data, no_names)
@@ -3918,16 +4053,17 @@ def _vault_link_states(vault, moves):
     return states
 
 
-def _predicate_matchers(vault, specs):
+def _predicate_matchers(vault, specs, aliases=False):
     """One matcher per predicate spec (the same predicate interpretation
     that `plan --rules` and `find --where` share).
 
     specs is a list of (word, arg) pairs already validated by
     `_parse_predicate`. Returns (matchers, rows): one matcher per spec, in
     the same order, and the resolved note-to-note link rows the matchers
-    were built from.
+    were built from. With `aliases`, broken name-only links fall back to
+    the frontmatter `aliases` values (see `_resolve_detailed`).
     """
-    rows = _resolved_rows(vault)
+    rows = _resolved_rows(vault, aliases=aliases)
     outgoing, incoming = _link_maps(rows)
     outgoing_sets = {}
     for src, _l, _lt, dst in rows:
@@ -4278,6 +4414,7 @@ def _run_graph_command(rest):
     max_nodes = None
     no_names = False
     include_hidden = False
+    aliases = False
     cleaned = []
     i = 0
     while i < len(rest):
@@ -4305,6 +4442,9 @@ def _run_graph_command(rest):
             i += 1
         elif a == "--include-hidden-dirs":
             include_hidden = True
+            i += 1
+        elif a == "--aliases":
+            aliases = True
             i += 1
         elif a.startswith("-"):
             i += 1
@@ -4338,7 +4478,8 @@ def _run_graph_command(rest):
     data = graph_vault(cleaned[0], view=view or "links", fmt=fmt or "svg",
                        scope=scope, depth=depth_val, max_nodes=max_val,
                        no_names=no_names,
-                       include_hidden_dirs=include_hidden, out_path=out_path)
+                       include_hidden_dirs=include_hidden, out_path=out_path,
+                       aliases=aliases)
     _emit_graph(data, fmt or "svg", out_path is not None)
     return data["exit_code"]
 
@@ -4439,7 +4580,7 @@ def _run_plan_command(rest, fmt):
 def diagnose_vault(path, *, include_hidden_dirs=False,
                    max_file_bytes=DEFAULT_MAX_FILE_BYTES,
                    max_files=DEFAULT_MAX_FILES, no_names=False,
-                   checks=(), require_keys=()):
+                   checks=(), require_keys=(), aliases=False):
     """Observe the health findings of a vault (the same shape as the CLI).
 
     One finding per broken or ambiguous link, per missing fragment, per
@@ -4449,12 +4590,20 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
     With ``checks`` containing ``"markdown"`` the report also carries the
     ``heading_jump`` and ``fence_no_language`` findings (a heading that
     jumps two or more levels deeper than the previous heading, and a code
-    fence whose opening line carries no language). With ``require_keys``
+    fence whose opening line carries no language). With ``checks``
+    containing ``"attachments"`` it carries one ``unreferenced_attachment"
+    finding per attachment that no note references (the judgment of
+    ``attachments_vault``). With ``checks`` containing ``"duplicates"`` it
+    carries one ``duplicate_note_content`` finding per group of readable
+    notes whose body content is equal (the sha256 of the stripped body is
+    the ``name``, the group members are in ``paths``). With ``require_keys``
     the report also carries one ``missing_front_key`` finding per note
     whose frontmatter is missing a required key. The new kinds appear
     after the existing seven in ``FINDING_KINDS`` and in ``counts``; when
-    both keyword arguments are empty (the default) the output is
-    byte-identical to the version without them.
+    all three keyword arguments are empty (the default) the output is
+    byte-identical to the version without them. With ``aliases``, broken
+    name-only links fall back to the frontmatter ``aliases`` values, so an
+    alias-resolved link is no longer a ``broken_link`` finding.
     """
     root = Path(path)
     if not root.exists():
@@ -4462,11 +4611,17 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
     if not root.is_dir():
         return _error_dict("diagnose", "not_a_directory")
     markdown_check = "markdown" in checks
+    attachments_check = "attachments" in checks
+    duplicates_check = "duplicates" in checks
     active_kinds = list(FINDING_KINDS[:7])
     if markdown_check:
         active_kinds.extend(FINDING_KINDS[7:9])
     if require_keys:
         active_kinds.append("missing_front_key")
+    if attachments_check:
+        active_kinds.append("unreferenced_attachment")
+    if duplicates_check:
+        active_kinds.append("duplicate_note_content")
     files, excluded_dirs, symlink_skipped, symlink_rels = _walk_vault(
         root, include_hidden_dirs)
     truncated = []
@@ -4480,7 +4635,8 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
         else:
             vault.attachments.append({"rel": rel_path})
     skip_map = _observe_notes(root, vault, max_file_bytes)
-    link_rows, _notes_sorted = _resolve_vault_links(vault, no_names)
+    link_rows, _notes_sorted = _resolve_vault_links(vault, no_names,
+                                                    aliases=aliases)
 
     findings = []
     kind_of_state = {"broken": "broken_link",
@@ -4534,6 +4690,14 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
             if require_keys:
                 findings.extend(_missing_front_key_findings(
                     note, require_keys))
+    if attachments_check:
+        refs = _referenced_attachments(vault)
+        for rel in sorted(refs):
+            if not refs[rel]:
+                findings.append({"note": rel, "line": 0,
+                                 "kind": "unreferenced_attachment"})
+    if duplicates_check:
+        findings.extend(_duplicate_note_content_findings(vault, no_names))
     kind_order = {k: i for i, k in enumerate(FINDING_KINDS)}
     findings.sort(key=lambda f: (f["note"], f["line"], kind_order[f["kind"]],
                                  f.get("name", "")))
@@ -4591,6 +4755,43 @@ def _missing_front_key_findings(note, require_keys):
         if _fold_key(key) not in present:
             out.append({"note": note["rel"], "line": 1,
                         "kind": "missing_front_key", "name": key})
+    return out
+
+
+def _duplicate_note_content_findings(vault: _VaultIndex, no_names):
+    """One ``duplicate_note_content`` finding per group of two or more
+    readable notes whose body content is equal.
+
+    The content is the note without the leading ``---`` block, with the
+    newlines normalized to LF and the surrounding whitespace stripped, as
+    UTF-8 bytes; its sha256 (hex, 64 digits) is the ``name`` and the
+    ascending member paths are ``paths`` (the shape of a
+    ``duplicate_name`` row, the folded name replaced by the checksum). A
+    note whose stripped body is empty is not a member (the ``empty_note``
+    kind reports it); a note that could not be read is not a member
+    either."""
+    bodies = {}
+    for note in vault.notes:
+        if "lines" not in note:
+            continue
+        region = _frontmatter_region(note["lines"])
+        lines = note["lines"] if region is None \
+            else note["lines"][region[1] + 1:]
+        content = "\n".join(lines).strip()
+        if not content:
+            continue
+        digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        bodies.setdefault(digest, []).append(note["rel"])
+    out = []
+    for digest in sorted(bodies):
+        members = sorted(bodies[digest])
+        if len(members) < 2:
+            continue
+        finding = {"note": members[0], "line": 0,
+                   "kind": "duplicate_note_content", "paths": members}
+        if not no_names:
+            finding["name"] = digest
+        out.append(finding)
     return out
 
 
@@ -6365,6 +6566,7 @@ def _run_export_html_command(rest, fmt):
     include_frontmatter = False
     math = "raw"
     toc = False
+    aliases = False
     missing_value = False
     i = 0
     while i < len(rest):
@@ -6411,6 +6613,10 @@ def _run_export_html_command(rest, fmt):
             toc = True
             i += 1
             continue
+        if a == "--aliases":
+            aliases = True
+            i += 1
+            continue
         if a.startswith("--"):
             i += 1
             continue
@@ -6425,7 +6631,7 @@ def _run_export_html_command(rest, fmt):
         return 2
     data = export_html(vault_path, note, out_dir, on_exists=on_exists,
                        lang=lang, include_frontmatter=include_frontmatter,
-                       math=math, toc=toc)
+                       math=math, toc=toc, aliases=aliases)
     _emit_export_html(data, fmt)
     return data.get("exit_code", 2)
 
@@ -6585,6 +6791,7 @@ def _run_pack_command(rest, fmt):
     ask_values = {}
     budget = None
     diet = False
+    aliases = False
     out_path = None
     receipt_path = None
     vault_path = None
@@ -6681,6 +6888,10 @@ def _run_pack_command(rest, fmt):
             diet = True
             i += 1
             continue
+        if a == "--aliases":
+            aliases = True
+            i += 1
+            continue
         if a == "-o":
             v = _need(i, a)
             if v is None:
@@ -6731,6 +6942,7 @@ def _run_pack_command(rest, fmt):
         constraints=constraints,
         budget_tokens=budget,
         diet=diet,
+        aliases=aliases,
     )
     if result.get("error"):
         _write_out(_dump_json(result))
@@ -7998,16 +8210,20 @@ class _HtmlInlineCtx:
     interlinked HTML; markdown links to selected notes get ``.md`` →
     ``.html``. The context accumulates link and embed state counts across
     every page that shares it. The ``source_rel`` attribute is set per
-    page before the body is rendered.
+    page before the body is rendered. With ``aliases``, broken name-only
+    links fall back to the frontmatter ``aliases`` values (see
+    ``_resolve_detailed``).
     """
     __slots__ = ("vault", "selection", "heading_ids", "image_exts",
-                 "source_rel", "link_counts", "embed_counts")
+                 "source_rel", "link_counts", "embed_counts", "aliases")
 
-    def __init__(self, vault, selection, heading_ids, image_exts):
+    def __init__(self, vault, selection, heading_ids, image_exts,
+                 aliases=False):
         self.vault = vault
         self.selection = selection
         self.heading_ids = heading_ids
         self.image_exts = image_exts
+        self.aliases = aliases
         self.source_rel = None
         self.link_counts = {s: 0 for s in EXPORT_SITE_LINK_STATES}
         self.embed_counts = {s: 0 for s in EXPORT_SITE_EMBED_STATES}
@@ -8067,7 +8283,8 @@ def _render_wikilink_export(content, ctx):
         target_part = content
         display = content
     state, target_rel, _reason, _cands = _resolve_detailed(
-        "wikilink", target_part, ctx.source_rel, ctx.vault)
+        "wikilink", target_part, ctx.source_rel, ctx.vault,
+        aliases=ctx.aliases)
     _kind, path_part, fragment = _classify_link_target(target_part)
     is_self_fragment = (path_part.strip() == "" and fragment != "")
     is_block_ref = fragment.startswith("^")
@@ -8320,7 +8537,7 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None):
                         if ctx is not None:
                             state, target_rel = _resolve_one(
                                 "markdown_link", url, ctx.source_rel,
-                                ctx.vault)
+                                ctx.vault, aliases=ctx.aliases)
                             if state == "resolved" and \
                                     target_rel in ctx.selection:
                                 ctx.link_counts["resolved"] += 1
@@ -9434,7 +9651,8 @@ def _html_alias_path(out_path, base_dir):
 
 
 def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
-                include_frontmatter=False, math="raw", toc=False):
+                include_frontmatter=False, math="raw", toc=False,
+                aliases=False):
     """Render one note to a self-contained HTML file.
 
     The output path is `out_dir / note` with the `.md` suffix replaced by
@@ -9446,7 +9664,10 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
 
     ``math`` is ``"raw"`` (default) or ``"mathml"`` (converts LaTeX to
     MathML). ``toc=True`` inserts a table of contents after the first
-    heading (when there are 2+ entries).
+    heading (when there are 2+ entries). With ``aliases=True``, a
+    name-only link that no file name matches falls back to the frontmatter
+    ``aliases`` values, so an alias link points at the page of the owning
+    note (the written display text is kept).
     """
     if on_exists not in EXPORT_HTML_ON_EXISTS:
         return _error_dict("export-html", "invalid_option")
@@ -9493,7 +9714,7 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
             heading_ids[note] = _compute_heading_id_map(n["headings"])
             break
     ctx = _HtmlInlineCtx(loaded["index"], selected, heading_ids,
-                         EXPORT_SITE_IMAGE_EXTS)
+                         EXPORT_SITE_IMAGE_EXTS, aliases=aliases)
     ctx.source_rel = note
     body = render_html_body(body_text, ctx=ctx, math=math)
     body = frontmatter_html + body
@@ -9624,13 +9845,15 @@ def _compute_heading_id_map(heading_texts):
 
 
 def _export_site_select(loaded, roots, hops, direction, component,
-                        where, exclude):
+                        where, exclude, aliases=False):
     """The selection phase of export_vault.
 
     Returns (selected_set, error_dict). When roots is None the selection
     starts from every readable note; otherwise the roots must each be a
     readable note (else invalid_option). The component, hops, direction,
-    where and exclude filters follow the pack_vault logic.
+    where and exclude filters follow the pack_vault logic. With `aliases`,
+    broken name-only links fall back to the frontmatter `aliases` values,
+    so an alias link expands the selection like any resolved link.
     """
     notes_by_rel = {n["rel"]: n for n in loaded["notes"]}
     if roots is None:
@@ -9644,7 +9867,7 @@ def _export_site_select(loaded, roots, hops, direction, component,
     if not root_set:
         return None, _error_dict("export-site", "invalid_option")
 
-    rows = _resolved_rows(loaded)
+    rows = _resolved_rows(loaded, aliases=aliases)
     outgoing = {}
     incoming = {}
     for src, _l, _lt, dst in rows:
@@ -9699,7 +9922,8 @@ def _export_site_select(loaded, roots, hops, direction, component,
             if reason is not None:
                 return None, _error_dict("export-site", "invalid_option")
             specs.append((word, arg))
-        matchers, _rows = _predicate_matchers(loaded, specs)
+        matchers, _rows = _predicate_matchers(loaded, specs,
+                                              aliases=aliases)
         selected = {rel for rel in selected
                     if rel in notes_by_rel and
                     all(match(notes_by_rel[rel]) for match in matchers)}
@@ -9714,7 +9938,8 @@ def _export_site_select(loaded, roots, hops, direction, component,
 def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                  component=False, where=None, exclude=None,
                  on_exists="error", lang="ja", include_frontmatter=False,
-                 copy_attachments=True, math="raw", toc=False):
+                 copy_attachments=True, math="raw", toc=False,
+                 aliases=False):
     """Export an entire vault (or a selection) as interlinked static HTML.
 
     One ``X.html`` is written per selected ``X.md`` (same rendering as
@@ -9727,7 +9952,11 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     sit outside the vault. The return carries the page and attachment
     counts, the link and embed state counts, the sorted file list, and a
     stable ``manifest_sha256``. The same selection always produces the
-    same output.
+    same output. With ``aliases=True``, a name-only link that no file name
+    matches falls back to the frontmatter ``aliases`` values: the link
+    counts and the backlinks follow the resolution, an alias link points
+    at the page of the owning note, and the selection expansion follows it
+    like any resolved link.
     """
     if on_exists == "alias":
         return _error_dict("export-site", "invalid_arguments")
@@ -9762,7 +9991,8 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
             return _error_dict("export-site", "output_collision")
 
     selected, err = _export_site_select(loaded, roots, hops, direction,
-                                        component, where, exclude)
+                                        component, where, exclude,
+                                        aliases=aliases)
     if err is not None:
         return err
     selected_list = _fold_sorted(selected)
@@ -9781,12 +10011,12 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
             continue
         for _line_no, link_type, raw_target in note["links"]:
             state, target = _resolve_one(link_type, raw_target, src,
-                                         loaded["index"])
+                                         loaded["index"], aliases=aliases)
             if state == "resolved" and target in selected and target != src:
                 backlinks[target].add(src)
 
     ctx = _HtmlInlineCtx(loaded["index"], selected, heading_ids,
-                         EXPORT_SITE_IMAGE_EXTS)
+                         EXPORT_SITE_IMAGE_EXTS, aliases=aliases)
 
     # pass 1: render each body and compute the title
     rendered = {}
@@ -9949,13 +10179,17 @@ def _index_text(data) -> str:
         "links " + " ".join(f"{k}={t['links'][k]}" for k in LINK_TYPES),
         "link_states " + " ".join(f"{k}={t['link_states'][k]}"
                                   for k in LINK_STATES),
+    ]
+    if "alias_resolved" in t:
+        lines.append(f"alias_resolved {t['alias_resolved']}")
+    lines.extend([
         f"orphan_notes {t['orphan_notes']}",
         f"excluded_dirs {t['excluded_dirs']}",
         "skipped " + " ".join(f"{k}={t['skipped'][k]}"
                               for k in SKIP_REASONS),
         f"math_blocks {t['math_blocks']}",
         f"math_inline {t['math_inline']}",
-    ]
+    ])
     for n in data["notes"]:
         lines.append(
             f"note {n['path']} "
@@ -10140,6 +10374,7 @@ def _run_export_site_command(rest, fmt):
     copy_attachments = True
     math = "raw"
     toc = False
+    aliases = False
     vault_path = None
     out_dir = None
     json_flag = False
@@ -10245,6 +10480,10 @@ def _run_export_site_command(rest, fmt):
             copy_attachments = False
             i += 1
             continue
+        if a == "--aliases":
+            aliases = True
+            i += 1
+            continue
         if a.startswith("--"):
             i += 1
             continue
@@ -10272,6 +10511,7 @@ def _run_export_site_command(rest, fmt):
         copy_attachments=copy_attachments,
         math=math,
         toc=toc,
+        aliases=aliases,
     )
     _emit_export_site(data, out_fmt)
     return data.get("exit_code", 2)
@@ -11084,7 +11324,7 @@ def pack_vault(vault, *, roots=(), hops=0, direction="out", component=False,
                where=(), exclude=(), default_granularity="full",
                section_headings=None, buffers=None, template=None, values=None,
                goal=None, constraints=None, budget_tokens=None, diet=False,
-               **kwargs):
+               aliases=False, **kwargs):
     """Pack a selection of notes into one materials text plus a receipt.
 
     The selection starts at `roots`, expands to a weak component when
@@ -11096,7 +11336,11 @@ def pack_vault(vault, *, roots=(), hops=0, direction="out", component=False,
     the materials text. When `template` is given, the materials text and the
     other context values replace the matching placeholders of the template
     body (one pass, no re-expansion). When `budget_tokens` is given, the
-    final text is also split into token-budgeted parts.
+    final text is also split into token-budgeted parts. With `aliases`,
+    broken name-only links fall back to the frontmatter `aliases` values
+    (see `_resolve_detailed`), so an alias link expands the selection and
+    its target is not a broken link of the inspection; the receipt then
+    carries the flag so `pack_verify` reproduces the output.
 
     The return value carries the final text (with the template applied, or
     the materials text otherwise), the per-note list (path, granularity,
@@ -11130,7 +11374,7 @@ def pack_vault(vault, *, roots=(), hops=0, direction="out", component=False,
     if not root_set:
         return _editor_error("bad_selection")
 
-    rows = _resolved_rows(loaded)
+    rows = _resolved_rows(loaded, aliases=aliases)
     outgoing = {}
     incoming = {}
     for src, _l, _lt, dst in rows:
@@ -11323,7 +11567,7 @@ def pack_vault(vault, *, roots=(), hops=0, direction="out", component=False,
         note = notes_by_rel[rel]
         for line_no, link_type, raw_target in note["links"]:
             state, _target = _resolve_one(link_type, raw_target, rel,
-                                          loaded["index"])
+                                          loaded["index"], aliases=aliases)
             if state != "resolved":
                 broken_paths.add(rel)
                 break
@@ -11359,6 +11603,7 @@ def pack_vault(vault, *, roots=(), hops=0, direction="out", component=False,
             "component": bool(component),
             "where": list(where),
             "exclude": list(exclude),
+            **({"aliases": True} if aliases else {}),
         },
         "granularity": {n["path"]: n["granularity"] for n in notes_out},
         "section_headings": section_headings,
@@ -11412,6 +11657,7 @@ def pack_verify(vault, receipt):
     goal = receipt.get("goal", "")
     constraints = receipt.get("constraints", "")
     diet = receipt.get("diet", False)
+    aliases = sel.get("aliases", False)
 
     result = pack_vault(
         vault,
@@ -11430,6 +11676,7 @@ def pack_verify(vault, receipt):
         constraints=constraints,
         budget_tokens=None,
         diet=diet,
+        aliases=aliases,
     )
     if "error" in result:
         return {"result": "changed",
@@ -11952,6 +12199,7 @@ def main(argv=None) -> int:
             no_names=has_flag(rest, "--no-names"),
             scope=scope,
             explain=has_flag(rest, "--explain"),
+            aliases=has_flag(rest, "--aliases"),
         )
         code = data["exit_code"]
         if code == 0 and has_flag(rest, "--strict"):
@@ -12105,7 +12353,9 @@ def main(argv=None) -> int:
                 if i + 1 >= len(rest):
                     missing_value = True
                     break
-                checks.append(rest[i + 1])
+                # one value per flag; a comma-separated value names
+                # several checks (`--checks attachments,duplicates`)
+                checks.extend(rest[i + 1].split(","))
                 i += 2
                 continue
             if a == "--require-key":
@@ -12139,6 +12389,7 @@ def main(argv=None) -> int:
             no_names=has_flag(rest, "--no-names"),
             checks=tuple(checks),
             require_keys=tuple(require_keys),
+            aliases=has_flag(rest, "--aliases"),
         )
         code = data["exit_code"]
         if code == 0 and has_flag(rest, "--strict"):
@@ -12364,7 +12615,7 @@ def _node_lines(text, nodes):
 
 def export_slides(vault, path, out_dir, *, split="hr",
                   on_exists="error", lang="ja", copy_attachments=True,
-                  math="raw", toc=None):
+                  math="raw", toc=None, aliases=False):
     """Render one note as a slide deck in a single HTML file.
 
     The note body (frontmatter and comments stripped) is split into slides
@@ -12372,7 +12623,11 @@ def export_slides(vault, path, out_dir, *, split="hr",
     ``<section class="slide">`` with a slide number. The CSS carries
     ``scroll-snap``, ``@page`` and ``break-after`` rules so the deck
     scrolls one slide at a time and prints one slide per page. No script
-    or external resource is included."""
+    or external resource is included. With ``aliases=True``, a name-only
+    link that no file name matches falls back to the frontmatter
+    ``aliases`` values, so an alias link points at the page of the owning
+    note (the written display text is kept).
+    """
     if toc is not None:
         return _error_dict("export-slides", "invalid_arguments")
     if split not in EXPORT_SLIDES_SPLIT:
@@ -12434,7 +12689,7 @@ def export_slides(vault, path, out_dir, *, split="hr",
                 heading_ids[path] = _compute_heading_id_map(n["headings"])
                 break
     ctx = _HtmlInlineCtx(loaded["index"], selected, heading_ids,
-                         EXPORT_SITE_IMAGE_EXTS)
+                         EXPORT_SITE_IMAGE_EXTS, aliases=aliases)
     ctx.source_rel = path
 
     # Render each slide
@@ -12545,6 +12800,7 @@ def _run_export_slides_command(rest, fmt):
     lang = "ja"
     copy_attachments = True
     math = "raw"
+    aliases = False
     missing_value = False
     i = 0
     while i < len(rest):
@@ -12591,6 +12847,10 @@ def _run_export_slides_command(rest, fmt):
         if a == "--json":
             i += 1
             continue
+        if a == "--aliases":
+            aliases = True
+            i += 1
+            continue
         if a.startswith("--"):
             i += 1
             continue
@@ -12605,7 +12865,8 @@ def _run_export_slides_command(rest, fmt):
         return 2
     data = export_slides(vault_path, note, out_dir, split=split,
                          on_exists=on_exists, lang=lang,
-                         copy_attachments=copy_attachments, math=math)
+                         copy_attachments=copy_attachments, math=math,
+                         aliases=aliases)
     if fmt == "json":
         _write_out(_dump_json(data))
         return data.get("exit_code", 2)

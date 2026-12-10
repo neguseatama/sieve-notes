@@ -1,3 +1,11 @@
+## [0.16.0] - 2026-12-10
+
+### Added
+
+- `index`, `diagnose`, `graph`, `pack`, `export-html`, `export-site` and `export-slides` accept `aliases=True` (CLI `--aliases`): a `[[name]]` link that no file name matches falls back to the frontmatter `aliases` values (the `[a, b]` list, the `- name` block list and the single name; quotes are stripped), one owner resolves the link and two or more give `ambiguous`, and the `index` totals gain `alias_resolved` while the option is on. `docs/aliases.md` documents the rules.
+- `diagnose --checks attachments` adds the `unreferenced_attachment` finding: one per attachment that no note references (the same judgment as `attachments`, a reference inside a `%%...%%` comment included).
+- `diagnose --checks duplicates` adds the `duplicate_note_content` finding: one per group of readable notes whose body content is equal (the SHA-256 of the stripped body is the `name`, the members are in `paths`). Check values can be comma-joined or repeated. `docs/diagnose-checks.md` documents both findings.
+
 ## [0.15.0] - 2026-12-09
 
 ### Added
