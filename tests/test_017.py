@@ -15,7 +15,8 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 import sieve_notes  # noqa: E402
-from sieve_notes import export_html, export_slides, export_vault  # noqa: E402
+from sieve_notes import (export_epub, export_html, export_slides,  # noqa: E402
+                         export_vault)
 
 CLI = [sys.executable, str(REPO / "sieve_notes.py")]
 
@@ -28,6 +29,21 @@ MATH_SUMMARY = {"rendered": 3, "not_rendered": 1,
                 "reasons": {"empty": 0, "unbalanced": 0,
                             "unsupported_command": 1,
                             "unsupported_environment": 0}}
+
+# A valid 1x1 PNG (the EPUB checks run epubcheck, which refuses an image
+# whose header is not a real PNG)
+VP_PNG = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"
+          b"\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
+          b"\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01"
+          b"\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82")
+VP_INDEX = ("# 本\n\n[[ch1]] と [[外]] と [[ch1#節]]。\n"
+            "![[figures/d.png]]\n\n- その一\n- その二\n\n"
+            "- [ ] 買い物\n- [x] 支払い\n\n"
+            "| 名前 | 数 |\n| --- | --- |\n| 甲 | 1 |\n| 乙 | 2 |\n\n"
+            "> 引用の行です。\n\n> [!note] 注意\n> これは注意です。\n\n"
+            "```python\nprint(\"hello\")\n```\n\n---\n\n"
+            "%%これはコメントです%%\n\n数式 $x^2$ です。\n")
+VP_CH1 = "# 章\n\n## 節\n\n本文 [[index]]\n"
 
 # the deterministic outputs of the previous version (captured from the
 # published distribution); the default output of every changed function
@@ -72,6 +88,15 @@ def make_embed_vault(td):
 def make_math_vault(td):
     v = Path(td) / "m"
     write_vault(v, {"math.md": MATH_MD})
+    return v
+
+
+def make_vp_vault(td):
+    """The 13-notation vault: headings, a list, tasks, a table, a quote, a
+    callout, code, math, an image embed, links, a comment and a rule."""
+    v = Path(td) / "vp"
+    write_vault(v, {"index.md": VP_INDEX, "ch1.md": VP_CH1},
+                {"figures/d.png": VP_PNG})
     return v
 
 
@@ -432,6 +457,247 @@ class TestChapter1Distribution(unittest.TestCase):
         finally:
             import shutil
             shutil.rmtree(venv_dir, ignore_errors=True)
+
+
+class TestEpubExport(unittest.TestCase):
+    """`export_epub` (CLI `export-epub`): composition, return value,
+    determinism, refusals."""
+
+    def _book(self, td, **kw):
+        from sieve_notes import export_epub
+        v = make_vp_vault(td)
+        out = Path(td) / "out.epub"
+        kw.setdefault("math", "mathml")
+        data = export_epub(str(v), str(out), **kw)
+        return v, out, data
+
+    def test_return_value_on_the_request_vault(self):
+        with tempfile.TemporaryDirectory() as td:
+            v, out, data = self._book(td)
+            self.assertEqual(data["exit_code"], 0)
+            self.assertEqual(data["command"], "export-epub")
+            self.assertEqual(data["notes_version"], 1)
+            self.assertEqual(data["chapters"], 2)
+            self.assertEqual(data["attachments"], 1)
+            self.assertEqual(data["attachments_skipped"], 0)
+            self.assertEqual(data["links"], {
+                "resolved": 3, "outside": 0, "broken": 1, "ambiguous": 0,
+                "fragment_missing": 0})
+            self.assertEqual(data["embeds"], {"attached": 1,
+                                              "unresolved": 0})
+            self.assertEqual(data["math"], {
+                "rendered": 1, "not_rendered": 0,
+                "reasons": {"empty": 0, "unbalanced": 0,
+                            "unsupported_command": 0,
+                            "unsupported_environment": 0}})
+            self.assertEqual(data["path"], "out.epub")
+            self.assertEqual(data["sha256"],
+                             hashlib.sha256(out.read_bytes()).hexdigest())
+
+    def test_composition_and_zip_rules(self):
+        import zipfile
+        with tempfile.TemporaryDirectory() as td:
+            v, out, data = self._book(td)
+            with zipfile.ZipFile(out) as zf:
+                self.assertEqual(
+                    zf.namelist(),
+                    ["mimetype", "META-INF/container.xml",
+                     "OEBPS/ch1.xhtml", "OEBPS/content.opf",
+                     "OEBPS/figures/d.png", "OEBPS/index.xhtml",
+                     "OEBPS/nav.xhtml", "OEBPS/style.css"])
+                self.assertEqual(zf.read("mimetype"),
+                                 b"application/epub+zip")
+                infos = zf.infolist()
+                self.assertEqual(infos[0].filename, "mimetype")
+                self.assertEqual({i.compress_type for i in infos},
+                                 {zipfile.ZIP_STORED})
+                self.assertEqual({i.date_time for i in infos},
+                                 {(1980, 1, 1, 0, 0, 0)})
+                idx = zf.read("OEBPS/index.xhtml").decode("utf-8")
+                ch1 = zf.read("OEBPS/ch1.xhtml").decode("utf-8")
+                opf = zf.read("OEBPS/content.opf").decode("utf-8")
+                nav = zf.read("OEBPS/nav.xhtml").decode("utf-8")
+            self.assertIn('<span class="wikilink" data-state="broken">'
+                          "外</span>", idx)
+            self.assertIn('<a class="wikilink" href="ch1.xhtml">ch1</a>',
+                          idx)
+            self.assertIn('href="ch1.xhtml#節"', idx)
+            self.assertIn('href="index.xhtml"', ch1)
+            self.assertIn('<input type="checkbox" disabled="disabled"/>',
+                          idx)
+            self.assertIn('<input type="checkbox" disabled="disabled" '
+                          'checked="checked"/>', idx)
+            self.assertIn('<img src="figures/d.png" alt="d.png"/>', idx)
+            self.assertIn("<hr/>", idx)
+            self.assertIn("<math xmlns=\"http://www.w3.org/1998/Math/"
+                          "MathML\">", idx)
+            self.assertIn("<li><a href=\"ch1.xhtml\">章</a></li>", nav)
+            self.assertIn("<li><a href=\"index.xhtml\">本</a></li>", nav)
+            self.assertEqual(nav.count("買い物"), 0)
+            self.assertEqual(opf.count("買い物"), 0)
+            self.assertEqual(opf.count("これは注意です"), 0)
+            self.assertEqual(opf.count("hello"), 0)
+            self.assertEqual(opf.count("これはコメントです"), 0)
+            self.assertIn('<item id="chap2" href="index.xhtml" '
+                          'media-type="application/xhtml+xml" '
+                          'properties="mathml"/>', opf)
+            self.assertIn('properties="nav"', opf)
+            self.assertIn("<dc:title>vp</dc:title>", opf)
+            self.assertIn("<dc:language>ja</dc:language>", opf)
+            self.assertIn("<meta property=\"dcterms:modified\">"
+                          "2000-01-01T00:00:00Z</meta>", opf)
+            uuid_part = opf.split("urn:uuid:")[1][:36]
+            self.assertEqual(len(uuid_part), 36)
+            self.assertEqual(uuid_part.count("-"), 4)
+            self.assertEqual(uuid_part[14], "5")
+            self.assertLess(opf.index("chap1"), opf.index("chap2"))
+            for name in (idx, ch1, opf, nav):
+                self.assertNotIn("<script", name)
+                self.assertNotIn('href="http', name)
+                self.assertNotIn('src="http', name)
+
+    def test_all_xml_entries_are_well_formed(self):
+        import zipfile
+        from xml.dom import minidom
+        with tempfile.TemporaryDirectory() as td:
+            v, out, data = self._book(td)
+            with zipfile.ZipFile(out) as zf:
+                for name in zf.namelist():
+                    if name.endswith((".xhtml", ".opf", ".xml")):
+                        minidom.parseString(zf.read(name))
+
+    def test_same_bytes_over_two_runs(self):
+        with tempfile.TemporaryDirectory() as td:
+            v = make_vp_vault(td)
+            first = export_epub(str(v), str(Path(td) / "a.epub"),
+                                math="mathml")["sha256"]
+            second = export_epub(str(v), str(Path(td) / "b.epub"),
+                                 math="mathml")["sha256"]
+            self.assertEqual(first, second)
+
+    def test_raw_math_keeps_the_raw_form_and_no_math_key(self):
+        import zipfile
+        with tempfile.TemporaryDirectory() as td:
+            v, out, data = self._book(td, math="raw")
+            self.assertNotIn("math", data)
+            with zipfile.ZipFile(out) as zf:
+                idx = zf.read("OEBPS/index.xhtml").decode("utf-8")
+            self.assertIn('<code class="math">$x^2$</code>', idx)
+            self.assertNotIn("<math", idx)
+
+    def test_on_exists(self):
+        with tempfile.TemporaryDirectory() as td:
+            from sieve_notes import export_epub
+            v = make_vp_vault(td)
+            out = Path(td) / "out.epub"
+            first = export_epub(str(v), str(out))
+            self.assertEqual(first["exit_code"], 0)
+            self.assertEqual(
+                export_epub(str(v), str(out))["error"], "output_exists")
+            again = export_epub(str(v), str(out), on_exists="overwrite")
+            self.assertEqual(again["exit_code"], 0)
+            aliased = export_epub(str(v), str(out), on_exists="alias")
+            self.assertEqual(aliased["path"], "out-2.epub")
+            self.assertTrue((Path(td) / "out-2.epub").exists())
+            self.assertEqual(aliased["sha256"], first["sha256"])
+
+    def test_refusals(self):
+        with tempfile.TemporaryDirectory() as td:
+            from sieve_notes import export_epub
+            v = make_vp_vault(td)
+            self.assertEqual(export_epub(str(v), str(v / "x.epub"))["error"],
+                             "output_inside_vault")
+            self.assertEqual(
+                export_epub(str(Path(td) / "nope"), str(Path(td) / "o.epub"))
+                ["error"], "input_not_found")
+            self.assertEqual(
+                export_epub(str(v / "ch1.md"), str(Path(td) / "o.epub"))
+                ["error"], "not_a_directory")
+            self.assertEqual(
+                export_epub(str(v), str(Path(td) / "o.mobi"))["error"],
+                "invalid_arguments")
+            self.assertEqual(
+                export_epub(str(v), str(Path(td) / "o.epub"),
+                            on_exists="rewind")["error"], "invalid_option")
+            self.assertEqual(
+                export_epub(str(v), str(Path(td) / "o.epub"),
+                            math="latex")["error"], "invalid_option")
+            self.assertEqual(
+                export_epub(str(v), str(Path(td) / "o.epub"),
+                            exclude=("index.md", "ch1.md"))["error"],
+                "invalid_option")
+            self.assertEqual(
+                export_epub(str(v), str(Path(td) / "o.epub"),
+                            roots=("nope.md",))["error"], "invalid_option")
+
+    def test_non_image_attachments_are_skipped(self):
+        import zipfile
+        with tempfile.TemporaryDirectory() as td:
+            from sieve_notes import export_epub
+            v = Path(td) / "v"
+            write_vault(v, {"i.md": "# i\n\n![[doc.pdf]]\n\n"
+                                    "![[fig.png]]\n"},
+                        {"doc.pdf": b"%PDF-1.4 fake",
+                         "fig.png": VP_PNG})
+            data = export_epub(str(v), str(Path(td) / "o.epub"))
+            self.assertEqual(data["attachments"], 1)
+            self.assertEqual(data["attachments_skipped"], 1)
+            with zipfile.ZipFile(Path(td) / "o.epub") as zf:
+                idx = zf.read("OEBPS/i.xhtml").decode("utf-8")
+                self.assertNotIn("OEBPS/doc.pdf", zf.namelist())
+            self.assertIn('<span class="embed">doc.pdf</span>', idx)
+            self.assertNotIn('class="embed" href', idx)
+
+    def test_originals_are_untouched(self):
+        with tempfile.TemporaryDirectory() as td:
+            v, out, data = self._book(td)
+            before = {p: hashlib.sha256(p.read_bytes()).hexdigest()
+                      for p in sorted(v.rglob("*")) if p.is_file()}
+            self._book(td)
+            after = {p: hashlib.sha256(p.read_bytes()).hexdigest()
+                     for p in sorted(v.rglob("*")) if p.is_file()}
+            self.assertEqual(before, after)
+
+    def test_cli_export_epub(self):
+        with tempfile.TemporaryDirectory() as td:
+            v = make_vp_vault(td)
+            out = Path(td) / "cli.epub"
+            proc = run_cli(["export-epub", str(v), "--out", str(out),
+                            "--math", "mathml", "--json"])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertEqual(data["chapters"], 2)
+            self.assertEqual(data["path"], "cli.epub")
+            proc2 = run_cli(["export-epub", str(v), "--out",
+                             str(Path(td) / "cli2.epub")])
+            self.assertEqual(proc2.returncode, 0, proc2.stderr)
+            self.assertIn("chapters 2 attachments 1 attachments_skipped 0",
+                          proc2.stdout)
+            proc3 = run_cli(["export-epub", str(v), "--out",
+                             str(Path(td) / "cli3.epub"), "--title",
+                             "書名", "--lang", "en", "--json"])
+            self.assertEqual(json.loads(proc3.stdout)["path"], "cli3.epub")
+            proc4 = run_cli(["export-epub", str(v), "--json"])
+            self.assertEqual(proc4.returncode, 2)
+            self.assertEqual(json.loads(proc4.stdout)["error"],
+                             "invalid_option")
+            proc5 = run_cli(["export-epub", str(v), "--out",
+                             str(Path(td) / "cli5.epub"), "--hops", "x"])
+            self.assertEqual(proc5.returncode, 2)
+
+    def test_epubcheck_passes_with_zero_findings(self):
+        try:
+            import epubcheck  # noqa: F401
+        except ImportError:
+            self.skipTest("epubcheck not installed")
+        import shutil
+        if shutil.which("java") is None:
+            self.skipTest("java not available")
+        from epubcheck import EpubCheck
+        with tempfile.TemporaryDirectory() as td:
+            v, out, data = self._book(td)
+            check = EpubCheck(str(out))
+            self.assertTrue(check.valid, check.messages)
 
 
 if __name__ == "__main__":

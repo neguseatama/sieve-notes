@@ -75,6 +75,11 @@ Command-line tool and library for Markdown note vaults.
                                       per `X.md`, a `sitemap.html`, and a copy
                                       of every referenced attachment; the
                                       original `.md` files are never touched).
+- `export-epub VAULT --out FILE.epub`: writes a selection of notes as an
+                                      EPUB 3 book (one XHTML chapter per
+                                      note, a nav, an OPF package and the
+                                      referenced images; the original `.md`
+                                      files are never touched).
 - `--self-check` : verifies the bundled small sample.
 
 Principles: standard library only, deterministic, observation rather than judgment,
@@ -87,6 +92,7 @@ implemented with the standard library alone.
 import errno
 import fnmatch
 import hashlib
+import io
 import json
 import os
 import posixpath
@@ -94,6 +100,7 @@ import re
 import sys
 import tempfile
 import unicodedata
+import zipfile
 from math import isqrt
 from pathlib import Path
 
@@ -8237,7 +8244,7 @@ class _HtmlInlineCtx:
 
     def __init__(self, vault, selection, heading_ids, image_exts,
                  aliases=False, link_ext=".html", embeds="keep",
-                 note_text=None):
+                 note_text=None, skip_attachments=False):
         self.vault = vault
         self.selection = selection
         self.heading_ids = heading_ids
@@ -8248,7 +8255,7 @@ class _HtmlInlineCtx:
         self.note_text = note_text or {}
         self.embed_depth = 0
         self.embed_chain = []
-        self.skip_attachments = False
+        self.skip_attachments = skip_attachments
         self.attachments_skipped = 0
         self.source_rel = None
         self.link_counts = {s: 0 for s in EXPORT_SITE_LINK_STATES}
@@ -10057,8 +10064,9 @@ def _compute_heading_id_map(heading_texts):
 
 
 def _export_site_select(loaded, roots, hops, direction, component,
-                        where, exclude, aliases=False):
-    """The selection phase of export_vault.
+                        where, exclude, aliases=False,
+                        command="export-site"):
+    """The selection phase of export_vault (and export_epub).
 
     Returns (selected_set, error_dict). When roots is None the selection
     starts from every readable note; otherwise the roots must each be a
@@ -10074,10 +10082,10 @@ def _export_site_select(loaded, roots, hops, direction, component,
         root_set = set()
         for r in roots:
             if r not in notes_by_rel:
-                return None, _error_dict("export-site", "invalid_option")
+                return None, _error_dict(command, "invalid_option")
             root_set.add(r)
     if not root_set:
-        return None, _error_dict("export-site", "invalid_option")
+        return None, _error_dict(command, "invalid_option")
 
     rows = _resolved_rows(loaded, aliases=aliases)
     outgoing = {}
@@ -10132,7 +10140,7 @@ def _export_site_select(loaded, roots, hops, direction, component,
         for text in where:
             word, arg, reason = _parse_predicate(text)
             if reason is not None:
-                return None, _error_dict("export-site", "invalid_option")
+                return None, _error_dict(command, "invalid_option")
             specs.append((word, arg))
         matchers, _rows = _predicate_matchers(loaded, specs,
                                               aliases=aliases)
@@ -10143,7 +10151,7 @@ def _export_site_select(loaded, roots, hops, direction, component,
     if exclude:
         selected -= set(exclude)
     if not selected:
-        return None, _error_dict("export-site", "invalid_option")
+        return None, _error_dict(command, "invalid_option")
     return selected, None
 
 
@@ -10389,6 +10397,359 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         "files": files_sorted,
         "manifest": manifest,
         "manifest_sha256": manifest_sha,
+        "exit_code": 0,
+    }
+    if math == "mathml":
+        result["math"] = math_stats
+    return result
+
+
+# ---- 0.17.0: the EPUB export (export_epub)
+#
+# `export_epub(vault, out_path, ...)` writes a selection of notes as an
+# EPUB 3 book: one XHTML chapter per selected note, a nav, an OPF package
+# and the referenced images, written as an uncompressed zip with fixed
+# metadata. The same input always produces byte-identical output.
+
+EXPORT_EPUB_ON_EXISTS = ("error", "overwrite", "alias")
+EXPORT_EPUB_ERROR_WORDS = EXPORT_SITE_ERROR_WORDS
+_EPUB_MIMETYPE = "application/epub+zip"
+_EPUB_MODIFIED = "2000-01-01T00:00:00Z"
+_EPUB_IMAGE_MEDIA = {"png": "image/png", "jpg": "image/jpeg",
+                     "jpeg": "image/jpeg", "gif": "image/gif",
+                     "svg": "image/svg+xml", "webp": "image/webp"}
+_EPUB_CONTAINER = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+    '<container version="1.0" '
+    'xmlns="urn:oasis:names:tc:opendocument:xmlns:container">\n'
+    "  <rootfiles>\n"
+    '    <rootfile full-path="OEBPS/content.opf" '
+    'media-type="application/oebps-package+xml"/>\n'
+    "  </rootfiles>\n"
+    "</container>\n")
+
+
+def _html_to_xhtml(html):
+    """Close the void elements and give the boolean attributes their
+    values, so the export HTML becomes well-formed XML."""
+    html = html.replace('<input type="checkbox" disabled checked>',
+                        '<input type="checkbox" disabled="disabled" '
+                        'checked="checked"/>')
+    html = html.replace('<input type="checkbox" disabled>',
+                        '<input type="checkbox" disabled="disabled"/>')
+    html = re.sub(r"<img ([^>]*?)>", r"<img \1/>", html)
+    html = html.replace("<hr>", "<hr/>")
+    return html
+
+
+def _epub_chapter_document(body, title, lang, css_href):
+    """One chapter as EPUB 3 XHTML (no XML declaration, no script, no
+    external resource)."""
+    esc_lang = _html_escape(lang, with_quote=True)
+    return ("<!DOCTYPE html>\n"
+            '<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="%s" '
+            'lang="%s">\n'
+            "<head>\n"
+            '<meta charset="utf-8"/>\n'
+            "<title>%s</title>\n"
+            '<link rel="stylesheet" type="text/css" href="%s"/>\n'
+            "</head>\n"
+            "<body>\n"
+            "%s"
+            "</body>\n"
+            "</html>\n") % (esc_lang, esc_lang,
+                            _html_escape(title, with_quote=True),
+                            _html_escape(css_href, with_quote=True), body)
+
+
+def _epub_nav_document(title, lang, chapters):
+    """The EPUB nav (the toc). The chapter titles are the only note
+    content it carries."""
+    esc_lang = _html_escape(lang, with_quote=True)
+    lines = ["<!DOCTYPE html>",
+             '<html xmlns="http://www.w3.org/1999/xhtml" '
+             'xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="%s" '
+             'lang="%s">' % (esc_lang, esc_lang),
+             "<head>",
+             '<meta charset="utf-8"/>',
+             "<title>%s</title>" % _html_escape(title, with_quote=True),
+             "</head>",
+             "<body>",
+             '<nav epub:type="toc">',
+             "<ol>"]
+    for href, text in chapters:
+        lines.append('<li><a href="%s">%s</a></li>' % (
+            _html_escape(href, with_quote=True), _html_escape(text)))
+    lines += ["</ol>", "</nav>", "</body>", "</html>"]
+    return "\n".join(lines) + "\n"
+
+
+def _epub_opf(uuid, title, lang, chapter_items, image_items, spine_ids):
+    """The OPF package document of the EPUB (the fixed modified date, no
+    note body)."""
+    lines = ['<?xml version="1.0" encoding="UTF-8"?>',
+             '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" '
+             'unique-identifier="pub-id">',
+             '  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">',
+             '    <dc:identifier id="pub-id">urn:uuid:%s</dc:identifier>'
+             % uuid,
+             "    <dc:title>%s</dc:title>" % _html_escape(title),
+             "    <dc:language>%s</dc:language>" % _html_escape(lang),
+             '    <meta property="dcterms:modified">%s</meta>'
+             % _EPUB_MODIFIED,
+             "  </metadata>",
+             "  <manifest>",
+             '    <item id="nav" href="nav.xhtml" '
+             'media-type="application/xhtml+xml" properties="nav"/>',
+             '    <item id="css" href="style.css" media-type="text/css"/>']
+    lines.extend(chapter_items)
+    lines.extend(image_items)
+    lines.append("  </manifest>")
+    lines.append("  <spine>")
+    lines.extend(spine_ids)
+    lines.append("  </spine>")
+    lines.append("</package>")
+    return "\n".join(lines) + "\n"
+
+
+def _epub_uuid(title, lang, chapters, images):
+    """The deterministic UUID of the book: the SHA-256 of the metadata,
+    the chapter bytes and the image bytes, shaped into a version 5 UUID."""
+    h = hashlib.sha256()
+    h.update(b"sieve-notes-epub\x00")
+    h.update(title.encode("utf-8") + b"\x00")
+    h.update(lang.encode("utf-8") + b"\x00")
+    for name, data in chapters:
+        h.update(name.encode("utf-8") + b"\x00" + data + b"\x00")
+    for name, data in images:
+        h.update(name.encode("utf-8") + b"\x00" + data + b"\x00")
+    raw = bytearray(h.digest()[:16])
+    raw[6] = (raw[6] & 0x0F) | 0x50
+    raw[8] = (raw[8] & 0x3F) | 0x80
+    text = raw.hex()
+    return "%s-%s-%s-%s-%s" % (text[:8], text[8:12], text[12:16],
+                               text[16:20], text[20:32])
+
+
+def _epub_zip_bytes(entries):
+    """The zip file bytes of the EPUB: every entry stored (uncompressed),
+    with the fixed 1980 timestamp, fixed external attributes and no extra
+    fields, so the bytes never depend on the OS or the zlib version."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for name, data in entries:
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_STORED
+            info.external_attr = 0o644 << 16
+            info.create_system = 3
+            zf.writestr(info, data)
+    return buf.getvalue()
+
+
+def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
+                component=False, where=None, exclude=None, title=None,
+                lang="ja", include_frontmatter=False, math="raw",
+                aliases=False, on_exists="error"):
+    """Export a selection of notes as an EPUB 3 book.
+
+    One XHTML chapter per selected note (the same rendering as
+    ``export_vault``, made XML: the void elements are closed, the boolean
+    attributes carry values, the links point at ``.xhtml`` pages, and the
+    backlinks nav is omitted), a ``nav.xhtml`` toc, a ``content.opf``
+    package and the image attachments the selected notes embed (other
+    attachments stay text and are counted in ``attachments_skipped``).
+    The selection reuses the ``export_vault`` logic; the chapter order is
+    the ascending note path (NFC). ``out_path`` is the ``.epub`` file (it
+    must sit outside the vault); ``on_exists`` is ``error`` (the default),
+    ``overwrite`` or ``alias`` (a ``-2`` suffix on the stem). The zip
+    carries every entry uncompressed with the fixed 1980 timestamp, so the
+    same input always produces byte-identical output on any OS. With
+    ``math='mathml'`` the return value carries the ``math`` summary of all
+    chapters.
+    """
+    if on_exists not in EXPORT_EPUB_ON_EXISTS:
+        return _error_dict("export-epub", "invalid_option")
+    if math not in ("raw", "mathml"):
+        return _error_dict("export-epub", "invalid_option")
+    if direction not in PACK_DIRECTIONS:
+        return _error_dict("export-epub", "invalid_option")
+    if hops < 0 or not isinstance(hops, int) or isinstance(hops, bool):
+        return _error_dict("export-epub", "invalid_option")
+    if not str(out_path).lower().endswith(".epub") or \
+            str(out_path).rstrip("/").endswith("/"):
+        return _error_dict("export-epub", "invalid_arguments")
+    root = Path(vault)
+    if not root.exists():
+        return _error_dict("export-epub", "input_not_found")
+    if not root.is_dir():
+        return _error_dict("export-epub", "not_a_directory")
+    out_file = Path(out_path)
+    out_file_abs = os.path.abspath(out_file)
+    vault_root_abs = os.path.abspath(root)
+    if out_file_abs == vault_root_abs or \
+            out_file_abs.startswith(vault_root_abs + os.sep):
+        return _error_dict("export-epub", "output_inside_vault")
+    if out_file.is_dir():
+        return _error_dict("export-epub", "output_exists")
+
+    loaded = _load_vault(vault)
+    notes_by_rel = {n["rel"]: n for n in loaded["notes"]}
+    selected, err = _export_site_select(loaded, roots, hops, direction,
+                                        component, where, exclude,
+                                        aliases=aliases,
+                                        command="export-epub")
+    if err is not None:
+        return err
+    selected_list = _fold_sorted(selected)
+
+    heading_ids = {}
+    for rel in selected_list:
+        heading_ids[rel] = _compute_heading_id_map(
+            notes_by_rel[rel]["headings"])
+    ctx = _HtmlInlineCtx(loaded["index"], selected, heading_ids,
+                         EXPORT_SITE_IMAGE_EXTS, aliases=aliases,
+                         link_ext=".xhtml", skip_attachments=True)
+    math_stats = _new_math_stats() if math == "mathml" else None
+
+    chapters = {}
+    titles = {}
+    chapter_bytes = []
+    for rel in selected_list:
+        p = root.joinpath(*rel.split("/"))
+        data, reason = _read_note_bytes(p, DEFAULT_MAX_FILE_BYTES)
+        if reason is not None:
+            return _error_dict("export-epub", "input_not_found")
+        text, decode_reason = _decode_policy(data)
+        if decode_reason is not None:
+            return _error_dict("export-epub", "input_not_found")
+        text = _normalize_text(text)
+        body_text = text
+        frontmatter_html = ""
+        region = _frontmatter_region(text.split("\n"))
+        if region is not None:
+            lines = text.split("\n")
+            fm_lines = lines[region[0]:region[1] + 1]
+            body_text = "\n".join(lines[region[1] + 1:])
+            if include_frontmatter:
+                fm_raw = "\n".join(fm_lines)
+                fm_escaped = _html_escape(fm_raw)
+                frontmatter_html = \
+                    '<pre class="frontmatter">%s</pre>\n' % fm_escaped
+        ctx.source_rel = rel
+        ctx.embed_chain = [rel]
+        ctx.embed_depth = 0
+        body = render_html_body(body_text, ctx=ctx, math=math,
+                                math_stats=math_stats)
+        body = frontmatter_html + body
+        page_title = _html_title_from(body, rel)
+        titles[rel] = page_title
+        name = rel[:-3] + ".xhtml" if rel.lower().endswith(".md") \
+            else rel + ".xhtml"
+        css_href = posixpath.relpath("style.css",
+                                     posixpath.dirname(name) or ".")
+        document = _epub_chapter_document(_html_to_xhtml(body), page_title,
+                                          lang, css_href)
+        entry = "OEBPS/" + name
+        chapters[entry] = document.encode("utf-8")
+        chapter_bytes.append((entry, chapters[entry]))
+
+    images = {}
+    for note in loaded["notes"]:
+        src = note["rel"]
+        if src not in selected:
+            continue
+        for _line_no, link_type, raw_target in note["links"]:
+            if link_type != "embed":
+                continue
+            if ".." in raw_target:
+                continue
+            att_rel = _resolve_attachment_rel(raw_target, src,
+                                              loaded["index"])
+            if att_rel is None:
+                continue
+            ext = att_rel.rsplit(".", 1)[-1].lower() if "." in att_rel \
+                else ""
+            if ext not in EXPORT_SITE_IMAGE_EXTS:
+                continue
+            if att_rel not in images:
+                p = root.joinpath(*att_rel.split("/"))
+                try:
+                    images[att_rel] = p.read_bytes()
+                except OSError:
+                    return _error_dict("export-epub", "input_not_found")
+
+    oebps = dict(chapters)
+    for att_rel in sorted(images):
+        oebps["OEBPS/" + att_rel] = images[att_rel]
+    seen_names = {}
+    for name in list(oebps) + ["OEBPS/content.opf", "OEBPS/nav.xhtml",
+                               "OEBPS/style.css"]:
+        folded = name.casefold()
+        if folded in seen_names:
+            return _error_dict("export-epub", "output_collision")
+        seen_names[folded] = name
+
+    book_title = title if title else \
+        root.name or Path(os.path.abspath(root)).name
+    nav_chapters = []
+    for rel in selected_list:
+        name = rel[:-3] + ".xhtml" if rel.lower().endswith(".md") \
+            else rel + ".xhtml"
+        nav_chapters.append((name, titles[rel]))
+    image_list = [("OEBPS/" + a, b) for a, b in sorted(images.items())]
+    uuid = _epub_uuid(book_title, lang, chapter_bytes, image_list)
+    chapter_items = []
+    spine_ids = []
+    for i, rel in enumerate(selected_list, 1):
+        name = rel[:-3] + ".xhtml" if rel.lower().endswith(".md") \
+            else rel + ".xhtml"
+        props = ' properties="mathml"' \
+            if b"<math" in chapters["OEBPS/" + name] else ""
+        cid = "chap%d" % i
+        chapter_items.append('    <item id="%s" href="%s" '
+                             'media-type="application/xhtml+xml"%s/>' % (
+                                 cid, _html_escape(name, with_quote=True),
+                                 props))
+        spine_ids.append('    <itemref idref="%s"/>' % cid)
+    image_items = []
+    for i, att_rel in enumerate(sorted(images), 1):
+        ext = att_rel.rsplit(".", 1)[-1].lower()
+        image_items.append('    <item id="img%d" href="%s" '
+                           'media-type="%s"/>' % (
+                               i, _html_escape(att_rel, with_quote=True),
+                               _EPUB_IMAGE_MEDIA[ext]))
+    opf_doc = _epub_opf(uuid, book_title, lang, chapter_items, image_items,
+                        spine_ids)
+    nav_doc = _epub_nav_document(book_title, lang, nav_chapters)
+    oebps["OEBPS/content.opf"] = opf_doc.encode("utf-8")
+    oebps["OEBPS/nav.xhtml"] = nav_doc.encode("utf-8")
+    oebps["OEBPS/style.css"] = _HTML_STYLE.encode("utf-8")
+
+    entries = [("mimetype", _EPUB_MIMETYPE.encode("ascii")),
+               ("META-INF/container.xml", _EPUB_CONTAINER.encode("utf-8"))]
+    entries.extend(sorted(oebps.items()))
+
+    if out_file.exists() or (out_file.parent.exists() and
+                             out_file.name.casefold() in
+                             _html_spelling_list(out_file.parent)):
+        if on_exists == "error":
+            return _error_dict("export-epub", "output_exists")
+        if on_exists == "alias":
+            out_file = _html_alias_path(out_file, out_file.parent)
+        # overwrite: keep out_file
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    data = _epub_zip_bytes(entries)
+    out_file.write_bytes(data)
+    result = {
+        "notes_version": NOTES_VERSION,
+        "command": "export-epub",
+        "chapters": len(selected_list),
+        "attachments": len(images),
+        "attachments_skipped": ctx.attachments_skipped,
+        "links": dict(ctx.link_counts),
+        "embeds": dict(ctx.embed_counts),
+        "path": out_file.name,
+        "sha256": hashlib.sha256(data).hexdigest(),
         "exit_code": 0,
     }
     if math == "mathml":
@@ -10759,6 +11120,189 @@ def _run_export_site_command(rest, fmt):
         embeds=embeds,
     )
     _emit_export_site(data, out_fmt)
+    return data.get("exit_code", 2)
+
+
+def _emit_export_epub(data, fmt):
+    """Print the export-epub result (or a closed-vocabulary error).
+
+    The text form is a one-line summary with the counts; the JSON form is
+    the full return dict. No note content is emitted."""
+    if data.get("error"):
+        if fmt == "json":
+            _write_out(_dump_json(data))
+        else:
+            _write_out((f"sieve-notes: error: {data['error']}\n"
+                        ).encode("utf-8"))
+        return
+    if fmt == "json":
+        _write_out(_dump_json(data))
+        return
+    _write_out((f"chapters {data['chapters']} attachments "
+                f"{data['attachments']} attachments_skipped "
+                f"{data['attachments_skipped']} path {data['path']}\n"
+                ).encode("utf-8"))
+
+
+def _run_export_epub_command(rest, fmt):
+    """Parse and run the `export-epub` command."""
+    roots = []
+    hops = 1
+    direction = "both"
+    component = False
+    where = []
+    exclude = []
+    on_exists = "error"
+    lang = "ja"
+    include_frontmatter = False
+    math = "raw"
+    aliases = False
+    title = None
+    vault_path = None
+    out_file = None
+    json_flag = False
+    missing_value = False
+
+    def _need(i):
+        if i + 1 >= len(rest):
+            return None
+        return rest[i + 1]
+
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a == "--format":
+            i += 2
+            continue
+        if a == "--json":
+            json_flag = True
+            i += 1
+            continue
+        if a == "--root":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            roots.append(v)
+            i += 2
+            continue
+        if a == "--hops":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            try:
+                hops = int(v)
+            except ValueError:
+                _write_out(_dump_json(_error_dict("export-epub",
+                                                   "invalid_option")))
+                return 2
+            i += 2
+            continue
+        if a == "--direction":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            direction = v
+            i += 2
+            continue
+        if a == "--component":
+            component = True
+            i += 1
+            continue
+        if a == "--where":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            where.append(v)
+            i += 2
+            continue
+        if a == "--exclude":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            exclude.append(v)
+            i += 2
+            continue
+        if a == "--on-exists":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            on_exists = v
+            i += 2
+            continue
+        if a == "--lang":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            lang = v
+            i += 2
+            continue
+        if a == "--include-frontmatter":
+            include_frontmatter = True
+            i += 1
+            continue
+        if a == "--math":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            math = v
+            i += 2
+            continue
+        if a == "--aliases":
+            aliases = True
+            i += 1
+            continue
+        if a == "--title":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            title = v
+            i += 2
+            continue
+        if a == "--out":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            out_file = v
+            i += 2
+            continue
+        if a.startswith("--"):
+            i += 1
+            continue
+        if vault_path is None:
+            vault_path = a
+        i += 1
+
+    if missing_value or vault_path is None or out_file is None:
+        _write_out(_dump_json(_error_dict("export-epub",
+                                           "invalid_option")))
+        return 2
+    out_fmt = "json" if json_flag or fmt == "json" else "text"
+    data = export_epub(
+        vault_path, out_file,
+        roots=roots if roots else None,
+        hops=hops,
+        direction=direction,
+        component=component,
+        where=tuple(where) if where else None,
+        exclude=tuple(exclude) if exclude else None,
+        title=title,
+        lang=lang,
+        include_frontmatter=include_frontmatter,
+        math=math,
+        aliases=aliases,
+        on_exists=on_exists,
+    )
+    _emit_export_epub(data, out_fmt)
     return data.get("exit_code", 2)
 
 
@@ -12732,6 +13276,8 @@ def main(argv=None) -> int:
         return _run_export_site_command(rest, fmt)
     if cmd == "export-slides":
         return _run_export_slides_command(rest, fmt)
+    if cmd == "export-epub":
+        return _run_export_epub_command(rest, fmt)
 
     _write_out(_dump_json(_error_dict(cmd, "invalid_option")))
     return 2
