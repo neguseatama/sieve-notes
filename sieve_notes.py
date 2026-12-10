@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.14.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.14.1 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -92,7 +92,7 @@ import unicodedata
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.14.0"
+__version__ = "0.14.1"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -6363,6 +6363,8 @@ def _run_export_html_command(rest, fmt):
     on_exists = "error"
     lang = "ja"
     include_frontmatter = False
+    math = "raw"
+    toc = False
     missing_value = False
     i = 0
     while i < len(rest):
@@ -6394,8 +6396,19 @@ def _run_export_html_command(rest, fmt):
             lang = rest[i + 1]
             i += 2
             continue
+        if a == "--math":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            math = rest[i + 1]
+            i += 2
+            continue
         if a == "--include-frontmatter":
             include_frontmatter = True
+            i += 1
+            continue
+        if a == "--toc":
+            toc = True
             i += 1
             continue
         if a.startswith("--"):
@@ -6411,7 +6424,8 @@ def _run_export_html_command(rest, fmt):
         _write_out(_dump_json(_error_dict("export-html", "invalid_option")))
         return 2
     data = export_html(vault_path, note, out_dir, on_exists=on_exists,
-                       lang=lang, include_frontmatter=include_frontmatter)
+                       lang=lang, include_frontmatter=include_frontmatter,
+                       math=math, toc=toc)
     _emit_export_html(data, fmt)
     return data.get("exit_code", 2)
 
@@ -9355,7 +9369,7 @@ def _html_alias_path(out_path, base_dir):
 
 
 def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
-                include_frontmatter=False):
+                include_frontmatter=False, math="raw", toc=False):
     """Render one note to a self-contained HTML file.
 
     The output path is `out_dir / note` with the `.md` suffix replaced by
@@ -9364,8 +9378,14 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
     (appends `-2`, `-3`, ... to the stem). `out_dir` inside the vault is
     `output_inside_vault`. The original `.md` file is not touched. The
     same input always produces byte-identical output.
+
+    ``math`` is ``"raw"`` (default) or ``"mathml"`` (converts LaTeX to
+    MathML). ``toc=True`` inserts a table of contents after the first
+    heading (when there are 2+ entries).
     """
     if on_exists not in EXPORT_HTML_ON_EXISTS:
+        return _error_dict("export-html", "invalid_option")
+    if math not in ("raw", "mathml"):
         return _error_dict("export-html", "invalid_option")
     root = Path(vault)
     if not root.exists():
@@ -9399,8 +9419,13 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
             fm_raw = "\n".join(fm_lines)
             fm_escaped = _html_escape(fm_raw)
             frontmatter_html = '<pre class="frontmatter">%s</pre>\n' % fm_escaped
-    body = render_html_body(body_text)
+    body = render_html_body(body_text, math=math)
     body = frontmatter_html + body
+    # Table of contents
+    if toc:
+        toc_html = _build_toc(body, lang)
+        if toc_html:
+            body = _insert_toc(body, toc_html)
     title = _html_title_from(body, note)
     document = _html_build_document(body, title, lang)
     rel_out = note
@@ -9419,8 +9444,85 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(document.encode("utf-8"))
     rel_out_str = out_path.relative_to(out_root).as_posix()
-    return {"notes_version": NOTES_VERSION, "command": "export-html",
-            "path": rel_out_str, "exit_code": 0}
+    result = {"notes_version": NOTES_VERSION, "command": "export-html",
+              "path": rel_out_str, "exit_code": 0}
+    return result
+
+
+def _build_toc(body, lang):
+    """Build a table of contents nav from the headings in `body`.
+
+    Returns the HTML string, or empty string if fewer than 2 entries.
+    The first heading, if it is an h1, is excluded (it is the title).
+    """
+    headings = []
+    for m in re.finditer(r'<h(\d) id="([^"]*)">(.*?)</h\1>', body):
+        level = int(m.group(1))
+        hid = m.group(2)
+        text = re.sub(r'<[^>]+>', '', m.group(3))
+        headings.append((level, hid, text))
+    if not headings:
+        return ""
+    # Exclude the first heading if it is h1 (title)
+    start = 0
+    if headings[0][0] == 1:
+        start = 1
+    entries = headings[start:]
+    if len(entries) < 2:
+        return ""
+    heading_word = "目次" if lang == "ja" else "Contents"
+    lines = ['<nav class="toc">', '<p>%s</p>' % heading_word, "<ul>"]
+    prev_level = entries[0][0]
+    in_nested = False
+    for level, hid, text in entries:
+        if level > prev_level and not in_nested:
+            lines.append("<ul>")
+            in_nested = True
+        elif level <= prev_level and in_nested:
+            lines.append("</ul>")
+            lines.append("</li>")
+            in_nested = False
+        elif in_nested:
+            pass  # stay nested
+        lines.append('<li><a href="#%s">%s</a>' % (hid, text))
+        prev_level = level
+    if in_nested:
+        lines.append("</ul>")
+        lines.append("</li>")
+    # Close remaining <li> tags
+    # Actually each entry opens a <li> — we need to close them.
+    # Let me redo this more carefully.
+    lines = ['<nav class="toc">', '<p>%s</p>' % heading_word, "<ul>"]
+    i = 0
+    while i < len(entries):
+        level, hid, text = entries[i]
+        # Check if next entry is deeper (nested)
+        if i + 1 < len(entries) and entries[i + 1][0] > level:
+            lines.append('<li><a href="#%s">%s</a>' % (hid, text))
+            lines.append("<ul>")
+            # Add nested entries
+            i += 1
+            while i < len(entries) and entries[i][0] > level:
+                lines.append('<li><a href="#%s">%s</a></li>' %
+                             (entries[i][1], entries[i][2]))
+                i += 1
+            lines.append("</ul>")
+            lines.append("</li>")
+        else:
+            lines.append('<li><a href="#%s">%s</a></li>' % (hid, text))
+            i += 1
+    lines.append("</ul>")
+    lines.append("</nav>")
+    return "\n".join(lines)
+
+
+def _insert_toc(body, toc_html):
+    """Insert the TOC after the first h1 heading, or at the start."""
+    m = re.search(r'(<h1[^>]*>.*?</h1>\n)', body)
+    if m:
+        pos = m.end()
+        return body[:pos] + toc_html + "\n" + body[pos:]
+    return toc_html + "\n" + body
 
 
 def _error_dict(command, word):
@@ -9536,7 +9638,7 @@ def _export_site_select(loaded, roots, hops, direction, component,
 def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                  component=False, where=None, exclude=None,
                  on_exists="error", lang="ja", include_frontmatter=False,
-                 copy_attachments=True):
+                 copy_attachments=True, math="raw", toc=False):
     """Export an entire vault (or a selection) as interlinked static HTML.
 
     One ``X.html`` is written per selected ``X.md`` (same rendering as
@@ -9635,8 +9737,13 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                 frontmatter_html = \
                     '<pre class="frontmatter">%s</pre>\n' % fm_escaped
         ctx.source_rel = rel
-        body = render_html_body(body_text, ctx=ctx)
+        body = render_html_body(body_text, ctx=ctx, math=math)
         body = frontmatter_html + body
+        # Table of contents
+        if toc:
+            toc_html = _build_toc(body, lang)
+            if toc_html:
+                body = _insert_toc(body, toc_html)
         title = _html_title_from(body, rel)
         rendered[rel] = body
         titles[rel] = title
@@ -9955,6 +10062,8 @@ def _run_export_site_command(rest, fmt):
     lang = "ja"
     include_frontmatter = False
     copy_attachments = True
+    math = "raw"
+    toc = False
     vault_path = None
     out_dir = None
     json_flag = False
@@ -10044,6 +10153,18 @@ def _run_export_site_command(rest, fmt):
             include_frontmatter = True
             i += 1
             continue
+        if a == "--math":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            math = v
+            i += 2
+            continue
+        if a == "--toc":
+            toc = True
+            i += 1
+            continue
         if a == "--no-attachments":
             copy_attachments = False
             i += 1
@@ -10073,6 +10194,8 @@ def _run_export_site_command(rest, fmt):
         lang=lang,
         include_frontmatter=include_frontmatter,
         copy_attachments=copy_attachments,
+        math=math,
+        toc=toc,
     )
     _emit_export_site(data, out_fmt)
     return data.get("exit_code", 2)
@@ -12050,6 +12173,7 @@ EXPORT_SLIDES_ERROR_WORDS = ("input_not_found", "not_a_directory",
                              "empty_note", "invalid_option")
 
 _SLIDES_STYLE = _HTML_STYLE + (
+    "body{max-width:none;margin:0;padding:0}"
     "main.slides{max-width:none;margin:0;padding:0}"
     ".slide{position:relative;min-height:100vh;display:flex;"
     "flex-direction:column;justify-content:center;"
@@ -12059,7 +12183,8 @@ _SLIDES_STYLE = _HTML_STYLE + (
     ".slide-no{position:absolute;bottom:8px;right:16px;color:#999;"
     "font-size:14px}"
     "@page{size:A4 landscape;margin:0}"
-    "@media print{.slide{break-after:page;min-height:100vh;"
+    "@media print{body{margin:0;padding:0}"
+    ".slide{break-after:page;min-height:100vh;"
     "page-break-after:always}"
     ".slide:last-child{break-after:auto;page-break-after:auto}}"
 )
@@ -12162,7 +12287,8 @@ def _node_lines(text, nodes):
 
 
 def export_slides(vault, path, out_dir, *, split="hr",
-                  on_exists="error", lang="ja", copy_attachments=True):
+                  on_exists="error", lang="ja", copy_attachments=True,
+                  math="raw", toc=None):
     """Render one note as a slide deck in a single HTML file.
 
     The note body (frontmatter and comments stripped) is split into slides
@@ -12171,6 +12297,8 @@ def export_slides(vault, path, out_dir, *, split="hr",
     ``scroll-snap``, ``@page`` and ``break-after`` rules so the deck
     scrolls one slide at a time and prints one slide per page. No script
     or external resource is included."""
+    if toc is not None:
+        return _error_dict("export-slides", "invalid_arguments")
     if split not in EXPORT_SLIDES_SPLIT:
         return _error_dict("export-slides", "invalid_option")
     if on_exists not in EXPORT_SLIDES_ON_EXISTS:
@@ -12236,7 +12364,7 @@ def export_slides(vault, path, out_dir, *, split="hr",
     # Render each slide
     slide_bodies = []
     for st in slide_texts:
-        body = render_html_body(st, ctx)
+        body = render_html_body(st, ctx, math=math)
         slide_bodies.append(body)
 
     # Determine title
@@ -12340,6 +12468,7 @@ def _run_export_slides_command(rest, fmt):
     on_exists = "error"
     lang = "ja"
     copy_attachments = True
+    math = "raw"
     missing_value = False
     i = 0
     while i < len(rest):
@@ -12376,6 +12505,13 @@ def _run_export_slides_command(rest, fmt):
             copy_attachments = False
             i += 1
             continue
+        if a == "--math":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            math = rest[i + 1]
+            i += 2
+            continue
         if a == "--json":
             i += 1
             continue
@@ -12393,7 +12529,7 @@ def _run_export_slides_command(rest, fmt):
         return 2
     data = export_slides(vault_path, note, out_dir, split=split,
                          on_exists=on_exists, lang=lang,
-                         copy_attachments=copy_attachments)
+                         copy_attachments=copy_attachments, math=math)
     if fmt == "json":
         _write_out(_dump_json(data))
         return data.get("exit_code", 2)
