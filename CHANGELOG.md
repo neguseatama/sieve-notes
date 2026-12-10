@@ -1,3 +1,15 @@
+## [0.15.0] - 2026-12-09
+
+### Added
+
+- `export_html` and `export_vault` accept `embeds='expand'` (CLI `--embeds expand`) to inline the body of an embedded note (`![[note]]`, `![[note#heading]]`, `![[note#^block]]`) into the HTML, wrapped in `<div class="embed-note">`. Nested embeds expand up to depth 3; cycles and depth excess keep the `<span class="embed">` form. The `embeds` return value gains `expanded`, `cycle`, `depth_limit` and `fragment_missing` counts.
+- `export_html`, `export_vault` and `export_slides` return a `math` summary when `math='mathml'` is used (`rendered`, `not_rendered`, `reasons`). `docs/math.md` documents the supported notation and the four reason words.
+
+### Fixed
+
+- Image embeds `![[fig.png|300]]` now produce `<img src="..." alt="fig.png" width="300">` instead of leaving the `|300` in the alt text. The alt text defaults to the file name (not the full path). `![alt|300](path)` markdown images follow the same rule.
+- `export_slides` CSS: `body` margin and max-width are zeroed (screen and print), so the first slide starts at the top edge and a 3-slide deck prints as 3 pages.
+
 ## [0.14.1] - 2026-12-09
 
 ### Fixed
