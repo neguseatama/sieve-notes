@@ -1,3 +1,11 @@
+## [0.17.0] - 2026-12-10
+
+### Added
+
+- The `embeds='expand'`, the export `math` summary and `docs/math.md` that the 0.14.1 and 0.15.0 sections described are included in 0.17.0: `export_html` and `export_vault` take `embeds='expand'` (CLI `--embeds expand`) to inline an embedded note (`![[note]]`, `![[note#heading]]`, `![[note#^block]]`) as `<div class="embed-note">` (nested embeds expand up to depth 3; cycles, deeper embeds and missing fragments keep the span form), the `embeds` return value gains `expanded`, `cycle`, `depth_limit` and `fragment_missing`, and `export_html`, `export_vault` and `export_slides` return a `math` summary with `math='mathml'`.
+- `export_epub` and the `export-epub` CLI command export a selection of notes as an EPUB 3 book: one XHTML chapter per note (the void elements closed, the boolean attributes valued, the links pointing at `.xhtml` pages, no backlinks nav), a `nav.xhtml` toc, a `content.opf` with a fixed modified date and a deterministic UUID, the referenced images, and the fixed minimal CSS. Every zip entry is stored uncompressed with a fixed timestamp, so the same input produces byte-identical output on any OS. `docs/export-epub.md` documents the composition and the refusals.
+- `export_vault` accepts `tag_pages=True` (CLI `--tag-pages`): a `tags/index.html` and one `tags/NAME.html` page per tag of the selected notes (the same tag reading as `tags`), a tag nav on every tagged note page, a sitemap link to the tag index, and a `tag_pages` count in the return value. `docs/export-site.md` documents the pages, and `docs/export-slides.md` ships with this version.
+
 ## [0.16.0] - 2026-12-10
 
 ### Added

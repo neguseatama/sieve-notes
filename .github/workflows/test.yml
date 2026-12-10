@@ -27,6 +27,14 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
+      - name: Java for the EPUB check (Ubuntu)
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: epubcheck for the EPUB tests
+        run: python -m pip install epubcheck==5.4.0
       - name: extra public text patterns (repository secret)
         shell: bash
         env:

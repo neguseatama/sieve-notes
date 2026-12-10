@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.16.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.17.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -75,6 +75,11 @@ Command-line tool and library for Markdown note vaults.
                                       per `X.md`, a `sitemap.html`, and a copy
                                       of every referenced attachment; the
                                       original `.md` files are never touched).
+- `export-epub VAULT --out FILE.epub`: writes a selection of notes as an
+                                      EPUB 3 book (one XHTML chapter per
+                                      note, a nav, an OPF package and the
+                                      referenced images; the original `.md`
+                                      files are never touched).
 - `--self-check` : verifies the bundled small sample.
 
 Principles: standard library only, deterministic, observation rather than judgment,
@@ -87,6 +92,7 @@ implemented with the standard library alone.
 import errno
 import fnmatch
 import hashlib
+import io
 import json
 import os
 import posixpath
@@ -94,10 +100,11 @@ import re
 import sys
 import tempfile
 import unicodedata
+import zipfile
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.16.0"
+__version__ = "0.17.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -188,6 +195,10 @@ EXPORT_SITE_ON_EXISTS = ("error", "overwrite")
 EXPORT_SITE_LINK_STATES = ("resolved", "outside", "broken", "ambiguous",
                            "fragment_missing")
 EXPORT_SITE_EMBED_STATES = ("attached", "unresolved")
+EXPORT_SITE_EMBED_EXPAND_STATES = ("expanded", "cycle", "depth_limit",
+                                   "fragment_missing")
+_EMBED_EXPAND_DEPTH = 3
+EXPORT_SITE_EMBEDS = ("keep", "expand")
 EXPORT_SITE_ERROR_WORDS = ("input_not_found", "not_a_directory",
                            "output_exists", "output_inside_vault",
                            "output_collision", "invalid_arguments",
@@ -196,6 +207,7 @@ EXPORT_SITE_IMAGE_EXTS = frozenset(("png", "jpg", "jpeg", "gif", "svg",
                                     "webp"))
 EXPORT_SITE_BACKLINK_HEADINGS = {"ja": "リンク元", "en": "Linked from"}
 EXPORT_SITE_SITEMAP_TITLES = {"ja": "サイトマップ", "en": "Sitemap"}
+EXPORT_SITE_TAG_HEADINGS = {"ja": "タグ", "en": "Tags"}
 
 # ---------------------------------------------------------------- reading
 
@@ -6567,6 +6579,7 @@ def _run_export_html_command(rest, fmt):
     math = "raw"
     toc = False
     aliases = False
+    embeds = "keep"
     missing_value = False
     i = 0
     while i < len(rest):
@@ -6617,6 +6630,13 @@ def _run_export_html_command(rest, fmt):
             aliases = True
             i += 1
             continue
+        if a == "--embeds":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            embeds = rest[i + 1]
+            i += 2
+            continue
         if a.startswith("--"):
             i += 1
             continue
@@ -6631,7 +6651,7 @@ def _run_export_html_command(rest, fmt):
         return 2
     data = export_html(vault_path, note, out_dir, on_exists=on_exists,
                        lang=lang, include_frontmatter=include_frontmatter,
-                       math=math, toc=toc, aliases=aliases)
+                       math=math, toc=toc, aliases=aliases, embeds=embeds)
     _emit_export_html(data, fmt)
     return data.get("exit_code", 2)
 
@@ -8208,35 +8228,51 @@ class _HtmlInlineCtx:
     When passed to ``_html_inline`` (and the block renderers that call it),
     wikilinks and embeds are resolved against the vault and rewritten to
     interlinked HTML; markdown links to selected notes get ``.md`` →
-    ``.html``. The context accumulates link and embed state counts across
-    every page that shares it. The ``source_rel`` attribute is set per
-    page before the body is rendered. With ``aliases``, broken name-only
-    links fall back to the frontmatter ``aliases`` values (see
-    ``_resolve_detailed``).
+    ``link_ext`` (``.html`` by default). The context accumulates link and
+    embed state counts across every page that shares it. The ``source_rel``
+    attribute is set per page before the body is rendered. With ``aliases``,
+    broken name-only links fall back to the frontmatter ``aliases`` values
+    (see ``_resolve_detailed``). With ``embeds='expand'``, a note embed that
+    fills a whole paragraph (or sits where a div is allowed) is inlined as
+    ``<div class="embed-note">``; ``note_text`` carries the body text the
+    expansion reads, ``embed_depth`` and ``embed_chain`` bound the recursion.
     """
     __slots__ = ("vault", "selection", "heading_ids", "image_exts",
-                 "source_rel", "link_counts", "embed_counts", "aliases")
+                 "source_rel", "link_counts", "embed_counts", "aliases",
+                 "link_ext", "embeds", "note_text", "embed_depth",
+                 "embed_chain", "embed_expand_counts", "skip_attachments",
+                 "attachments_skipped")
 
     def __init__(self, vault, selection, heading_ids, image_exts,
-                 aliases=False):
+                 aliases=False, link_ext=".html", embeds="keep",
+                 note_text=None, skip_attachments=False):
         self.vault = vault
         self.selection = selection
         self.heading_ids = heading_ids
         self.image_exts = image_exts
         self.aliases = aliases
+        self.link_ext = link_ext
+        self.embeds = embeds
+        self.note_text = note_text or {}
+        self.embed_depth = 0
+        self.embed_chain = []
+        self.skip_attachments = skip_attachments
+        self.attachments_skipped = 0
         self.source_rel = None
         self.link_counts = {s: 0 for s in EXPORT_SITE_LINK_STATES}
         self.embed_counts = {s: 0 for s in EXPORT_SITE_EMBED_STATES}
+        self.embed_expand_counts = {
+            s: 0 for s in EXPORT_SITE_EMBED_EXPAND_STATES}
 
 
-def _relative_html_path(source_rel, target_rel):
+def _relative_html_path(source_rel, target_rel, ext=".html"):
     """The relative path from a source note to a target note, with the
-    target's ``.md`` suffix replaced by ``.html``."""
+    target's ``.md`` suffix replaced by ``ext``."""
     source_folder = source_rel.rsplit("/", 1)[0] if "/" in source_rel else "."
     target_path = target_rel
     if target_path.lower().endswith(".md"):
         target_path = target_path[:-3]
-    target_path = target_path + ".html"
+    target_path = target_path + ext
     return posixpath.relpath(target_path, source_folder)
 
 
@@ -8294,7 +8330,8 @@ def _render_wikilink_export(content, ctx):
                 _fold_key(fragment), "")
             href = "#" + hid if hid else "#"
         else:
-            rel = _relative_html_path(ctx.source_rel, target_rel)
+            rel = _relative_html_path(ctx.source_rel, target_rel,
+                                      ctx.link_ext)
             if fragment and not is_block_ref:
                 hid = ctx.heading_ids.get(target_rel, {}).get(
                     _fold_key(fragment), "")
@@ -8343,14 +8380,31 @@ def _parse_image_dim(text):
     return None
 
 
-def _render_embed_export(name, ctx):
-    """Render one embed content (between ``![[`` and ``]]``) for export."""
+def _render_embed_export(name, ctx, math="raw", math_stats=None,
+                         allow_div=True):
+    """Render one embed content (between ``![[`` and ``]]``) for export.
+
+    With ``ctx.embeds == 'expand'``, a note embed (``![[note]]``,
+    ``![[note#heading]]``, ``![[note#^block]]``, no ``|`` alias) whose
+    expansion is allowed at this position is inlined as
+    ``<div class="embed-note">``; a cycle, a depth beyond
+    ``_EMBED_EXPAND_DEPTH`` and a missing fragment keep the
+    ``<span class="embed">`` form and are counted in
+    ``ctx.embed_expand_counts``. With ``ctx.skip_attachments``, embeds of
+    attachments outside ``ctx.image_exts`` keep the span form and are
+    counted in ``ctx.attachments_skipped``.
+    """
     if ".." in name:
         ctx.embed_counts["unresolved"] += 1
         return '<span class="embed" data-state="unresolved">%s</span>' % \
             _html_escape(name)
     kind, _path_part, fragment = _classify_link_target(name)
     if kind == "note":
+        if ctx.embeds == "expand" and "|" not in name:
+            expanded = _expand_note_embed(name, ctx, math, math_stats,
+                                          allow_div)
+            if expanded is not None:
+                return expanded
         return '<span class="embed">%s</span>' % _html_escape(name)
     att_rel = _resolve_attachment_rel(name, ctx.source_rel, ctx.vault)
     if att_rel is None:
@@ -8388,20 +8442,140 @@ def _render_embed_export(name, ctx):
         return attrs + ">"
     href_rel = _relative_attachment_path(ctx.source_rel, att_rel)
     href = href_rel + "#" + fragment if fragment else href_rel
+    if ctx.skip_attachments:
+        ctx.attachments_skipped += 1
+        return '<span class="embed">%s</span>' % _html_escape(name)
     ctx.embed_counts["attached"] += 1
     return '<a class="embed" href="%s">%s</a>' % (
         _html_escape(href, with_quote=True),
         _html_escape(name))
 
 
-def _html_inline(text, ctx=None, math="raw", math_stats=None):
+def _expand_note_embed(name, ctx, math, math_stats, allow_div):
+    """The ``<div class="embed-note">`` form of one note embed, or None.
+
+    The target is resolved like a wikilink (with ``aliases``). A missing
+    heading or block ID counts as ``fragment_missing``; a target that is
+    already being expanded (the page itself included) counts as
+    ``cycle``; an expansion that would nest deeper than
+    ``_EMBED_EXPAND_DEPTH`` counts as ``depth_limit``. Every other note
+    embed that cannot expand here returns None and keeps the
+    ``<span class="embed">`` form without a count.
+    """
+    if not allow_div:
+        return None
+    state, target_rel, _reason, _cands = _resolve_detailed(
+        "wikilink", name, ctx.source_rel, ctx.vault, aliases=ctx.aliases)
+    if state == "fragment_missing":
+        ctx.embed_expand_counts["fragment_missing"] += 1
+        return None
+    if state != "resolved" or target_rel is None:
+        return None
+    text = ctx.note_text.get(target_rel)
+    if text is None:
+        return None
+    if target_rel in ctx.embed_chain:
+        ctx.embed_expand_counts["cycle"] += 1
+        return None
+    if ctx.embed_depth + 1 > _EMBED_EXPAND_DEPTH:
+        ctx.embed_expand_counts["depth_limit"] += 1
+        return None
+    body = _embed_body_text(text, name)
+    if body is None:
+        return None
+    ctx.embed_expand_counts["expanded"] += 1
+    ctx.embed_chain.append(target_rel)
+    ctx.embed_depth += 1
+    try:
+        inner = render_html_body(body, ctx=ctx, math=math,
+                                 math_stats=math_stats)
+    finally:
+        ctx.embed_depth -= 1
+        ctx.embed_chain.pop()
+    if inner.endswith("\n"):
+        inner = inner[:-1]
+    return '<div class="embed-note">%s</div>' % inner
+
+
+def _embed_body_text(text, target):
+    """The body text one note embed expands to: the whole body, or the
+    section of one heading, or the block of one block ID. None when the
+    fragment names nothing readable."""
+    _kind, _path_part, fragment = _classify_link_target(target)
+    if not fragment:
+        return text
+    lines = text.split("\n")
+    if fragment.startswith("^"):
+        return _embed_block_lines(lines, fragment[1:])
+    return _embed_section_lines(lines, fragment)
+
+
+def _embed_section_lines(lines, fragment):
+    """The lines of one heading's section: the heading itself and every
+    node before the next heading of the same or a higher level."""
+    nodes, _ = _parse_document("\n".join(lines))
+    key = _fold_key(fragment)
+    start_node = None
+    level = None
+    for node in nodes:
+        if node["type"] != "heading":
+            continue
+        m = _HEADING_RE.match(node["lines"][0])
+        if not m:
+            continue
+        if _fold_key(m.group(2).strip()) == key:
+            start_node = node
+            level = len(m.group(1))
+            break
+    if start_node is None:
+        return None
+    end_line = len(lines)
+    for node in nodes:
+        if node["start"] <= start_node["start"]:
+            continue
+        if node["type"] != "heading":
+            continue
+        m = _HEADING_RE.match(node["lines"][0])
+        if m and len(m.group(1)) <= level:
+            end_line = node["start"] - 1
+            break
+    return "\n".join(lines[start_node["start"] - 1:end_line])
+
+
+def _embed_block_lines(lines, block_id):
+    """The lines of the block one block ID is attached to (the ``^id``
+    marker itself is stripped from the line it ends)."""
+    line_no = None
+    for i, line in enumerate(lines):
+        m = _BLOCK_ID_TAIL_RE.search(line)
+        if m and m.group(1) == block_id:
+            line_no = i + 1
+            break
+    if line_no is None:
+        return None
+    nodes, _ = _parse_document("\n".join(lines))
+    for node in nodes:
+        if node["start"] <= line_no <= node["end"]:
+            out = list(lines[node["start"] - 1:node["end"]])
+            idx = line_no - node["start"]
+            m = _BLOCK_ID_TAIL_RE.search(out[idx])
+            if m:
+                out[idx] = out[idx][:m.start()].rstrip()
+            return "\n".join(out)
+    return lines[line_no - 1]
+
+
+def _html_inline(text, ctx=None, math="raw", math_stats=None,
+                 allow_div=True):
     """Render the inline markdown of one line as HTML.
 
     When ``ctx`` (a ``_HtmlInlineCtx``) is provided, wikilinks and embeds
     are resolved against the vault and rewritten; markdown links to
-    selected notes get ``.md`` → ``.html``. When ``ctx`` is None (the
-    default), wikilinks and embeds become plain spans and markdown links
-    follow the ``_is_href_allowed`` rule — the same behavior as before.
+    selected notes get ``.md`` → ``ctx.link_ext``. When ``ctx`` is None
+    (the default), wikilinks and embeds become plain spans and markdown
+    links follow the ``_is_href_allowed`` rule — the same behavior as
+    before. ``allow_div`` is False inside ``<p>`` and heading elements,
+    where an expanded embed keeps the span form.
     """
     out = []
     i = 0
@@ -8444,7 +8618,8 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None):
             if j != -1:
                 name = text[i + 3:j]
                 if ctx is not None:
-                    out.append(_render_embed_export(name, ctx))
+                    out.append(_render_embed_export(name, ctx, math,
+                                                    math_stats, allow_div))
                 else:
                     out.append('<span class="embed">' +
                                _html_escape(name) + "</span>")
@@ -8511,7 +8686,7 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None):
                         out.append(attrs + ">")
                     else:
                         out.append(_html_inline(img_alt, ctx, math,
-                                                  math_stats))
+                                                  math_stats, allow_div))
                     i = k + 1
                     continue
         if c == "[":
@@ -8547,41 +8722,47 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None):
                                 else:
                                     p, frag = url, ""
                                 if p.lower().endswith(".md"):
-                                    href = p[:-3] + ".html" + frag
+                                    href = p[:-3] + ctx.link_ext + frag
                                 else:
                                     href = url
                         out.append('<a href="%s">%s</a>' % (
                             _html_escape(href, with_quote=True),
-                            _html_inline(link_text, ctx, math, math_stats)))
+                            _html_inline(link_text, ctx, math, math_stats,
+                                         allow_div)))
                     else:
-                        out.append(_html_inline(link_text, ctx, math, math_stats))
+                        out.append(_html_inline(link_text, ctx, math,
+                                                math_stats, allow_div))
                     i = k + 1
                     continue
         if text[i:i + 2] == "**":
             j = text.find("**", i + 2)
             if j != -1:
-                out.append("<strong>" + _html_inline(text[i + 2:j], ctx, math, math_stats) +
+                out.append("<strong>" + _html_inline(text[i + 2:j], ctx, math, math_stats,
+                                                     allow_div) +
                            "</strong>")
                 i = j + 2
                 continue
         if text[i:i + 2] == "~~":
             j = text.find("~~", i + 2)
             if j != -1:
-                out.append("<del>" + _html_inline(text[i + 2:j], ctx, math, math_stats) +
+                out.append("<del>" + _html_inline(text[i + 2:j], ctx, math, math_stats,
+                                                  allow_div) +
                            "</del>")
                 i = j + 2
                 continue
         if text[i:i + 2] == "==":
             j = text.find("==", i + 2)
             if j != -1:
-                out.append("<mark>" + _html_inline(text[i + 2:j], ctx, math, math_stats) +
+                out.append("<mark>" + _html_inline(text[i + 2:j], ctx, math, math_stats,
+                                                   allow_div) +
                            "</mark>")
                 i = j + 2
                 continue
         if c == "*":
             j = text.find("*", i + 1)
             if j != -1:
-                out.append("<em>" + _html_inline(text[i + 1:j], ctx, math, math_stats) + "</em>")
+                out.append("<em>" + _html_inline(text[i + 1:j], ctx, math, math_stats,
+                                                 allow_div) + "</em>")
                 i = j + 1
                 continue
         if c == "#" and (i == 0 or text[i - 1].isspace()):
@@ -8786,13 +8967,15 @@ def _html_render_callout(node, seen, ctx=None, math="raw", math_stats=None):
     out = ['<div class="callout" data-type="%s">' % _html_escape(
         callout_type, with_quote=True)]
     if title:
-        out.append('<p class="callout-title">%s</p>' % _html_inline(title, ctx, math, math_stats))
+        out.append('<p class="callout-title">%s</p>' % _html_inline(
+            title, ctx, math, math_stats, False))
     for line in node["lines"][1:]:
         if not line.startswith(">"):
             continue
         body = line[1:].lstrip()
         if body:
-            out.append("<p>%s</p>" % _html_inline(body, ctx, math, math_stats))
+            out.append("<p>%s</p>" % _html_inline(body, ctx, math,
+                                                 math_stats, False))
     out.append("</div>")
     return out
 
@@ -8805,7 +8988,8 @@ def _html_render_quote(node, ctx=None, math="raw", math_stats=None):
             continue
         body = line[1:].lstrip()
         if body:
-            out.append("<p>%s</p>" % _html_inline(body, ctx, math, math_stats))
+            out.append("<p>%s</p>" % _html_inline(body, ctx, math,
+                                                  math_stats, False))
     out.append("</blockquote>")
     return out
 
@@ -9415,6 +9599,14 @@ MATHML_REASON_WORDS = ("unsupported_command", "unsupported_environment",
                        "unbalanced", "empty")
 
 
+def _new_math_stats():
+    """A fresh math summary dict (the shape the exports return)."""
+    return {"rendered": 0, "not_rendered": 0,
+            "reasons": {"empty": 0, "unbalanced": 0,
+                        "unsupported_command": 0,
+                        "unsupported_environment": 0}}
+
+
 def latex_to_mathml(latex, *, display=False):
     """Convert a LaTeX math expression to MathML.
 
@@ -9518,7 +9710,10 @@ def _html_inline_math_replacement(latex_text, math_stats, display=False):
             latex_text, with_quote=True)
 
 
-def render_html_body(text, ctx=None, *, math="raw"):
+_SOLO_EMBED_RE = re.compile(r"!\[\[([^\]]*)\]\]")
+
+
+def render_html_body(text, ctx=None, *, math="raw", math_stats=None):
     """Render a note body to a self-contained HTML fragment.
 
     The fragment carries no ``<html>``, ``<head>`` or ``<body>`` element.
@@ -9535,17 +9730,18 @@ def render_html_body(text, ctx=None, *, math="raw"):
 
     When ``math`` is ``"mathml"``, inline ``$...$`` and display
     ``$$...$$`` math are converted to MathML (rendered expressions only;
-    unrendered ones keep the raw form).
+    unrendered ones keep the raw form); the counts accumulate into
+    ``math_stats`` when one is passed.
     """
     norm = _normalize_text(text)
     nodes, _ = _parse_document(norm)
     out = []
     seen_ids = set()
-    math_stats = ({"rendered": 0, "not_rendered": 0,
-                   "reasons": {"empty": 0, "unbalanced": 0,
-                               "unsupported_command": 0,
-                               "unsupported_environment": 0}}
-                  if math == "mathml" else None)
+    if math == "mathml":
+        if math_stats is None:
+            math_stats = _new_math_stats()
+    else:
+        math_stats = None
     i = 0
     while i < len(nodes):
         node = nodes[i]
@@ -9567,11 +9763,19 @@ def render_html_body(text, ctx=None, *, math="raw"):
             heading_id = _html_heading_id(text_part, seen_ids)
             out.append('<h%d id="%s">%s</h%d>' % (
                 level, _html_escape(heading_id, with_quote=True),
-                _html_inline(text_part, ctx, math, math_stats), level))
+                _html_inline(text_part, ctx, math, math_stats, False),
+                level))
         elif ntype == "paragraph":
             body = " ".join(line.strip() for line in node["lines"])
+            if ctx is not None and ctx.embeds == "expand":
+                solo = _SOLO_EMBED_RE.fullmatch(body)
+                if solo:
+                    out.append(_render_embed_export(
+                        solo.group(1), ctx, math, math_stats))
+                    i += 1
+                    continue
             out.append("<p>%s</p>" % _html_inline(
-                body, ctx, math, math_stats))
+                body, ctx, math, math_stats, False))
         elif ntype == "code":
             out.extend(_html_render_code(node))
         elif ntype == "math":
@@ -9652,7 +9856,7 @@ def _html_alias_path(out_path, base_dir):
 
 def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
                 include_frontmatter=False, math="raw", toc=False,
-                aliases=False):
+                aliases=False, embeds="keep"):
     """Render one note to a self-contained HTML file.
 
     The output path is `out_dir / note` with the `.md` suffix replaced by
@@ -9663,15 +9867,23 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
     same input always produces byte-identical output.
 
     ``math`` is ``"raw"`` (default) or ``"mathml"`` (converts LaTeX to
-    MathML). ``toc=True`` inserts a table of contents after the first
+    MathML; with ``mathml`` the return value also carries the ``math``
+    summary). ``toc=True`` inserts a table of contents after the first
     heading (when there are 2+ entries). With ``aliases=True``, a
     name-only link that no file name matches falls back to the frontmatter
     ``aliases`` values, so an alias link points at the page of the owning
-    note (the written display text is kept).
+    note (the written display text is kept). ``embeds`` is ``"keep"``
+    (default) or ``"expand"``: with ``expand`` a note embed
+    (``![[note]]``, ``![[note#heading]]``, ``![[note#^block]]``) that
+    fills a whole paragraph is inlined as ``<div class="embed-note">``,
+    nested embeds expand up to depth 3, and cycles, deeper embeds and
+    missing fragments keep the ``<span class="embed">`` form.
     """
     if on_exists not in EXPORT_HTML_ON_EXISTS:
         return _error_dict("export-html", "invalid_option")
     if math not in ("raw", "mathml"):
+        return _error_dict("export-html", "invalid_option")
+    if embeds not in EXPORT_SITE_EMBEDS:
         return _error_dict("export-html", "invalid_option")
     root = Path(vault)
     if not root.exists():
@@ -9714,9 +9926,15 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
             heading_ids[note] = _compute_heading_id_map(n["headings"])
             break
     ctx = _HtmlInlineCtx(loaded["index"], selected, heading_ids,
-                         EXPORT_SITE_IMAGE_EXTS, aliases=aliases)
+                         EXPORT_SITE_IMAGE_EXTS, aliases=aliases,
+                         embeds=embeds,
+                         note_text={n["rel"]: "\n".join(n["lines"])
+                                    for n in loaded["notes"]})
     ctx.source_rel = note
-    body = render_html_body(body_text, ctx=ctx, math=math)
+    ctx.embed_chain = [note]
+    math_stats = _new_math_stats() if math == "mathml" else None
+    body = render_html_body(body_text, ctx=ctx, math=math,
+                            math_stats=math_stats)
     body = frontmatter_html + body
     # Table of contents
     if toc:
@@ -9743,6 +9961,8 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
     rel_out_str = out_path.relative_to(out_root).as_posix()
     result = {"notes_version": NOTES_VERSION, "command": "export-html",
               "path": rel_out_str, "exit_code": 0}
+    if math == "mathml":
+        result["math"] = math_stats
     return result
 
 
@@ -9845,8 +10065,9 @@ def _compute_heading_id_map(heading_texts):
 
 
 def _export_site_select(loaded, roots, hops, direction, component,
-                        where, exclude, aliases=False):
-    """The selection phase of export_vault.
+                        where, exclude, aliases=False,
+                        command="export-site"):
+    """The selection phase of export_vault (and export_epub).
 
     Returns (selected_set, error_dict). When roots is None the selection
     starts from every readable note; otherwise the roots must each be a
@@ -9862,10 +10083,10 @@ def _export_site_select(loaded, roots, hops, direction, component,
         root_set = set()
         for r in roots:
             if r not in notes_by_rel:
-                return None, _error_dict("export-site", "invalid_option")
+                return None, _error_dict(command, "invalid_option")
             root_set.add(r)
     if not root_set:
-        return None, _error_dict("export-site", "invalid_option")
+        return None, _error_dict(command, "invalid_option")
 
     rows = _resolved_rows(loaded, aliases=aliases)
     outgoing = {}
@@ -9920,7 +10141,7 @@ def _export_site_select(loaded, roots, hops, direction, component,
         for text in where:
             word, arg, reason = _parse_predicate(text)
             if reason is not None:
-                return None, _error_dict("export-site", "invalid_option")
+                return None, _error_dict(command, "invalid_option")
             specs.append((word, arg))
         matchers, _rows = _predicate_matchers(loaded, specs,
                                               aliases=aliases)
@@ -9931,7 +10152,7 @@ def _export_site_select(loaded, roots, hops, direction, component,
     if exclude:
         selected -= set(exclude)
     if not selected:
-        return None, _error_dict("export-site", "invalid_option")
+        return None, _error_dict(command, "invalid_option")
     return selected, None
 
 
@@ -9939,7 +10160,7 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                  component=False, where=None, exclude=None,
                  on_exists="error", lang="ja", include_frontmatter=False,
                  copy_attachments=True, math="raw", toc=False,
-                 aliases=False):
+                 aliases=False, embeds="keep", tag_pages=False):
     """Export an entire vault (or a selection) as interlinked static HTML.
 
     One ``X.html`` is written per selected ``X.md`` (same rendering as
@@ -9956,11 +10177,26 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     matches falls back to the frontmatter ``aliases`` values: the link
     counts and the backlinks follow the resolution, an alias link points
     at the page of the owning note, and the selection expansion follows it
-    like any resolved link.
+    like any resolved link. With ``embeds='expand'``, a note embed that
+    fills a whole paragraph is inlined as ``<div class="embed-note">`
+    (nested embeds up to depth 3; cycles, deeper embeds and missing
+    fragments keep the span form), and the ``embeds`` return value gains
+    the ``expanded``, ``cycle``, ``depth_limit`` and ``fragment_missing``
+    counts. With ``math='mathml'``, the return value also carries the
+    ``math`` summary of all pages. With ``tag_pages=True``, a
+    ``tags/index.html`` and one ``tags/NAME.html`` page per tag of the
+    selected notes are added (the same tag rules as ``tags_vault``), every
+    tagged note page carries a ``<nav class="note-tags">`` before the
+    backlinks nav, the sitemap links the tag index, and the return value
+    carries ``tag_pages`` (the number of tag pages without the index).
     """
     if on_exists == "alias":
         return _error_dict("export-site", "invalid_arguments")
     if on_exists not in EXPORT_SITE_ON_EXISTS:
+        return _error_dict("export-site", "invalid_option")
+    if math not in ("raw", "mathml"):
+        return _error_dict("export-site", "invalid_option")
+    if embeds not in EXPORT_SITE_EMBEDS:
         return _error_dict("export-site", "invalid_option")
     if direction not in PACK_DIRECTIONS:
         return _error_dict("export-site", "invalid_option")
@@ -9997,6 +10233,15 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         return err
     selected_list = _fold_sorted(selected)
 
+    # the tags of the selected notes (the same reading tags_vault uses)
+    tag_word = EXPORT_SITE_TAG_HEADINGS.get(
+        lang, EXPORT_SITE_TAG_HEADINGS["ja"])
+    tag_notes = {}
+    if tag_pages:
+        for rel in selected_list:
+            for key in notes_by_rel[rel]["tag_data"]["names"]:
+                tag_notes.setdefault(key, []).append(rel)
+
     # heading ID maps per selected note (for heading fragment hrefs)
     heading_ids = {}
     for rel in selected_list:
@@ -10016,7 +10261,11 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                 backlinks[target].add(src)
 
     ctx = _HtmlInlineCtx(loaded["index"], selected, heading_ids,
-                         EXPORT_SITE_IMAGE_EXTS, aliases=aliases)
+                         EXPORT_SITE_IMAGE_EXTS, aliases=aliases,
+                         embeds=embeds,
+                         note_text={n["rel"]: "\n".join(n["lines"])
+                                    for n in loaded["notes"]})
+    math_stats = _new_math_stats() if math == "mathml" else None
 
     # pass 1: render each body and compute the title
     rendered = {}
@@ -10043,7 +10292,10 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                 frontmatter_html = \
                     '<pre class="frontmatter">%s</pre>\n' % fm_escaped
         ctx.source_rel = rel
-        body = render_html_body(body_text, ctx=ctx, math=math)
+        ctx.embed_chain = [rel]
+        ctx.embed_depth = 0
+        body = render_html_body(body_text, ctx=ctx, math=math,
+                                math_stats=math_stats)
         body = frontmatter_html + body
         # Table of contents
         if toc:
@@ -10061,6 +10313,20 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     for rel in selected_list:
         body = rendered[rel]
         title = titles[rel]
+        if tag_pages:
+            keys = notes_by_rel[rel]["tag_data"]["names"]
+            if keys:
+                folder = rel.rsplit("/", 1)[0] if "/" in rel else "."
+                items = ""
+                for key in keys:
+                    href = posixpath.relpath("tags/" + key + ".html",
+                                             folder)
+                    items += '<li><a href="%s">%s</a></li>' % (
+                        _html_escape(href, with_quote=True),
+                        _html_escape(key))
+                body = body + ('<nav class="note-tags"><p>%s</p><ul>%s'
+                               '</ul></nav>' % (_html_escape(tag_word),
+                                               items))
         bl_sources = sorted(backlinks[rel])
         if bl_sources:
             bl_lines = ['<nav class="backlinks"><p>%s</p><ul>'
@@ -10091,6 +10357,9 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         sm_lines.append('<li><a href="%s">%s</a></li>' % (
             _html_escape(page_path, with_quote=True),
             _html_escape(title)))
+    if tag_pages:
+        sm_lines.append('<li><a href="tags/index.html">%s</a></li>' % (
+            _html_escape(tag_word)))
     sm_lines.append("</ul>")
     sm_body = "\n".join(sm_lines) + "\n"
     sitemap_doc = _html_build_document(sm_body, sitemap_title, lang)
@@ -10117,6 +10386,48 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                     return _error_dict("export-site", "input_not_found")
 
     # build the full file list and check on_exists before writing anything
+    if tag_pages:
+        if "index" in tag_notes:
+            # the tag page of the tag named index would overwrite the
+            # tags index itself
+            return _error_dict("export-site", "output_collision")
+        existing_paths = set(pages)
+        existing_paths.add("sitemap.html")
+        if copy_attachments:
+            existing_paths.update(attachments)
+        folded_seen = {p.casefold(): p for p in existing_paths}
+        for key in sorted(tag_notes):
+            path = "tags/" + key + ".html"
+            folded = path.casefold()
+            if folded in folded_seen:
+                return _error_dict("export-site", "output_collision")
+            folded_seen[folded] = path
+        index_lines = ["<h1>%s</h1>" % _html_escape(tag_word), "<ul>"]
+        for key in sorted(tag_notes):
+            index_lines.append('<li><a href="%s">%s</a> (%d)</li>' % (
+                _html_escape(key + ".html", with_quote=True),
+                _html_escape(key), len(tag_notes[key])))
+        index_lines.append("</ul>")
+        pages["tags/index.html"] = _html_build_document(
+            "\n".join(index_lines) + "\n", tag_word,
+            lang).encode("utf-8")
+        for key in sorted(tag_notes):
+            folder = "tags/" + key.rsplit("/", 1)[0] if "/" in key \
+                else "tags"
+            lines = ["<h1>#%s</h1>" % _html_escape(key), "<ul>"]
+            for note_rel in tag_notes[key]:
+                page_path = note_rel[:-3] + ".html" \
+                    if note_rel.lower().endswith(".md") \
+                    else note_rel + ".html"
+                lines.append('<li><a href="%s">%s</a></li>' % (
+                    _html_escape(posixpath.relpath(page_path, folder),
+                                 with_quote=True),
+                    _html_escape(titles.get(note_rel,
+                                            _note_name(note_rel)))))
+            lines.append("</ul>")
+            pages["tags/" + key + ".html"] = _html_build_document(
+                "\n".join(lines) + "\n", "#" + key,
+                lang).encode("utf-8")
     output_files = dict(pages)
     if copy_attachments:
         for att_rel, content in attachments.items():
@@ -10147,18 +10458,379 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     manifest_sha = hashlib.sha256(
         "".join(manifest_text_parts).encode("utf-8")).hexdigest()
 
-    return {
+    embeds_out = dict(ctx.embed_counts)
+    if embeds == "expand":
+        embeds_out.update(ctx.embed_expand_counts)
+    result = {
         "notes_version": NOTES_VERSION,
         "command": "export-site",
         "pages": len(selected_list),
         "attachments": len(attachments) if copy_attachments else 0,
         "links": dict(ctx.link_counts),
-        "embeds": dict(ctx.embed_counts),
+        "embeds": embeds_out,
         "files": files_sorted,
         "manifest": manifest,
         "manifest_sha256": manifest_sha,
         "exit_code": 0,
     }
+    if math == "mathml":
+        result["math"] = math_stats
+    if tag_pages:
+        result["tag_pages"] = len(tag_notes)
+    return result
+
+
+# ---- 0.17.0: the EPUB export (export_epub)
+#
+# `export_epub(vault, out_path, ...)` writes a selection of notes as an
+# EPUB 3 book: one XHTML chapter per selected note, a nav, an OPF package
+# and the referenced images, written as an uncompressed zip with fixed
+# metadata. The same input always produces byte-identical output.
+
+EXPORT_EPUB_ON_EXISTS = ("error", "overwrite", "alias")
+EXPORT_EPUB_ERROR_WORDS = EXPORT_SITE_ERROR_WORDS
+_EPUB_MIMETYPE = "application/epub+zip"
+_EPUB_MODIFIED = "2000-01-01T00:00:00Z"
+_EPUB_IMAGE_MEDIA = {"png": "image/png", "jpg": "image/jpeg",
+                     "jpeg": "image/jpeg", "gif": "image/gif",
+                     "svg": "image/svg+xml", "webp": "image/webp"}
+_EPUB_CONTAINER = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+    '<container version="1.0" '
+    'xmlns="urn:oasis:names:tc:opendocument:xmlns:container">\n'
+    "  <rootfiles>\n"
+    '    <rootfile full-path="OEBPS/content.opf" '
+    'media-type="application/oebps-package+xml"/>\n'
+    "  </rootfiles>\n"
+    "</container>\n")
+
+
+def _html_to_xhtml(html):
+    """Close the void elements and give the boolean attributes their
+    values, so the export HTML becomes well-formed XML."""
+    html = html.replace('<input type="checkbox" disabled checked>',
+                        '<input type="checkbox" disabled="disabled" '
+                        'checked="checked"/>')
+    html = html.replace('<input type="checkbox" disabled>',
+                        '<input type="checkbox" disabled="disabled"/>')
+    html = re.sub(r"<img ([^>]*?)>", r"<img \1/>", html)
+    html = html.replace("<hr>", "<hr/>")
+    return html
+
+
+def _epub_chapter_document(body, title, lang, css_href):
+    """One chapter as EPUB 3 XHTML (no XML declaration, no script, no
+    external resource)."""
+    esc_lang = _html_escape(lang, with_quote=True)
+    return ("<!DOCTYPE html>\n"
+            '<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="%s" '
+            'lang="%s">\n'
+            "<head>\n"
+            '<meta charset="utf-8"/>\n'
+            "<title>%s</title>\n"
+            '<link rel="stylesheet" type="text/css" href="%s"/>\n'
+            "</head>\n"
+            "<body>\n"
+            "%s"
+            "</body>\n"
+            "</html>\n") % (esc_lang, esc_lang,
+                            _html_escape(title, with_quote=True),
+                            _html_escape(css_href, with_quote=True), body)
+
+
+def _epub_nav_document(title, lang, chapters):
+    """The EPUB nav (the toc). The chapter titles are the only note
+    content it carries."""
+    esc_lang = _html_escape(lang, with_quote=True)
+    lines = ["<!DOCTYPE html>",
+             '<html xmlns="http://www.w3.org/1999/xhtml" '
+             'xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="%s" '
+             'lang="%s">' % (esc_lang, esc_lang),
+             "<head>",
+             '<meta charset="utf-8"/>',
+             "<title>%s</title>" % _html_escape(title, with_quote=True),
+             "</head>",
+             "<body>",
+             '<nav epub:type="toc">',
+             "<ol>"]
+    for href, text in chapters:
+        lines.append('<li><a href="%s">%s</a></li>' % (
+            _html_escape(href, with_quote=True), _html_escape(text)))
+    lines += ["</ol>", "</nav>", "</body>", "</html>"]
+    return "\n".join(lines) + "\n"
+
+
+def _epub_opf(uuid, title, lang, chapter_items, image_items, spine_ids):
+    """The OPF package document of the EPUB (the fixed modified date, no
+    note body)."""
+    lines = ['<?xml version="1.0" encoding="UTF-8"?>',
+             '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" '
+             'unique-identifier="pub-id">',
+             '  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">',
+             '    <dc:identifier id="pub-id">urn:uuid:%s</dc:identifier>'
+             % uuid,
+             "    <dc:title>%s</dc:title>" % _html_escape(title),
+             "    <dc:language>%s</dc:language>" % _html_escape(lang),
+             '    <meta property="dcterms:modified">%s</meta>'
+             % _EPUB_MODIFIED,
+             "  </metadata>",
+             "  <manifest>",
+             '    <item id="nav" href="nav.xhtml" '
+             'media-type="application/xhtml+xml" properties="nav"/>',
+             '    <item id="css" href="style.css" media-type="text/css"/>']
+    lines.extend(chapter_items)
+    lines.extend(image_items)
+    lines.append("  </manifest>")
+    lines.append("  <spine>")
+    lines.extend(spine_ids)
+    lines.append("  </spine>")
+    lines.append("</package>")
+    return "\n".join(lines) + "\n"
+
+
+def _epub_uuid(title, lang, chapters, images):
+    """The deterministic UUID of the book: the SHA-256 of the metadata,
+    the chapter bytes and the image bytes, shaped into a version 5 UUID."""
+    h = hashlib.sha256()
+    h.update(b"sieve-notes-epub\x00")
+    h.update(title.encode("utf-8") + b"\x00")
+    h.update(lang.encode("utf-8") + b"\x00")
+    for name, data in chapters:
+        h.update(name.encode("utf-8") + b"\x00" + data + b"\x00")
+    for name, data in images:
+        h.update(name.encode("utf-8") + b"\x00" + data + b"\x00")
+    raw = bytearray(h.digest()[:16])
+    raw[6] = (raw[6] & 0x0F) | 0x50
+    raw[8] = (raw[8] & 0x3F) | 0x80
+    text = raw.hex()
+    return "%s-%s-%s-%s-%s" % (text[:8], text[8:12], text[12:16],
+                               text[16:20], text[20:32])
+
+
+def _epub_zip_bytes(entries):
+    """The zip file bytes of the EPUB: every entry stored (uncompressed),
+    with the fixed 1980 timestamp, fixed external attributes and no extra
+    fields, so the bytes never depend on the OS or the zlib version."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for name, data in entries:
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_STORED
+            info.external_attr = 0o644 << 16
+            info.create_system = 3
+            zf.writestr(info, data)
+    return buf.getvalue()
+
+
+def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
+                component=False, where=None, exclude=None, title=None,
+                lang="ja", include_frontmatter=False, math="raw",
+                aliases=False, on_exists="error"):
+    """Export a selection of notes as an EPUB 3 book.
+
+    One XHTML chapter per selected note (the same rendering as
+    ``export_vault``, made XML: the void elements are closed, the boolean
+    attributes carry values, the links point at ``.xhtml`` pages, and the
+    backlinks nav is omitted), a ``nav.xhtml`` toc, a ``content.opf``
+    package and the image attachments the selected notes embed (other
+    attachments stay text and are counted in ``attachments_skipped``).
+    The selection reuses the ``export_vault`` logic; the chapter order is
+    the ascending note path (NFC). ``out_path`` is the ``.epub`` file (it
+    must sit outside the vault); ``on_exists`` is ``error`` (the default),
+    ``overwrite`` or ``alias`` (a ``-2`` suffix on the stem). The zip
+    carries every entry uncompressed with the fixed 1980 timestamp, so the
+    same input always produces byte-identical output on any OS. With
+    ``math='mathml'`` the return value carries the ``math`` summary of all
+    chapters.
+    """
+    if on_exists not in EXPORT_EPUB_ON_EXISTS:
+        return _error_dict("export-epub", "invalid_option")
+    if math not in ("raw", "mathml"):
+        return _error_dict("export-epub", "invalid_option")
+    if direction not in PACK_DIRECTIONS:
+        return _error_dict("export-epub", "invalid_option")
+    if hops < 0 or not isinstance(hops, int) or isinstance(hops, bool):
+        return _error_dict("export-epub", "invalid_option")
+    if not str(out_path).lower().endswith(".epub") or \
+            str(out_path).rstrip("/").endswith("/"):
+        return _error_dict("export-epub", "invalid_arguments")
+    root = Path(vault)
+    if not root.exists():
+        return _error_dict("export-epub", "input_not_found")
+    if not root.is_dir():
+        return _error_dict("export-epub", "not_a_directory")
+    out_file = Path(out_path)
+    out_file_abs = os.path.abspath(out_file)
+    vault_root_abs = os.path.abspath(root)
+    if out_file_abs == vault_root_abs or \
+            out_file_abs.startswith(vault_root_abs + os.sep):
+        return _error_dict("export-epub", "output_inside_vault")
+    if out_file.is_dir():
+        return _error_dict("export-epub", "output_exists")
+
+    loaded = _load_vault(vault)
+    notes_by_rel = {n["rel"]: n for n in loaded["notes"]}
+    selected, err = _export_site_select(loaded, roots, hops, direction,
+                                        component, where, exclude,
+                                        aliases=aliases,
+                                        command="export-epub")
+    if err is not None:
+        return err
+    selected_list = _fold_sorted(selected)
+
+    heading_ids = {}
+    for rel in selected_list:
+        heading_ids[rel] = _compute_heading_id_map(
+            notes_by_rel[rel]["headings"])
+    ctx = _HtmlInlineCtx(loaded["index"], selected, heading_ids,
+                         EXPORT_SITE_IMAGE_EXTS, aliases=aliases,
+                         link_ext=".xhtml", skip_attachments=True)
+    math_stats = _new_math_stats() if math == "mathml" else None
+
+    chapters = {}
+    titles = {}
+    chapter_bytes = []
+    for rel in selected_list:
+        p = root.joinpath(*rel.split("/"))
+        data, reason = _read_note_bytes(p, DEFAULT_MAX_FILE_BYTES)
+        if reason is not None:
+            return _error_dict("export-epub", "input_not_found")
+        text, decode_reason = _decode_policy(data)
+        if decode_reason is not None:
+            return _error_dict("export-epub", "input_not_found")
+        text = _normalize_text(text)
+        body_text = text
+        frontmatter_html = ""
+        region = _frontmatter_region(text.split("\n"))
+        if region is not None:
+            lines = text.split("\n")
+            fm_lines = lines[region[0]:region[1] + 1]
+            body_text = "\n".join(lines[region[1] + 1:])
+            if include_frontmatter:
+                fm_raw = "\n".join(fm_lines)
+                fm_escaped = _html_escape(fm_raw)
+                frontmatter_html = \
+                    '<pre class="frontmatter">%s</pre>\n' % fm_escaped
+        ctx.source_rel = rel
+        ctx.embed_chain = [rel]
+        ctx.embed_depth = 0
+        body = render_html_body(body_text, ctx=ctx, math=math,
+                                math_stats=math_stats)
+        body = frontmatter_html + body
+        page_title = _html_title_from(body, rel)
+        titles[rel] = page_title
+        name = rel[:-3] + ".xhtml" if rel.lower().endswith(".md") \
+            else rel + ".xhtml"
+        css_href = posixpath.relpath("style.css",
+                                     posixpath.dirname(name) or ".")
+        document = _epub_chapter_document(_html_to_xhtml(body), page_title,
+                                          lang, css_href)
+        entry = "OEBPS/" + name
+        chapters[entry] = document.encode("utf-8")
+        chapter_bytes.append((entry, chapters[entry]))
+
+    images = {}
+    for note in loaded["notes"]:
+        src = note["rel"]
+        if src not in selected:
+            continue
+        for _line_no, link_type, raw_target in note["links"]:
+            if link_type != "embed":
+                continue
+            if ".." in raw_target:
+                continue
+            att_rel = _resolve_attachment_rel(raw_target, src,
+                                              loaded["index"])
+            if att_rel is None:
+                continue
+            ext = att_rel.rsplit(".", 1)[-1].lower() if "." in att_rel \
+                else ""
+            if ext not in EXPORT_SITE_IMAGE_EXTS:
+                continue
+            if att_rel not in images:
+                p = root.joinpath(*att_rel.split("/"))
+                try:
+                    images[att_rel] = p.read_bytes()
+                except OSError:
+                    return _error_dict("export-epub", "input_not_found")
+
+    oebps = dict(chapters)
+    for att_rel in sorted(images):
+        oebps["OEBPS/" + att_rel] = images[att_rel]
+    seen_names = {}
+    for name in list(oebps) + ["OEBPS/content.opf", "OEBPS/nav.xhtml",
+                               "OEBPS/style.css"]:
+        folded = name.casefold()
+        if folded in seen_names:
+            return _error_dict("export-epub", "output_collision")
+        seen_names[folded] = name
+
+    book_title = title if title else \
+        root.name or Path(os.path.abspath(root)).name
+    nav_chapters = []
+    for rel in selected_list:
+        name = rel[:-3] + ".xhtml" if rel.lower().endswith(".md") \
+            else rel + ".xhtml"
+        nav_chapters.append((name, titles[rel]))
+    image_list = [("OEBPS/" + a, b) for a, b in sorted(images.items())]
+    uuid = _epub_uuid(book_title, lang, chapter_bytes, image_list)
+    chapter_items = []
+    spine_ids = []
+    for i, rel in enumerate(selected_list, 1):
+        name = rel[:-3] + ".xhtml" if rel.lower().endswith(".md") \
+            else rel + ".xhtml"
+        props = ' properties="mathml"' \
+            if b"<math" in chapters["OEBPS/" + name] else ""
+        cid = "chap%d" % i
+        chapter_items.append('    <item id="%s" href="%s" '
+                             'media-type="application/xhtml+xml"%s/>' % (
+                                 cid, _html_escape(name, with_quote=True),
+                                 props))
+        spine_ids.append('    <itemref idref="%s"/>' % cid)
+    image_items = []
+    for i, att_rel in enumerate(sorted(images), 1):
+        ext = att_rel.rsplit(".", 1)[-1].lower()
+        image_items.append('    <item id="img%d" href="%s" '
+                           'media-type="%s"/>' % (
+                               i, _html_escape(att_rel, with_quote=True),
+                               _EPUB_IMAGE_MEDIA[ext]))
+    opf_doc = _epub_opf(uuid, book_title, lang, chapter_items, image_items,
+                        spine_ids)
+    nav_doc = _epub_nav_document(book_title, lang, nav_chapters)
+    oebps["OEBPS/content.opf"] = opf_doc.encode("utf-8")
+    oebps["OEBPS/nav.xhtml"] = nav_doc.encode("utf-8")
+    oebps["OEBPS/style.css"] = _HTML_STYLE.encode("utf-8")
+
+    entries = [("mimetype", _EPUB_MIMETYPE.encode("ascii")),
+               ("META-INF/container.xml", _EPUB_CONTAINER.encode("utf-8"))]
+    entries.extend(sorted(oebps.items()))
+
+    if out_file.exists() or (out_file.parent.exists() and
+                             out_file.name.casefold() in
+                             _html_spelling_list(out_file.parent)):
+        if on_exists == "error":
+            return _error_dict("export-epub", "output_exists")
+        if on_exists == "alias":
+            out_file = _html_alias_path(out_file, out_file.parent)
+        # overwrite: keep out_file
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    data = _epub_zip_bytes(entries)
+    out_file.write_bytes(data)
+    result = {
+        "notes_version": NOTES_VERSION,
+        "command": "export-epub",
+        "chapters": len(selected_list),
+        "attachments": len(images),
+        "attachments_skipped": ctx.attachments_skipped,
+        "links": dict(ctx.link_counts),
+        "embeds": dict(ctx.embed_counts),
+        "path": out_file.name,
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "exit_code": 0,
+    }
+    if math == "mathml":
+        result["math"] = math_stats
+    return result
 
 
 def _dump_json(data) -> bytes:
@@ -10356,8 +11028,10 @@ def _emit_export_site(data, fmt):
     embed_parts = " ".join(f"{k}={embeds[k]}" for k in EXPORT_SITE_EMBED_STATES)
     line = (f"pages {data['pages']} attachments {data['attachments']} "
             f"links {link_parts} embeds {embed_parts} "
-            f"files {len(data['files'])}\n")
-    _write_out(line.encode("utf-8"))
+            f"files {len(data['files'])}")
+    if "tag_pages" in data:
+        line += f" tag_pages {data['tag_pages']}"
+    _write_out((line + "\n").encode("utf-8"))
 
 
 def _run_export_site_command(rest, fmt):
@@ -10375,6 +11049,8 @@ def _run_export_site_command(rest, fmt):
     math = "raw"
     toc = False
     aliases = False
+    embeds = "keep"
+    tag_pages = False
     vault_path = None
     out_dir = None
     json_flag = False
@@ -10484,6 +11160,18 @@ def _run_export_site_command(rest, fmt):
             aliases = True
             i += 1
             continue
+        if a == "--embeds":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            embeds = v
+            i += 2
+            continue
+        if a == "--tag-pages":
+            tag_pages = True
+            i += 1
+            continue
         if a.startswith("--"):
             i += 1
             continue
@@ -10512,8 +11200,193 @@ def _run_export_site_command(rest, fmt):
         math=math,
         toc=toc,
         aliases=aliases,
+        embeds=embeds,
+        tag_pages=tag_pages,
     )
     _emit_export_site(data, out_fmt)
+    return data.get("exit_code", 2)
+
+
+def _emit_export_epub(data, fmt):
+    """Print the export-epub result (or a closed-vocabulary error).
+
+    The text form is a one-line summary with the counts; the JSON form is
+    the full return dict. No note content is emitted."""
+    if data.get("error"):
+        if fmt == "json":
+            _write_out(_dump_json(data))
+        else:
+            _write_out((f"sieve-notes: error: {data['error']}\n"
+                        ).encode("utf-8"))
+        return
+    if fmt == "json":
+        _write_out(_dump_json(data))
+        return
+    _write_out((f"chapters {data['chapters']} attachments "
+                f"{data['attachments']} attachments_skipped "
+                f"{data['attachments_skipped']} path {data['path']}\n"
+                ).encode("utf-8"))
+
+
+def _run_export_epub_command(rest, fmt):
+    """Parse and run the `export-epub` command."""
+    roots = []
+    hops = 1
+    direction = "both"
+    component = False
+    where = []
+    exclude = []
+    on_exists = "error"
+    lang = "ja"
+    include_frontmatter = False
+    math = "raw"
+    aliases = False
+    title = None
+    vault_path = None
+    out_file = None
+    json_flag = False
+    missing_value = False
+
+    def _need(i):
+        if i + 1 >= len(rest):
+            return None
+        return rest[i + 1]
+
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a == "--format":
+            i += 2
+            continue
+        if a == "--json":
+            json_flag = True
+            i += 1
+            continue
+        if a == "--root":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            roots.append(v)
+            i += 2
+            continue
+        if a == "--hops":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            try:
+                hops = int(v)
+            except ValueError:
+                _write_out(_dump_json(_error_dict("export-epub",
+                                                   "invalid_option")))
+                return 2
+            i += 2
+            continue
+        if a == "--direction":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            direction = v
+            i += 2
+            continue
+        if a == "--component":
+            component = True
+            i += 1
+            continue
+        if a == "--where":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            where.append(v)
+            i += 2
+            continue
+        if a == "--exclude":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            exclude.append(v)
+            i += 2
+            continue
+        if a == "--on-exists":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            on_exists = v
+            i += 2
+            continue
+        if a == "--lang":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            lang = v
+            i += 2
+            continue
+        if a == "--include-frontmatter":
+            include_frontmatter = True
+            i += 1
+            continue
+        if a == "--math":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            math = v
+            i += 2
+            continue
+        if a == "--aliases":
+            aliases = True
+            i += 1
+            continue
+        if a == "--title":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            title = v
+            i += 2
+            continue
+        if a == "--out":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            out_file = v
+            i += 2
+            continue
+        if a.startswith("--"):
+            i += 1
+            continue
+        if vault_path is None:
+            vault_path = a
+        i += 1
+
+    if missing_value or vault_path is None or out_file is None:
+        _write_out(_dump_json(_error_dict("export-epub",
+                                           "invalid_option")))
+        return 2
+    out_fmt = "json" if json_flag or fmt == "json" else "text"
+    data = export_epub(
+        vault_path, out_file,
+        roots=roots if roots else None,
+        hops=hops,
+        direction=direction,
+        component=component,
+        where=tuple(where) if where else None,
+        exclude=tuple(exclude) if exclude else None,
+        title=title,
+        lang=lang,
+        include_frontmatter=include_frontmatter,
+        math=math,
+        aliases=aliases,
+        on_exists=on_exists,
+    )
+    _emit_export_epub(data, out_fmt)
     return data.get("exit_code", 2)
 
 
@@ -12487,6 +13360,8 @@ def main(argv=None) -> int:
         return _run_export_site_command(rest, fmt)
     if cmd == "export-slides":
         return _run_export_slides_command(rest, fmt)
+    if cmd == "export-epub":
+        return _run_export_epub_command(rest, fmt)
 
     _write_out(_dump_json(_error_dict(cmd, "invalid_option")))
     return 2
@@ -12694,8 +13569,9 @@ def export_slides(vault, path, out_dir, *, split="hr",
 
     # Render each slide
     slide_bodies = []
+    math_stats = _new_math_stats() if math == "mathml" else None
     for st in slide_texts:
-        body = render_html_body(st, ctx, math=math)
+        body = render_html_body(st, ctx, math=math, math_stats=math_stats)
         slide_bodies.append(body)
 
     # Determine title
@@ -12787,6 +13663,7 @@ def export_slides(vault, path, out_dir, *, split="hr",
         "embeds": embed_counts,
         "sha256": html_sha,
         "exit_code": 0,
+        **({"math": math_stats} if math == "mathml" else {}),
     }
 
 

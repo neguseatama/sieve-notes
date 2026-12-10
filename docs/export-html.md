@@ -8,6 +8,8 @@ timestamps. The original `.md` file is never touched.
 sieve_notes.py export-html PATH NOTE --out DIR
                           [--on-exists error|overwrite|alias]
                           [--lang CODE] [--include-frontmatter]
+                          [--math raw|mathml] [--toc]
+                          [--embeds keep|expand] [--aliases]
                           [--format text|json]
 ```
 
@@ -87,7 +89,48 @@ on success (the `path` is the relative path of the written file inside
 `out_dir`), or `{"notes_version": 1, "command": "export-html",
 "error": WORD, "exit_code": 2}` on failure (`input_not_found`,
 `not_a_directory`, `output_exists`, `output_inside_vault`,
-`invalid_option`).
+`invalid_option`). With `math='mathml'` the success result also carries
+the `math` summary (see `docs/math.md`).
+
+## `math='mathml'`
+
+`--math mathml` converts rendered `$...$` and `$$...$$` expressions to
+MathML (an expression that is not rendered keeps the raw form). The
+supported notation, the four reason words and the `<annotation>` are
+documented in `docs/math.md`. With `mathml`, the return value carries the
+`math` summary `{"rendered": n, "not_rendered": n, "reasons": {...}}`;
+with the default `raw` there is no `math` key.
+
+## `toc=True`
+
+`--toc` inserts a table of contents (`<nav class="toc"><p>目次</p>...</nav>`
+(`Contents` with `--lang en`)) after the first `<h1>` of the body. The
+entries are the headings after the first one (an `h1` first heading is
+the title and is not listed); a page with fewer than 2 entries gets no
+toc. Deeper headings nest one `<ul>` level down.
+
+## `embeds='expand'`
+
+`--embeds expand` inlines the body of an embedded note: `![[note]]`,
+`![[note#heading]]` (the section from that heading to the next heading of
+the same or a higher level) and `![[note#^block]]` (that one block, its
+`^id` marker stripped) become `<div class="embed-note">BODY</div>` in
+place of the paragraph that holds them (the embed must fill the whole
+paragraph). Nested embeds expand up to depth 3. An embed that would nest
+deeper, a cycle (the page itself and every note already being expanded
+count as one), and a missing heading or block ID keep the
+`<span class="embed">` form. An embed inside other text, inside a
+heading, or with a `|` alias keeps the span form too. `export_html` does
+not report the expansion counts (see `export_vault`). With the default
+`embeds='keep'` the output is unchanged.
+
+## `aliases=True`
+
+`--aliases` resolves a name-only link that no file name matches through
+the frontmatter `aliases` values of the notes (the rules are documented
+in `docs/aliases.md`): a link with one owner points at the page of the
+owning note, and the display text keeps what is written. An embed target
+that no file name matches follows the same rule with `embeds='expand'`.
 
 The full HTML document is:
 

@@ -13,7 +13,10 @@ sieve_notes.py export-site VAULT OUT_DIR
                           [--where PRED ...] [--exclude REL ...]
                           [--on-exists error|overwrite]
                           [--lang CODE] [--include-frontmatter]
-                          [--no-attachments] [--json]
+                          [--no-attachments]
+                          [--math raw|mathml] [--toc]
+                          [--embeds keep|expand] [--aliases] [--tag-pages]
+                          [--json]
 ```
 
 `VAULT` is the vault root, `OUT_DIR` is the output directory (it must sit
@@ -69,6 +72,13 @@ five states:
 The `display` text is the alias (the part after `|`) when one is given,
 otherwise the whole content (target plus fragment).
 
+With `--aliases`, a name-only link that no file name matches falls back to
+the frontmatter `aliases` values (the rules are documented in
+`docs/aliases.md`): one owner resolves the link to that note's page, two
+or more owners give `ambiguous`, and the link counts, the backlinks and
+the selection expansion follow the resolution. A link that carries a path
+never uses an alias.
+
 ### Embeds
 
 `![[name]]` is resolved against the vault. The outcome selects one of
@@ -86,6 +96,18 @@ three forms:
   `<span class="embed" data-state="unresolved">display</span>`.
 - **note embed** — when the target is a note (not an attachment) —
   `<span class="embed">display</span>` (unchanged from `export-html`).
+
+With `--embeds expand`, a note embed that fills a whole paragraph is
+inlined as `<div class="embed-note">BODY</div>` instead: `![[note]]`
+carries the whole body, `![[note#heading]]` the section from that heading
+to the next heading of the same or a higher level, and `![[note#^block]]`
+that one block (its `^id` marker stripped). Nested embeds expand up to
+depth 3; an embed that would nest deeper, a cycle (the page itself and
+every note already being expanded count as one), and a missing heading or
+block ID keep the span form, as does an embed inside other text, inside a
+heading, or with a `|` alias. The links inside the expanded body resolve
+and count for the page that embeds it. With the default `keep` the output
+is unchanged.
 
 ### Markdown links
 
@@ -128,7 +150,39 @@ nav entirely.
 The title is `サイトマップ` by default (`Sitemap` when `--lang en` is
 given). If a note named `sitemap.md` exists in the vault, or an
 attachment named `sitemap.html`, the run stops with `output_collision`
-(exit 2, nothing is written).
+(exit 2, nothing is written). With `--tag-pages`, the sitemap ends with a
+link to `tags/index.html` (the tag word).
+
+## Tag pages
+
+With `--tag-pages` (`tag_pages=True`), the export adds a page per tag of
+the selected notes, using the same tag reading as `tags` (the `#tag`
+marks of the bodies and the `tags` frontmatter lists; the same name
+normalization). Without the flag nothing of this is written and the
+output is unchanged.
+
+- `tags/index.html` — the tag word as the heading (`タグ`, `Tags` with
+  `--lang en`) and one `<li>` per tag in the ascending name order:
+  `<li><a href="NAME.html">NAME</a> (N)</li>` where `N` is the number of
+  selected notes carrying the tag.
+- `tags/NAME.html` — one page per tag; the heading is `#NAME`, and the
+  list carries every selected note carrying the tag, in the ascending
+  path order, as `<li><a href="REL">TITLE</a></li>` (the `href` is
+  relative to the tag page; `TITLE` is the note's title). A nested tag
+  (`x/y`) gets its own folder (`tags/x/y.html`); a parent tag without
+  tags of its own gets no page.
+- Every note page that carries tags ends (before the backlinks nav) with
+  `<nav class="note-tags"><p>タグ</p><ul><li><a
+  href="tags/NAME.html">NAME</a>...</ul></nav>` (the links relative to
+  the note page).
+
+The return value gains `tag_pages` (the number of the tag pages without
+`tags/index.html`), and the manifest covers the tag pages like any other
+file. When a tag page name would collide with an existing page name
+(a note `tags/idea.md`, an attachment, the tag index itself — the
+comparison folds case, so a case-insensitive file system cannot merge
+them silently), the run stops with `output_collision` before anything is
+written.
 
 ## Attachments
 
@@ -151,6 +205,13 @@ link).
 All file contents are built before any file is written, so an error
 leaves `OUT_DIR` untouched.
 
+## `math='mathml'` and `toc`
+
+`--math mathml` converts rendered `$...$` and `$$...$$` expressions on
+every page to MathML (see `docs/math.md`); the return value carries the
+`math` summary summed over all pages. `--toc` inserts a table of contents
+after the first `<h1>` of each page (the same rules as `export-html`).
+
 ## Return value
 
 `export_vault(vault, out_dir, ...)` returns a dict with:
@@ -162,7 +223,10 @@ leaves `OUT_DIR` untouched.
 - `links` — `{resolved, outside, broken, ambiguous, fragment_missing}`
   (wikilinks and rewritten markdown links)
 - `embeds` — `{attached, unresolved}` (image and non-image attachments
-  that exist; note embeds are not counted)
+  that exist; note embeds are not counted). With `embeds='expand'` the
+  dict gains `expanded`, `cycle`, `depth_limit` and `fragment_missing`
+  (the note embeds that were inlined, and the ones stopped by a cycle, by
+  the depth bound and by a missing fragment).
 - `files` — the sorted relative paths of every written file (pages,
   sitemap, attachments)
 - `manifest` — one `{path, sha256}` per file, in path order
