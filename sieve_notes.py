@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.17.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.17.1 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -104,7 +104,7 @@ import zipfile
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.17.0"
+__version__ = "0.17.1"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -8235,13 +8235,15 @@ class _HtmlInlineCtx:
     (see ``_resolve_detailed``). With ``embeds='expand'``, a note embed that
     fills a whole paragraph (or sits where a div is allowed) is inlined as
     ``<div class="embed-note">``; ``note_text`` carries the body text the
-    expansion reads, ``embed_depth`` and ``embed_chain`` bound the recursion.
+    expansion reads, ``embed_depth`` and ``embed_chain`` bound the
+    recursion, ``embed_counter`` and ``embed_id_prefix`` give the heading
+    ids of an expanded body their ``embed-N-`` prefix.
     """
     __slots__ = ("vault", "selection", "heading_ids", "image_exts",
                  "source_rel", "link_counts", "embed_counts", "aliases",
                  "link_ext", "embeds", "note_text", "embed_depth",
                  "embed_chain", "embed_expand_counts", "skip_attachments",
-                 "attachments_skipped")
+                 "attachments_skipped", "embed_counter", "embed_id_prefix")
 
     def __init__(self, vault, selection, heading_ids, image_exts,
                  aliases=False, link_ext=".html", embeds="keep",
@@ -8256,6 +8258,8 @@ class _HtmlInlineCtx:
         self.note_text = note_text or {}
         self.embed_depth = 0
         self.embed_chain = []
+        self.embed_counter = 0
+        self.embed_id_prefix = ""
         self.skip_attachments = skip_attachments
         self.attachments_skipped = 0
         self.source_rel = None
@@ -8458,9 +8462,11 @@ def _expand_note_embed(name, ctx, math, math_stats, allow_div):
     heading or block ID counts as ``fragment_missing``; a target that is
     already being expanded (the page itself included) counts as
     ``cycle``; an expansion that would nest deeper than
-    ``_EMBED_EXPAND_DEPTH`` counts as ``depth_limit``. Every other note
-    embed that cannot expand here returns None and keeps the
-    ``<span class="embed">`` form without a count.
+    ``_EMBED_EXPAND_DEPTH`` counts as ``depth_limit``. A successful
+    expansion takes the next ``embed-N-`` number of the page (the parent
+    before its children) and the heading ids of its body carry that
+    prefix. Every other note embed that cannot expand here returns None
+    and keeps the ``<span class="embed">`` form without a count.
     """
     if not allow_div:
         return None
@@ -8486,12 +8492,16 @@ def _expand_note_embed(name, ctx, math, math_stats, allow_div):
     ctx.embed_expand_counts["expanded"] += 1
     ctx.embed_chain.append(target_rel)
     ctx.embed_depth += 1
+    ctx.embed_counter += 1
+    outer_prefix = ctx.embed_id_prefix
+    ctx.embed_id_prefix = "embed-%d-" % ctx.embed_counter
     try:
         inner = render_html_body(body, ctx=ctx, math=math,
                                  math_stats=math_stats)
     finally:
         ctx.embed_depth -= 1
         ctx.embed_chain.pop()
+        ctx.embed_id_prefix = outer_prefix
     if inner.endswith("\n"):
         inner = inner[:-1]
     return '<div class="embed-note">%s</div>' % inner
@@ -9761,6 +9771,8 @@ def render_html_body(text, ctx=None, *, math="raw", math_stats=None):
             level = node["level"]
             text_part = node["lines"][0][level + 1:]
             heading_id = _html_heading_id(text_part, seen_ids)
+            if ctx is not None and ctx.embed_id_prefix:
+                heading_id = ctx.embed_id_prefix + heading_id
             out.append('<h%d id="%s">%s</h%d>' % (
                 level, _html_escape(heading_id, with_quote=True),
                 _html_inline(text_part, ctx, math, math_stats, False),
@@ -9770,8 +9782,14 @@ def render_html_body(text, ctx=None, *, math="raw", math_stats=None):
             if ctx is not None and ctx.embeds == "expand":
                 solo = _SOLO_EMBED_RE.fullmatch(body)
                 if solo:
-                    out.append(_render_embed_export(
-                        solo.group(1), ctx, math, math_stats))
+                    rendered = _render_embed_export(
+                        solo.group(1), ctx, math, math_stats)
+                    if rendered.startswith('<div class="embed-note">'):
+                        out.append(rendered)
+                        i += 1
+                        continue
+                    # not expanded: the same <p> form as keep
+                    out.append("<p>%s</p>" % rendered)
                     i += 1
                     continue
             out.append("<p>%s</p>" % _html_inline(
@@ -10294,6 +10312,7 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         ctx.source_rel = rel
         ctx.embed_chain = [rel]
         ctx.embed_depth = 0
+        ctx.embed_counter = 0
         body = render_html_body(body_text, ctx=ctx, math=math,
                                 math_stats=math_stats)
         body = frontmatter_html + body
@@ -10714,6 +10733,7 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
         ctx.source_rel = rel
         ctx.embed_chain = [rel]
         ctx.embed_depth = 0
+        ctx.embed_counter = 0
         body = render_html_body(body_text, ctx=ctx, math=math,
                                 math_stats=math_stats)
         body = frontmatter_html + body

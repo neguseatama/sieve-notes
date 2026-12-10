@@ -124,6 +124,16 @@ heading, or with a `|` alias keeps the span form too. `export_html` does
 not report the expansion counts (see `export_vault`). With the default
 `embeds='keep'` the output is unchanged.
 
+The expanded body carries no source line of its own. The heading ids
+inside the expanded body carry an `embed-N-` prefix (`N` is the expansion
+order within the page, starting at 1; a nested expansion numbers the
+parent before its children), so the ids of the page stay unique, and the
+heading ids outside expansions are unchanged. An embed that is not
+expanded keeps the same `<p>`-wrapped form as `keep` (an image embed
+stays `<p><img ...></p>`, a missing target stays
+`<p><span class="embed">...</span></p>`) — only the expanded embeds
+become `<div class="embed-note">`.
+
 ## `aliases=True`
 
 `--aliases` resolves a name-only link that no file name matches through

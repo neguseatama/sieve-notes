@@ -1,3 +1,10 @@
+## [0.17.1] - 2026-12-10
+
+### Fixed
+
+- `embeds='expand'`: the heading ids inside an expanded body carry an `embed-N-` prefix (`N` is the expansion order within the page, a nested parent before its children), so an expanded page has no duplicate ids; the ids outside expansions are unchanged.
+- `embeds='expand'`: an embed that is not expanded (a cycle, a depth excess, a missing fragment, an image or another attachment, an embed with an alias) keeps the same `<p>`-wrapped form as `keep`; only the expanded embeds become `<div class="embed-note">`.
+
 ## [0.17.0] - 2026-12-10
 
 ### Added
