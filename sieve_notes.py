@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.14.1 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.15.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -92,7 +92,7 @@ import unicodedata
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.14.1"
+__version__ = "0.15.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -8105,6 +8105,27 @@ def _render_wikilink_export(content, ctx):
         _html_escape(display)
 
 
+def _parse_image_dim(text):
+    """Parse a dimension string like '300' or '300x200'.
+
+    Returns (width,) or (width, height), or None if not a dimension.
+    Numbers must be 1-4 digits, greater than 0.
+    """
+    text = text.strip()
+    if "x" in text:
+        parts = text.split("x", 1)
+        if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+            w, h = int(parts[0]), int(parts[1])
+            if 0 < w < 10000 and 0 < h < 10000:
+                return (str(w), str(h))
+        return None
+    if text.isdigit():
+        w = int(text)
+        if 0 < w < 10000:
+            return (str(w),)
+    return None
+
+
 def _render_embed_export(name, ctx):
     """Render one embed content (between ``![[`` and ``]]``) for export."""
     if ".." in name:
@@ -8124,9 +8145,30 @@ def _render_embed_export(name, ctx):
         src_name = name.split("#", 1)[0]
         src_rel = _relative_attachment_path(ctx.source_rel, att_rel)
         ctx.embed_counts["attached"] += 1
-        return '<img src="%s" alt="%s">' % (
+        # Parse |suffix for width/height/alt
+        alt_text = att_rel.rsplit("/", 1)[-1]  # filename only
+        width = height = None
+        if "|" in src_name:
+            parts = src_name.split("|")
+            path_part = parts[0]
+            src_name = path_part
+            for part in parts[1:]:
+                dim = _parse_image_dim(part)
+                if dim is not None:
+                    if len(dim) == 2:
+                        width, height = dim
+                    else:
+                        width = dim[0]
+                else:
+                    alt_text = part
+        attrs = '<img src="%s" alt="%s"' % (
             _html_escape(src_rel, with_quote=True),
-            _html_escape(src_name, with_quote=True))
+            _html_escape(alt_text, with_quote=True))
+        if width:
+            attrs += ' width="%s"' % _html_escape(width, with_quote=True)
+        if height:
+            attrs += ' height="%s"' % _html_escape(height, with_quote=True)
+        return attrs + ">"
     href_rel = _relative_attachment_path(ctx.source_rel, att_rel)
     href = href_rel + "#" + fragment if fragment else href_rel
     ctx.embed_counts["attached"] += 1
@@ -8224,12 +8266,35 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None):
                 if k < n:
                     alt = text[i + 2:j]
                     url = text[url_start:k]
+                    # Parse |width or |widthxheight in alt
+                    img_width = img_height = None
+                    img_alt = alt
+                    if "|" in alt:
+                        parts = alt.split("|")
+                        img_alt = parts[0]
+                        for part in parts[1:]:
+                            dim = _parse_image_dim(part)
+                            if dim is not None:
+                                if len(dim) == 2:
+                                    img_width, img_height = dim
+                                else:
+                                    img_width = dim[0]
+                            else:
+                                img_alt = part
                     if _is_image_src_allowed(url):
-                        out.append('<img src="%s" alt="%s">' % (
+                        attrs = '<img src="%s" alt="%s"' % (
                             _html_escape(url, with_quote=True),
-                            _html_escape(alt, with_quote=True)))
+                            _html_escape(img_alt, with_quote=True))
+                        if img_width:
+                            attrs += ' width="%s"' % _html_escape(
+                                img_width, with_quote=True)
+                        if img_height:
+                            attrs += ' height="%s"' % _html_escape(
+                                img_height, with_quote=True)
+                        out.append(attrs + ">")
                     else:
-                        out.append(_html_inline(alt, ctx, math, math_stats))
+                        out.append(_html_inline(img_alt, ctx, math,
+                                                  math_stats))
                     i = k + 1
                     continue
         if c == "[":
@@ -9419,7 +9484,18 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
             fm_raw = "\n".join(fm_lines)
             fm_escaped = _html_escape(fm_raw)
             frontmatter_html = '<pre class="frontmatter">%s</pre>\n' % fm_escaped
-    body = render_html_body(body_text, math=math)
+    # Set up a rendering context so embeds resolve
+    loaded = _load_vault(vault)
+    selected = {note}
+    heading_ids = {}
+    for n in loaded["notes"]:
+        if n["rel"] == note:
+            heading_ids[note] = _compute_heading_id_map(n["headings"])
+            break
+    ctx = _HtmlInlineCtx(loaded["index"], selected, heading_ids,
+                         EXPORT_SITE_IMAGE_EXTS)
+    ctx.source_rel = note
+    body = render_html_body(body_text, ctx=ctx, math=math)
     body = frontmatter_html + body
     # Table of contents
     if toc:
