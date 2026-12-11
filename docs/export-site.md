@@ -16,6 +16,7 @@ sieve_notes.py export-site VAULT OUT_DIR
                           [--no-attachments]
                           [--math raw|mathml] [--toc]
                           [--embeds keep|expand] [--aliases] [--tag-pages]
+                          [--date-pages] [--theme default|dark|print]
                           [--json]
 ```
 
@@ -183,6 +184,38 @@ file. When a tag page name would collide with an existing page name
 comparison folds case, so a case-insensitive file system cannot merge
 them silently), the run stops with `output_collision` before anything is
 written.
+
+## Date pages
+
+With `--date-pages` (`date_pages=True`), the export adds a page per
+month for the dated notes of the selection. The date of a note is the
+frontmatter `date` (`2026-11-28`, a quoted form, `2026-11-28T09:30` or
+`2026-11-28 09:30` — the date part only; it wins over the file name),
+otherwise a file stem of the form `YYYY-MM-DD` (`daily/2026-11-28.md`).
+A date that is not a real calendar day (`2026-02-30`) is no date: the
+note is not reported as an error and simply stays out of the date pages.
+
+- `dates/index.html` — the heading `日付` (`Dates` with `--lang en`) and
+  one `<li>` per month in the ascending order:
+  `<li><a href="YYYY-MM.html">YYYY-MM</a> (N)</li>` where `N` is the
+  number of the month's notes.
+- `dates/YYYY-MM.html` — one page per month; the heading is `YYYY-MM`,
+  followed by one `<h2 id="YYYY-MM-DD">YYYY-MM-DD</h2>` per day in the
+  ascending order and the list of that day's notes (the ascending path
+  order, the note titles as the display text, the `href` relative to the
+  date page).
+- Every dated note page ends (before the tag nav and the backlinks nav —
+  the order is date, tags, backlinks) with
+  `<nav class="note-date"><p>日付</p><p><a href="REL#YYYY-MM-DD">
+  YYYY-MM-DD</a></p></nav>` (`Date` with `--lang en`).
+
+The return value gains `date_pages` (the number of the month pages
+without `dates/index.html`), and the manifest covers the date pages like
+any other file. The sitemap ends with the date index link, right after
+the tag index link when `--tag-pages` is also given. A date page name
+that would collide with an existing page name (a note `dates/index.md`,
+an attachment, a tag page) stops the run with `output_collision` before
+anything is written.
 
 ## Attachments
 

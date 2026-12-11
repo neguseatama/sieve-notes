@@ -14,6 +14,8 @@ sieve_notes.py export-slides VAULT NOTE --out DIR
                              [--on-exists error|overwrite|alias]
                              [--lang CODE] [--no-attachments]
                              [--math raw|mathml] [--aliases]
+                             [--theme default|dark|print]
+                             [--speaker-notes keep|hide|split]
                              [--format text|json]
 ```
 
@@ -40,6 +42,14 @@ copy). `on_exists` is `error` (the default), `overwrite` or `alias` (a
 `-2`, `-3`, ... suffix on the stem). The same input always produces
 byte-identical output.
 
+## `theme`
+
+`--theme dark` and `--theme print` append the fixed theme override
+right after the base CSS (see `docs/themes.md`); the slide rules follow
+after the override, so the slide layout survives. `print` leaves out
+the `@page{margin:18mm}` of the override (the deck keeps
+`@page{size:A4 landscape;margin:0}`).
+
 ## `math='mathml'` and `aliases`
 
 `--math mathml` converts rendered `$...$` and `$$...$$` expressions to
@@ -51,6 +61,38 @@ matches through the frontmatter `aliases` values (see `docs/aliases.md`).
 with no table of contents, and an embed expands to nothing but its own
 slide content (passing `toc` is refused with `invalid_arguments`; there
 is no `embeds` argument).
+
+## Speaker notes (`speaker_notes='keep'|'hide'|'split'`)
+
+A speaker note is a callout of the type `speaker` that stands directly
+in the slide (`> [!speaker] title`; the title can be empty). Several
+may sit on one slide. A callout inside a list or a quote is an ordinary
+callout and is never treated as a speaker note.
+
+- `keep` (the default) — the speaker callouts stay in the slides like
+  any callout (the output is unchanged).
+- `hide` — the speaker callouts are removed from the slides; everything
+  else stays the same.
+- `split` — the slides are the `hide` output, and a second file
+  `NAME.notes.html` (the deck `deck.slides.html` becomes
+  `deck.notes.html`) carries the notes: `<h1>発表者ノート</h1>`
+  (`Speaker notes` with `--lang en`) and one
+  `<section class="slide-notes" id="notes-N">` per slide that carries
+  notes, in the slide order. The section heading is
+  `<h2>N / TOTAL slide-first-heading</h2>` (the display text of the
+  first heading of the slide; a slide without a heading gets
+  `<h2>N / TOTAL</h2>`), followed by the callout content (the
+  `callout-title` paragraph first, then the paragraphs).
+
+With `hide` and `split` the return value gains `speaker_notes`
+(`{"slides_with_notes": n, "notes": n}`, the callout count); `split`
+also gains `notes_path` (the file name) and `notes_sha256`. The
+`on_exists` check covers both files: `error` stops with
+`output_exists` when either exists, and `alias` picks the smallest
+`-k` suffix for which neither `NAME.slides-k.html` nor
+`NAME.notes-k.html` exists, so both files share one suffix. The notes
+file carries the same base CSS and theme override as the deck (without
+the slide rules).
 
 ## Return value
 

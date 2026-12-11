@@ -1,4 +1,4 @@
-# Sieve Notes v0.17.1
+# Sieve Notes v0.18.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -64,6 +64,10 @@ selection of notes:
     the supported math notation. `export-epub` writes the selection as an
     EPUB 3 book (chapters, nav, package and images; byte-identical
     output), and `export-site` gains `--tag-pages` for one page per tag.
+    The exports take `--theme dark|print` for a fixed dark or print look,
+    `export-slides` writes the `[!speaker]` callouts to a separate notes
+    file with `--speaker-notes split`, and `export-site` gains
+    `--date-pages` for one page per month of the dated notes.
 14. **Alias links and tidy-up observations** — `--aliases` resolves a
     `[[name]]` link that no file name matches through the frontmatter
     `aliases` values of the notes (one owner resolves the link, two or

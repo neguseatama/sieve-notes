@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.17.1 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.18.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -104,7 +104,7 @@ import zipfile
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.17.1"
+__version__ = "0.18.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -208,6 +208,30 @@ EXPORT_SITE_IMAGE_EXTS = frozenset(("png", "jpg", "jpeg", "gif", "svg",
 EXPORT_SITE_BACKLINK_HEADINGS = {"ja": "リンク元", "en": "Linked from"}
 EXPORT_SITE_SITEMAP_TITLES = {"ja": "サイトマップ", "en": "Sitemap"}
 EXPORT_SITE_TAG_HEADINGS = {"ja": "タグ", "en": "Tags"}
+EXPORT_SITE_DATE_HEADINGS = {"ja": "日付", "en": "Dates"}
+EXPORT_SITE_DATE_NAV_HEADINGS = {"ja": "日付", "en": "Date"}
+
+# ---- 0.18.0: the export themes (a fixed override right after the base CSS)
+EXPORT_THEMES = ("default", "dark", "print")
+_THEME_DARK = (
+    "body{background:#1e1e1e;color:#ddd}a{color:#8ab4f8}"
+    "pre{background:#2a2a2a}th,td{border-color:#444}"
+    "blockquote{border-left-color:#555;color:#aaa}"
+    ".callout{border-left-color:#4a7ab0;background:#1f2a38}"
+    "hr{border-top-color:#444}")
+_THEME_PRINT = (
+    'body{max-width:none;margin:0;padding:0;background:#fff;color:#000;'
+    'font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif CJK JP",'
+    'serif;line-height:1.7}a{color:#000;text-decoration:underline}'
+    "pre{background:none;border:1px solid #999;white-space:pre-wrap}"
+    "blockquote{color:#000;border-left-color:#999}.callout{background:none;"
+    "border:1px solid #999;border-left-width:4px}th,td{border-color:#999}"
+    "h1,h2,h3,h4,h5,h6{break-after:avoid}"
+    "pre,table,blockquote,.callout{break-inside:avoid}@page{margin:18mm}")
+_THEME_PRINT_SLIDES = _THEME_PRINT[:-len("@page{margin:18mm}")]
+_THEME_OVERRIDES = {"default": "", "dark": _THEME_DARK, "print": _THEME_PRINT}
+_THEME_OVERRIDES_SLIDES = {"default": "", "dark": _THEME_DARK,
+                           "print": _THEME_PRINT_SLIDES}
 
 # ---------------------------------------------------------------- reading
 
@@ -6580,6 +6604,7 @@ def _run_export_html_command(rest, fmt):
     toc = False
     aliases = False
     embeds = "keep"
+    theme = "default"
     missing_value = False
     i = 0
     while i < len(rest):
@@ -6588,6 +6613,13 @@ def _run_export_html_command(rest, fmt):
             if i + 1 >= len(rest):
                 missing_value = True
                 break
+            i += 2
+            continue
+        if a == "--theme":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            theme = rest[i + 1]
             i += 2
             continue
         if a == "--out":
@@ -6651,7 +6683,8 @@ def _run_export_html_command(rest, fmt):
         return 2
     data = export_html(vault_path, note, out_dir, on_exists=on_exists,
                        lang=lang, include_frontmatter=include_frontmatter,
-                       math=math, toc=toc, aliases=aliases, embeds=embeds)
+                       math=math, toc=toc, aliases=aliases, embeds=embeds,
+                       theme=theme)
     _emit_export_html(data, fmt)
     return data.get("exit_code", 2)
 
@@ -9828,21 +9861,24 @@ def _html_title_from(body, note):
     return base
 
 
-def _html_build_document(body, title, lang):
-    """The full HTML document (the doctype, head with title and style, body)."""
+def _html_build_document(body, title, lang, extra_style=""):
+    """The full HTML document (the doctype, head with title and style, body).
+
+    ``extra_style`` is appended right after the fixed base CSS inside the
+    same ``<style>`` element (the theme override)."""
     return ("<!doctype html>\n"
             '<html lang="%s">\n'
             "<head>\n"
             '<meta charset="utf-8">\n'
             "<title>%s</title>\n"
-            "<style>%s</style>\n"
+            "<style>%s%s</style>\n"
             "</head>\n"
             "<body>\n"
             "%s"
             "</body>\n"
             "</html>\n") % (_html_escape(lang, with_quote=True),
                             _html_escape(title, with_quote=True),
-                            _HTML_STYLE, body)
+                            _HTML_STYLE, extra_style, body)
 
 
 def _html_spelling_list(folder):
@@ -9874,7 +9910,7 @@ def _html_alias_path(out_path, base_dir):
 
 def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
                 include_frontmatter=False, math="raw", toc=False,
-                aliases=False, embeds="keep"):
+                aliases=False, embeds="keep", theme="default"):
     """Render one note to a self-contained HTML file.
 
     The output path is `out_dir / note` with the `.md` suffix replaced by
@@ -9896,9 +9932,14 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
     fills a whole paragraph is inlined as ``<div class="embed-note">``,
     nested embeds expand up to depth 3, and cycles, deeper embeds and
     missing fragments keep the ``<span class="embed">`` form.
+    ``theme`` is ``"default"`` (the fixed style), ``"dark"`` or
+    ``"print"``: a fixed override is appended right after the base CSS
+    (any other value is ``invalid_arguments``).
     """
     if on_exists not in EXPORT_HTML_ON_EXISTS:
         return _error_dict("export-html", "invalid_option")
+    if theme not in EXPORT_THEMES:
+        return _error_dict("export-html", "invalid_arguments")
     if math not in ("raw", "mathml"):
         return _error_dict("export-html", "invalid_option")
     if embeds not in EXPORT_SITE_EMBEDS:
@@ -9960,7 +10001,8 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
         if toc_html:
             body = _insert_toc(body, toc_html)
     title = _html_title_from(body, note)
-    document = _html_build_document(body, title, lang)
+    document = _html_build_document(
+        body, title, lang, _THEME_OVERRIDES[theme])
     rel_out = note
     if rel_out.lower().endswith(".md"):
         rel_out = rel_out[:-3]
@@ -10174,11 +10216,52 @@ def _export_site_select(loaded, roots, hops, direction, component,
     return selected, None
 
 
+_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_DAYS_IN_MONTH = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+
+
+def _valid_calendar_date(text):
+    """Whether ``YYYY-MM-DD`` names a real calendar day (leap years
+    included)."""
+    y, m, d = int(text[0:4]), int(text[5:7]), int(text[8:10])
+    if m < 1 or m > 12 or d < 1:
+        return False
+    limit = _DAYS_IN_MONTH[m - 1]
+    if m == 2 and y % 4 == 0 and (y % 100 != 0 or y % 400 == 0):
+        limit = 29
+    return d <= limit
+
+
+def _note_date(rel, frontmatter):
+    """The ``(year, month, day)`` of one note, or None.
+
+    The frontmatter ``date`` comes first (``2026-11-28``, a quoted form,
+    ``2026-11-28T09:30`` and ``2026-11-28 09:30`` are read, the date part
+    only; a present but unusable value means no date, without falling
+    back). Otherwise the file stem ``YYYY-MM-DD``. A date that is not a
+    real calendar day is no date."""
+    raw = frontmatter.get("date")
+    if raw:
+        text = raw.split(" ")[0]
+        if "t" in text:
+            text = text.split("t")[0]
+        if _DATE_RE.fullmatch(text) and _valid_calendar_date(text):
+            return (int(text[0:4]), int(text[5:7]), int(text[8:10]))
+        return None
+    stem = rel.rsplit("/", 1)[-1]
+    if stem.lower().endswith(".md"):
+        stem = stem[:-3]
+    if _DATE_RE.fullmatch(stem) and _valid_calendar_date(stem):
+        return (int(stem[0:4]), int(stem[5:7]), int(stem[8:10]))
+    return None
+
+
 def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                  component=False, where=None, exclude=None,
                  on_exists="error", lang="ja", include_frontmatter=False,
                  copy_attachments=True, math="raw", toc=False,
-                 aliases=False, embeds="keep", tag_pages=False):
+                 aliases=False, embeds="keep", tag_pages=False,
+                 date_pages=False, theme="default"):
     """Export an entire vault (or a selection) as interlinked static HTML.
 
     One ``X.html`` is written per selected ``X.md`` (same rendering as
@@ -10207,6 +10290,15 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     tagged note page carries a ``<nav class="note-tags">`` before the
     backlinks nav, the sitemap links the tag index, and the return value
     carries ``tag_pages`` (the number of tag pages without the index).
+    With ``date_pages=True``, a ``dates/index.html`` and one
+    ``dates/YYYY-MM.html`` page per month of the dated selected notes are
+    added (the frontmatter ``date`` first, else a ``YYYY-MM-DD`` file
+    stem), every dated note page carries a ``<nav class="note-date">``
+    before the tag nav, the sitemap links the date index, and the return
+    value carries ``date_pages`` (the number of month pages without the
+    index). ``theme`` is ``"default"`` (the fixed style), ``"dark"`` or
+    ``"print"``: a fixed override is appended right after the base CSS on
+    every page (any other value is ``invalid_arguments``).
     """
     if on_exists == "alias":
         return _error_dict("export-site", "invalid_arguments")
@@ -10216,6 +10308,8 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         return _error_dict("export-site", "invalid_option")
     if embeds not in EXPORT_SITE_EMBEDS:
         return _error_dict("export-site", "invalid_option")
+    if theme not in EXPORT_THEMES:
+        return _error_dict("export-site", "invalid_arguments")
     if direction not in PACK_DIRECTIONS:
         return _error_dict("export-site", "invalid_option")
     if hops < 0 or not isinstance(hops, int) or isinstance(hops, bool):
@@ -10259,6 +10353,17 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         for rel in selected_list:
             for key in notes_by_rel[rel]["tag_data"]["names"]:
                 tag_notes.setdefault(key, []).append(rel)
+    date_word = EXPORT_SITE_DATE_HEADINGS.get(
+        lang, EXPORT_SITE_DATE_HEADINGS["ja"])
+    date_nav_word = EXPORT_SITE_DATE_NAV_HEADINGS.get(
+        lang, EXPORT_SITE_DATE_NAV_HEADINGS["ja"])
+    date_notes = {}
+    if date_pages:
+        for rel in selected_list:
+            day = _note_date(rel, notes_by_rel[rel]["frontmatter"])
+            if day is not None:
+                date_notes.setdefault(day, []).append(rel)
+    date_months = sorted({(y, m) for (y, m, _d) in date_notes})
 
     # heading ID maps per selected note (for heading fragment hrefs)
     heading_ids = {}
@@ -10332,6 +10437,20 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     for rel in selected_list:
         body = rendered[rel]
         title = titles[rel]
+        if date_pages:
+            day = _note_date(rel, notes_by_rel[rel]["frontmatter"])
+            if day is not None:
+                folder = rel.rsplit("/", 1)[0] if "/" in rel else "."
+                month_href = posixpath.relpath(
+                    "dates/%04d-%02d.html" % (day[0], day[1]), folder)
+                date_str = "%04d-%02d-%02d" % day
+                body = body + (
+                    '<nav class="note-date"><p>%s</p><p><a href="%s">%s'
+                    '</a></p></nav>' % (
+                        _html_escape(date_nav_word),
+                        _html_escape(month_href + "#" + date_str,
+                                     with_quote=True),
+                        _html_escape(date_str)))
         if tag_pages:
             keys = notes_by_rel[rel]["tag_data"]["names"]
             if keys:
@@ -10358,7 +10477,8 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                     _html_escape(src_title)))
             bl_lines.append("</ul></nav>")
             body = body + "".join(bl_lines)
-        document = _html_build_document(body, title, lang)
+        document = _html_build_document(body, title, lang,
+                                        _THEME_OVERRIDES[theme])
         rel_out = rel
         if rel_out.lower().endswith(".md"):
             rel_out = rel_out[:-3]
@@ -10379,9 +10499,13 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     if tag_pages:
         sm_lines.append('<li><a href="tags/index.html">%s</a></li>' % (
             _html_escape(tag_word)))
+    if date_pages:
+        sm_lines.append('<li><a href="dates/index.html">%s</a></li>' % (
+            _html_escape(date_word)))
     sm_lines.append("</ul>")
     sm_body = "\n".join(sm_lines) + "\n"
-    sitemap_doc = _html_build_document(sm_body, sitemap_title, lang)
+    sitemap_doc = _html_build_document(sm_body, sitemap_title, lang,
+                                       _THEME_OVERRIDES[theme])
     pages["sitemap.html"] = sitemap_doc.encode("utf-8")
 
     # attachments referenced by embeds of selected notes
@@ -10411,6 +10535,10 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
             # tags index itself
             return _error_dict("export-site", "output_collision")
         existing_paths = set(pages)
+        if date_pages:
+            existing_paths.add("dates/index.html")
+            for (y, m) in date_months:
+                existing_paths.add("dates/%04d-%02d.html" % (y, m))
         existing_paths.add("sitemap.html")
         if copy_attachments:
             existing_paths.update(attachments)
@@ -10428,8 +10556,8 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                 _html_escape(key), len(tag_notes[key])))
         index_lines.append("</ul>")
         pages["tags/index.html"] = _html_build_document(
-            "\n".join(index_lines) + "\n", tag_word,
-            lang).encode("utf-8")
+            "\n".join(index_lines) + "\n", tag_word, lang,
+            _THEME_OVERRIDES[theme]).encode("utf-8")
         for key in sorted(tag_notes):
             folder = "tags/" + key.rsplit("/", 1)[0] if "/" in key \
                 else "tags"
@@ -10445,8 +10573,52 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                                             _note_name(note_rel)))))
             lines.append("</ul>")
             pages["tags/" + key + ".html"] = _html_build_document(
-                "\n".join(lines) + "\n", "#" + key,
-                lang).encode("utf-8")
+                "\n".join(lines) + "\n", "#" + key, lang,
+                _THEME_OVERRIDES[theme]).encode("utf-8")
+    if date_pages:
+        existing_paths = set(pages)
+        existing_paths.add("sitemap.html")
+        if copy_attachments:
+            existing_paths.update(attachments)
+        folded_seen = {p.casefold(): p for p in existing_paths}
+        date_paths = ["dates/index.html"] + [
+            "dates/%04d-%02d.html" % (y, m) for (y, m) in date_months]
+        for path in date_paths:
+            folded = path.casefold()
+            if folded in folded_seen:
+                return _error_dict("export-site", "output_collision")
+            folded_seen[folded] = path
+        index_lines = ["<h1>%s</h1>" % _html_escape(date_word), "<ul>"]
+        for (y, m) in date_months:
+            month = "%04d-%02d" % (y, m)
+            count = sum(len(v) for (yy, mm, _dd), v in date_notes.items()
+                        if (yy, mm) == (y, m))
+            index_lines.append('<li><a href="%s.html">%s</a> (%d)</li>' % (
+                _html_escape(month, with_quote=True),
+                _html_escape(month), count))
+        index_lines.append("</ul>")
+        pages["dates/index.html"] = _html_build_document(
+            "\n".join(index_lines) + "\n", date_word, lang,
+            _THEME_OVERRIDES[theme]).encode("utf-8")
+        for (y, m) in date_months:
+            lines = ["<h1>%04d-%02d</h1>" % (y, m)]
+            for (yy, mm, dd) in sorted(k for k in date_notes if k[:2] == (y, m)):
+                lines.append('<h2 id="%04d-%02d-%02d">%04d-%02d-%02d</h2>'
+                             % (yy, mm, dd, yy, mm, dd))
+                lines.append("<ul>")
+                for note_rel in date_notes[(yy, mm, dd)]:
+                    page_path = note_rel[:-3] + ".html" \
+                        if note_rel.lower().endswith(".md") \
+                        else note_rel + ".html"
+                    lines.append('<li><a href="%s">%s</a></li>' % (
+                        _html_escape(posixpath.relpath(page_path, "dates"),
+                                     with_quote=True),
+                        _html_escape(titles.get(note_rel,
+                                                _note_name(note_rel)))))
+                lines.append("</ul>")
+            pages["dates/%04d-%02d.html" % (y, m)] = _html_build_document(
+                "\n".join(lines) + "\n", "%04d-%02d" % (y, m), lang,
+                _THEME_OVERRIDES[theme]).encode("utf-8")
     output_files = dict(pages)
     if copy_attachments:
         for att_rel, content in attachments.items():
@@ -10496,6 +10668,8 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         result["math"] = math_stats
     if tag_pages:
         result["tag_pages"] = len(tag_notes)
+    if date_pages:
+        result["date_pages"] = len(date_months)
     return result
 
 
@@ -10644,7 +10818,7 @@ def _epub_zip_bytes(entries):
 def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
                 component=False, where=None, exclude=None, title=None,
                 lang="ja", include_frontmatter=False, math="raw",
-                aliases=False, on_exists="error"):
+                aliases=False, on_exists="error", theme="default"):
     """Export a selection of notes as an EPUB 3 book.
 
     One XHTML chapter per selected note (the same rendering as
@@ -10660,8 +10834,12 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
     carries every entry uncompressed with the fixed 1980 timestamp, so the
     same input always produces byte-identical output on any OS. With
     ``math='mathml'`` the return value carries the ``math`` summary of all
-    chapters.
+    chapters. ``theme`` exists for symmetry with the HTML exports; the
+    EPUB carries no theme, so only ``"default"`` is accepted (any other
+    value is ``invalid_arguments``).
     """
+    if theme != "default":
+        return _error_dict("export-epub", "invalid_arguments")
     if on_exists not in EXPORT_EPUB_ON_EXISTS:
         return _error_dict("export-epub", "invalid_option")
     if math not in ("raw", "mathml"):
@@ -11071,6 +11249,8 @@ def _run_export_site_command(rest, fmt):
     aliases = False
     embeds = "keep"
     tag_pages = False
+    date_pages = False
+    theme = "default"
     vault_path = None
     out_dir = None
     json_flag = False
@@ -11192,6 +11372,18 @@ def _run_export_site_command(rest, fmt):
             tag_pages = True
             i += 1
             continue
+        if a == "--date-pages":
+            date_pages = True
+            i += 1
+            continue
+        if a == "--theme":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            theme = v
+            i += 2
+            continue
         if a.startswith("--"):
             i += 1
             continue
@@ -11222,6 +11414,8 @@ def _run_export_site_command(rest, fmt):
         aliases=aliases,
         embeds=embeds,
         tag_pages=tag_pages,
+        date_pages=date_pages,
+        theme=theme,
     )
     _emit_export_site(data, out_fmt)
     return data.get("exit_code", 2)
@@ -13389,12 +13583,13 @@ def main(argv=None) -> int:
 
 # ---------------------------------------------------------- export slides
 EXPORT_SLIDES_ON_EXISTS = ("error", "overwrite", "alias")
+EXPORT_SLIDES_SPEAKER_NOTES = ("keep", "hide", "split")
 EXPORT_SLIDES_SPLIT = ("hr", "h1", "h2")
 EXPORT_SLIDES_ERROR_WORDS = ("input_not_found", "not_a_directory",
                              "output_inside_vault", "output_exists",
                              "empty_note", "invalid_option")
 
-_SLIDES_STYLE = _HTML_STYLE + (
+_SLIDES_EXTRA = (
     "body{max-width:none;margin:0;padding:0}"
     "main.slides{max-width:none;margin:0;padding:0}"
     ".slide{position:relative;min-height:100vh;display:flex;"
@@ -13410,6 +13605,7 @@ _SLIDES_STYLE = _HTML_STYLE + (
     "page-break-after:always}"
     ".slide:last-child{break-after:auto;page-break-after:auto}}"
 )
+_SLIDES_STYLE = _HTML_STYLE + _SLIDES_EXTRA
 
 
 def _strip_comments(text):
@@ -13510,7 +13706,8 @@ def _node_lines(text, nodes):
 
 def export_slides(vault, path, out_dir, *, split="hr",
                   on_exists="error", lang="ja", copy_attachments=True,
-                  math="raw", toc=None, aliases=False):
+                  math="raw", toc=None, aliases=False, theme="default",
+                  speaker_notes="keep"):
     """Render one note as a slide deck in a single HTML file.
 
     The note body (frontmatter and comments stripped) is split into slides
@@ -13521,9 +13718,22 @@ def export_slides(vault, path, out_dir, *, split="hr",
     or external resource is included. With ``aliases=True``, a name-only
     link that no file name matches falls back to the frontmatter
     ``aliases`` values, so an alias link points at the page of the owning
-    note (the written display text is kept).
+    note (the written display text is kept). ``theme`` is ``"default"``
+    (the fixed style), ``"dark"`` or ``"print"``: the theme override sits
+    between the base CSS and the slide rules (any other value is
+    ``invalid_arguments``). ``speaker_notes`` is ``"keep"`` (speaker
+    callouts stay in the slides), ``"hide"`` (they are removed) or
+    ``"split"`` (they are removed and written to ``NAME.notes.html``, one
+    ``<section class="slide-notes">`` per slide that carries them); with
+    ``hide`` and ``split`` the return value carries ``speaker_notes``
+    (``slides_with_notes``, ``notes``), and ``split`` also
+    ``notes_path`` and ``notes_sha256``.
     """
     if toc is not None:
+        return _error_dict("export-slides", "invalid_arguments")
+    if theme not in EXPORT_THEMES:
+        return _error_dict("export-slides", "invalid_arguments")
+    if speaker_notes not in EXPORT_SLIDES_SPEAKER_NOTES:
         return _error_dict("export-slides", "invalid_arguments")
     if split not in EXPORT_SLIDES_SPLIT:
         return _error_dict("export-slides", "invalid_option")
@@ -13590,8 +13800,49 @@ def export_slides(vault, path, out_dir, *, split="hr",
     # Render each slide
     slide_bodies = []
     math_stats = _new_math_stats() if math == "mathml" else None
-    for st in slide_texts:
-        body = render_html_body(st, ctx, math=math, math_stats=math_stats)
+    notes_math = _new_math_stats() if math == "mathml" else None
+    notes_ctx = _HtmlInlineCtx(loaded["index"], selected, heading_ids,
+                               EXPORT_SITE_IMAGE_EXTS, aliases=aliases)
+    notes_ctx.source_rel = path
+    speaker_sections = []
+    slides_with_notes = 0
+    note_count = 0
+    for i, st in enumerate(slide_texts, 1):
+        reduced = st
+        inner_lines = []
+        if speaker_notes in ("hide", "split"):
+            nodes, _ = _parse_document(st)
+            speakers = []
+            for nd in nodes:
+                if nd["type"] != "callout":
+                    continue
+                m = _CALLOUT_RE.match(nd["lines"][0])
+                if m and m.group(1) == "speaker":
+                    speakers.append(nd)
+            if speakers:
+                slides_with_notes += 1
+                note_count += len(speakers)
+                drop = set()
+                for nd in speakers:
+                    drop.update(range(nd["start"] - 1, nd["end"]))
+                reduced = "\n".join(
+                    line for idx, line in enumerate(st.split("\n"))
+                    if idx not in drop)
+                if speaker_notes == "split":
+                    first_head = ""
+                    for nd in nodes:
+                        if nd["type"] == "heading":
+                            level = nd["level"]
+                            first_head = _strip_inline_for_id(
+                                nd["lines"][0][level + 1:])
+                            break
+                    for nd in speakers:
+                        rendered_callout = _html_render_callout(
+                            nd, set(), notes_ctx, math, notes_math)
+                        inner_lines.extend(rendered_callout[1:-1])
+                    speaker_sections.append((i, first_head, inner_lines))
+        body = render_html_body(reduced, ctx, math=math,
+                                math_stats=math_stats)
         slide_bodies.append(body)
 
     # Determine title
@@ -13610,6 +13861,8 @@ def export_slides(vault, path, out_dir, *, split="hr",
             % (i, body.rstrip("\n"), i, total))
     main_html = '<main class="slides">\n%s\n</main>\n' % "\n".join(sections)
 
+    slides_style = _HTML_STYLE + _THEME_OVERRIDES_SLIDES[theme] + \
+        _SLIDES_EXTRA
     document = ("<!doctype html>\n"
                 '<html lang="%s">\n'
                 "<head>\n"
@@ -13622,7 +13875,7 @@ def export_slides(vault, path, out_dir, *, split="hr",
                 "</body>\n"
                 "</html>\n") % (_html_escape(lang, with_quote=True),
                                 _html_escape(title, with_quote=True),
-                                _SLIDES_STYLE, main_html)
+                                slides_style, main_html)
 
     # Determine output path
     note_stem = path
@@ -13631,16 +13884,34 @@ def export_slides(vault, path, out_dir, *, split="hr",
     note_stem = note_stem.rsplit("/", 1)[-1]
     out_name = note_stem + ".slides.html"
     out_path = out_root / out_name
+    notes_name = note_stem + ".notes.html"
+    notes_out_path = out_root / notes_name
 
-    # Check on_exists
-    if out_path.exists() or (out_path.parent.exists() and
-                              out_path.name.casefold() in
-                              _html_spelling_list(out_path.parent)):
+    # Check on_exists (the notes file only exists with split)
+    spellings = (_html_spelling_list(out_root)
+                 if out_root.exists() else {})
+    out_paths = [out_path]
+    if speaker_notes == "split":
+        out_paths.append(notes_out_path)
+    if any(p.exists() or p.name.casefold() in spellings
+           for p in out_paths):
         if on_exists == "error":
             return _error_dict("export-slides", "output_exists")
         elif on_exists == "alias":
-            out_path = _html_alias_path(out_path, out_path.parent)
-        # overwrite: keep out_path
+            if speaker_notes == "split":
+                k = 2
+                while True:
+                    slides_k = "%s.slides-%d.html" % (note_stem, k)
+                    notes_k = "%s.notes-%d.html" % (note_stem, k)
+                    if slides_k.casefold() not in spellings and \
+                            notes_k.casefold() not in spellings:
+                        out_path = out_root / slides_k
+                        notes_out_path = out_root / notes_k
+                        break
+                    k += 1
+            else:
+                out_path = _html_alias_path(out_path, out_path.parent)
+        # overwrite: keep the paths
 
     # Collect attachments to copy (scan note links for embed references)
     att_to_copy = []
@@ -13661,6 +13932,24 @@ def export_slides(vault, path, out_dir, *, split="hr",
     # Write everything
     out_root.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(document.encode("utf-8"))
+    notes_bytes = None
+    if speaker_notes == "split":
+        notes_title_word = ("発表者ノート" if lang == "ja"
+                            else "Speaker notes")
+        lines = ["<h1>%s</h1>" % _html_escape(notes_title_word)]
+        for (i, first_head, inner_lines) in speaker_sections:
+            lines.append('<section class="slide-notes" id="notes-%d">' % i)
+            head = "%d / %d" % (i, total)
+            if first_head:
+                head += " " + first_head
+            lines.append("<h2>%s</h2>" % _html_escape(head))
+            lines.extend(inner_lines)
+            lines.append("</section>")
+        notes_doc = _html_build_document(
+            "\n".join(lines) + "\n", notes_title_word, lang,
+            _THEME_OVERRIDES[theme])
+        notes_bytes = notes_doc.encode("utf-8")
+        notes_out_path.write_bytes(notes_bytes)
     for att_rel in att_to_copy:
         src = root.joinpath(*att_rel.split("/"))
         dst = out_root.joinpath(*att_rel.split("/"))
@@ -13672,7 +13961,7 @@ def export_slides(vault, path, out_dir, *, split="hr",
     link_counts = dict(ctx.link_counts)
     embed_counts = dict(ctx.embed_counts)
 
-    return {
+    result = {
         "notes_version": NOTES_VERSION,
         "command": "export-slides",
         "path": rel_out,
@@ -13685,6 +13974,13 @@ def export_slides(vault, path, out_dir, *, split="hr",
         "exit_code": 0,
         **({"math": math_stats} if math == "mathml" else {}),
     }
+    if speaker_notes in ("hide", "split"):
+        result["speaker_notes"] = {"slides_with_notes": slides_with_notes,
+                                   "notes": note_count}
+    if speaker_notes == "split":
+        result["notes_path"] = notes_out_path.name
+        result["notes_sha256"] = hashlib.sha256(notes_bytes).hexdigest()
+    return result
 
 
 def _run_export_slides_command(rest, fmt):
@@ -13698,6 +13994,8 @@ def _run_export_slides_command(rest, fmt):
     copy_attachments = True
     math = "raw"
     aliases = False
+    theme = "default"
+    speaker_notes = "keep"
     missing_value = False
     i = 0
     while i < len(rest):
@@ -13748,6 +14046,20 @@ def _run_export_slides_command(rest, fmt):
             aliases = True
             i += 1
             continue
+        if a == "--theme":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            theme = rest[i + 1]
+            i += 2
+            continue
+        if a == "--speaker-notes":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            speaker_notes = rest[i + 1]
+            i += 2
+            continue
         if a.startswith("--"):
             i += 1
             continue
@@ -13763,7 +14075,8 @@ def _run_export_slides_command(rest, fmt):
     data = export_slides(vault_path, note, out_dir, split=split,
                          on_exists=on_exists, lang=lang,
                          copy_attachments=copy_attachments, math=math,
-                         aliases=aliases)
+                         aliases=aliases, theme=theme,
+                         speaker_notes=speaker_notes)
     if fmt == "json":
         _write_out(_dump_json(data))
         return data.get("exit_code", 2)

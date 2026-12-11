@@ -1,4 +1,4 @@
-# Sieve Notes v0.17.1
+# Sieve Notes v0.18.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -19,7 +19,7 @@ Markdown のノートを集めたフォルダ（ノート用アプリの保管�
 10. **AI に渡す素材の梱包** — `pack` は vault からノートを選び、決まった区切りで包んで 1 つの素材ファイルを vault の外に書き出し、出力をバイト単位で再現できる receipt を残します。`templates` は同梱のテンプレートを一覧し、`diet` は 1 つのノートの無駄を省いた複製を書き出し、`chunks` は 1 つのノートをトークン数で割った chunk ファイル群に分けます。
 11. **返答の裏取り** — `reply-check` が返答の引用・数式・リンクを材料のノートと照らします: 引用ブロックと `「…」` の引用は `exact`・`spacing`・`absent`・`short` の 4 段階、表示数式は `exact`・`spacing`・`absent` の 3 段階で、`[[…]]` のリンクは `in_scope` を付けて解決します。引用と数式の文字列は関数から出ません。ハッシュと文字数・行の範囲・一致したパスだけが出ます。
 12. **名前の変更** — `rename` がノートや添付の名前を変え、指すリンクを書き換えます。すべてのリンクは同じ対象を指し続けます。計画は書き直すリンクを行番号付きで出し、`--execute` が原子的に書き、`undo` でバイト単位で戻せます。コードブロックと `%%…%%` コメントは飛ばし、あいまいな名前だけのリンクは `ambiguous_kept` として残します。
-13. **Markdown の点検・タスク項目・HTML 書き出し** — `diagnose --checks markdown` が `heading_jump` と `fence_no_language` の所見を足し、`diagnose --require-key NAME` が `missing_front_key` の所見を足します。`tasks` が vault のタスク項目を数えます（タスクの本文は出しません）。`export-html` がノート 1 つにつき自己完結した HTML ファイルを 1 つ書きます（固定の最小限のスタイル、スクリプトなし、外部参照なし、時刻なし。元の `.md` ファイルは変わりません）。`export-site` が vault 全体（または選択範囲）をリンクで繋がった静的 HTML として書き出します（サイトマップと添付の複製付き）。書き出しは `--math mathml`（LaTeX を MathML に変換し、結果に `math` の集計を付けます）・`--toc`・`--embeds expand`・`--aliases` を受けます。対応する数式の記法は `docs/math.md` にあります。`export-epub` は選択範囲を電子書籍（EPUB 3）として書き出し（章・目次・パッケージ・画像。バイト単位で同じ出力）、`export-site` は `--tag-pages` でタグごとのページを足せます。
+13. **Markdown の点検・タスク項目・HTML 書き出し** — `diagnose --checks markdown` が `heading_jump` と `fence_no_language` の所見を足し、`diagnose --require-key NAME` が `missing_front_key` の所見を足します。`tasks` が vault のタスク項目を数えます（タスクの本文は出しません）。`export-html` がノート 1 つにつき自己完結した HTML ファイルを 1 つ書きます（固定の最小限のスタイル、スクリプトなし、外部参照なし、時刻なし。元の `.md` ファイルは変わりません）。`export-site` が vault 全体（または選択範囲）をリンクで繋がった静的 HTML として書き出します（サイトマップと添付の複製付き）。書き出しは `--math mathml`（LaTeX を MathML に変換し、結果に `math` の集計を付けます）・`--toc`・`--embeds expand`・`--aliases` を受けます。対応する数式の記法は `docs/math.md` にあります。`export-epub` は選択範囲を電子書籍（EPUB 3）として書き出し（章・目次・パッケージ・画像。バイト単位で同じ出力）、`export-site` は `--tag-pages` でタグごとのページを足せます。書き出しは `--theme dark|print` で固定の暗い・印刷向けの見た目を選べ、`export-slides` は `--speaker-notes split` で `[!speaker]` のコールアウトを別のノートのファイルに書き出し、`export-site` は `--date-pages` で日付のあるノートの月ごとのページを足せます。
 14. **別名リンクと整理の観測** — `--aliases` を付けると、ファイル名で見つからない `[[名前]]` のリンクを、フロントマターの `aliases` の値で解決します（持ち主が 1 つのノートならそのノートに解決し、2 つ以上なら `ambiguous` になります）。`diagnose --checks attachments,duplicates` が、どのノートからも参照されていない添付（`unreferenced_attachment`）と、中身が同じノートのグループ（`duplicate_note_content`）の所見を足します（観測だけで、何も変更しません）。
 
 標準ライブラリだけで動きます（実行時の依存は 1 つもありません）。
