@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.17.1: image dims, embed expand, math return."""
+"""Tests for Sieve Notes 0.18.0: image dims, embed expand, math return."""
 
 import os
 import shutil
@@ -141,7 +141,7 @@ class TestSlidesCss(unittest.TestCase):
 
 class TestVersion(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(sieve_notes.__version__, "0.17.1")
+        self.assertEqual(sieve_notes.__version__, "0.18.0")
 
 
 if __name__ == "__main__":

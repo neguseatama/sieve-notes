@@ -1,3 +1,11 @@
+## [0.18.0] - 2026-12-11
+
+### Added
+
+- `export_html`, `export_vault` and `export_slides` accept `theme='dark'|'print'` (CLI `--theme`): one fixed override string is appended right after the base CSS in the same `<style>` element (the slide rules follow the override, and `print` keeps the slides' own `@page` rule); the sitemap, the tag pages, the date pages and the speaker-notes file carry the same theme, and `export_epub` takes no theme (`invalid_arguments`). `docs/themes.md` documents the three themes and their override strings.
+- `export_slides` accepts `speaker_notes='hide'|'split'` (CLI `--speaker-notes`): a `[!speaker]` callout that stands directly in a slide is removed from the slides (`hide`), and `split` also writes `NAME.notes.html` with one `<section class="slide-notes">` per slide that carries notes; the return value gains `speaker_notes` (`slides_with_notes`, `notes`) and, with `split`, `notes_path` and `notes_sha256`, and the `on_exists` check and the `alias` suffix cover both files.
+- `export_vault` accepts `date_pages=True` (CLI `--date-pages`): a `dates/index.html` and one `dates/YYYY-MM.html` page per month for the dated selected notes (the frontmatter `date` first, else a `YYYY-MM-DD` file stem; a date that is not a real calendar day is no date), a date nav on every dated note page (date, tags, backlinks in this order), a sitemap link to the date index, and a `date_pages` count in the return value.
+
 ## [0.17.1] - 2026-12-10
 
 ### Fixed

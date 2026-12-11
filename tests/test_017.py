@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.17.1: the carried-over embed expansion and the
+"""Tests for Sieve Notes 0.18.0: the carried-over embed expansion and the
 math summary of the exports."""
 
 import hashlib
