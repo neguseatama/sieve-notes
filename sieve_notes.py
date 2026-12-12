@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.19.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.19.1 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -104,7 +104,7 @@ import zipfile
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.19.0"
+__version__ = "0.19.1"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -9139,6 +9139,10 @@ _LATEX_FENCE = {
     "(": "(", ")": ")", "[": "[", "]": "]",
     "\\{": "{", "\\}": "}", "|": "|", "\\|": "\u2016",
     "\\langle": "\u27e8", "\\rangle": "\u27e9", ".": None}
+# the brace commands draw the same `<mo>` the literal fence characters
+# carry (non-stretching); the `\left`/`\right` fences keep their own
+# stretchy form
+_LATEX_BRACE_CMDS = {"lbrace": "{", "rbrace": "}"}
 
 
 class _LatexError(Exception):
@@ -9331,6 +9335,11 @@ class _LatexParser:
             cmd = self.t[self.p]
             self.p += 1
             return '<mspace width="%s"></mspace>' % _LATEX_SPACES[cmd]
+        if self.t[self.p] in "{}":
+            # 0.19.1: the escaped brace commands draw the literal brace
+            c = self.t[self.p]
+            self.p += 1
+            return ('<mo fence="true" stretchy="false">%s</mo>' % c)
         name = ""
         while self.p < self.n and self.t[self.p].isalpha():
             name += self.t[self.p]
@@ -9341,6 +9350,9 @@ class _LatexParser:
             return "<mi>%s</mi>" % _LATEX_GREEK[name]
         if name in _LATEX_SYMBOLS:
             return "<mo>%s</mo>" % _LATEX_SYMBOLS[name]
+        if name in _LATEX_BRACE_CMDS:
+            return ('<mo fence="true" stretchy="false">%s</mo>'
+                    % _LATEX_BRACE_CMDS[name])
         if name in _LATEX_MI_SYMBOLS:
             return "<mi>%s</mi>" % _LATEX_MI_SYMBOLS[name]
         if name in _LATEX_FUNCS:
@@ -9987,6 +9999,44 @@ _FOOTNOTE_CODE_SPLIT_RE = re.compile(
     r"(<pre>.*?</pre>|<code[^>]*>.*?</code>|<math[^>]*>.*?</math>)",
     re.S)
 _FOOTNOTE_BACK_ARROW = "\u21a9"
+_FOOTNOTE_DEF_SRC_RE = re.compile(r"^ {0,3}\[\^([A-Za-z0-9_-]+)\]:")
+
+
+def _footnote_def_split(text):
+    """The `footnotes='render'` source pass (0.19.1): a `[^id]:` line
+    that follows a definition block opens its own paragraph - the
+    renderer would otherwise fold the adjacent definitions into one
+    `<p>` and the later ones would ride the first footnote's body.  An
+    indented line keeps riding the previous definition as before.  The
+    fences, the math blocks and the other verbatim ranges keep their
+    lines (the block spans ride the same parser the renderer rides).
+    Inserting an empty line only ever separates two definitions, so the
+    blank-separated source and the adjacent one render the same."""
+    lines = text.split("\n")
+    protected = set()
+    nodes, _lines = _parse_document(text)
+    for node in nodes:
+        if node["type"] in ("frontmatter", "code", "math", "comment",
+                            "html"):
+            protected.update(range(node["start"] - 1, node["end"]))
+    out = []
+    in_def = False
+    for idx, line in enumerate(lines):
+        if idx in protected:
+            out.append(line)
+            in_def = False
+            continue
+        m = _FOOTNOTE_DEF_SRC_RE.match(line)
+        if m is not None:
+            if in_def:
+                out.append("")
+            in_def = True
+        elif line[:1] in (" ", "\t"):
+            pass  # an indented line keeps riding the definition block
+        else:
+            in_def = False
+        out.append(line)
+    return "\n".join(out)
 
 
 class _FootnoteRun:
@@ -10181,6 +10231,8 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
     ctx.source_rel = note
     ctx.embed_chain = [note]
     math_stats = _new_math_stats() if math == "mathml" else None
+    if footnotes == "render":
+        body_text = _footnote_def_split(body_text)
     body = render_html_body(body_text, ctx=ctx, math=math,
                             math_stats=math_stats)
     body = frontmatter_html + body
@@ -10630,6 +10682,8 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         ctx.embed_chain = [rel]
         ctx.embed_depth = 0
         ctx.embed_counter = 0
+        if footnotes == "render":
+            body_text = _footnote_def_split(body_text)
         body = render_html_body(body_text, ctx=ctx, math=math,
                                 math_stats=math_stats)
         body = frontmatter_html + body
@@ -11136,6 +11190,8 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
         ctx.embed_chain = [rel]
         ctx.embed_depth = 0
         ctx.embed_counter = 0
+        if footnotes == "render":
+            body_text = _footnote_def_split(body_text)
         body = render_html_body(body_text, ctx=ctx, math=math,
                                 math_stats=math_stats)
         body = frontmatter_html + body
@@ -14101,6 +14157,8 @@ def export_slides(vault, path, out_dir, *, split="hr",
                             nd, set(), notes_ctx, math, notes_math)
                         inner_lines.extend(rendered_callout[1:-1])
                     speaker_sections.append((i, first_head, inner_lines))
+        if footnotes == "render":
+            reduced = _footnote_def_split(reduced)
         body = render_html_body(reduced, ctx, math=math,
                                 math_stats=math_stats)
         if footnotes == "render":

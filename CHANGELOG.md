@@ -1,3 +1,10 @@
+## [0.19.1] - 2026-12-12
+
+### Fixed
+
+- In the `footnotes='render'` mode, a `[^id]: text` line that follows a footnote definition directly now starts a new footnote: 0.19.0 folded the adjacent definitions into the first footnote's body and counted the later markers as undefined. The indented lines keep riding the previous definition, the blank-separated definitions render exactly as before, `export_html`, `export_vault`, `export_slides` and `export_epub` draw the same two footnotes, and the fenced code, math and comment lines stay untouched. The `raw` mode and the notes without footnotes keep the 0.19.0 bytes.
+- `latex_to_mathml` renders the brace commands `\{ \} \lbrace \rbrace` (the set-comprehension braces), each one as a non-stretching `<mo>` fence the literal `(`/`[` characters already carry. The expressions the 0.19.0 release rendered keep their MathML bytes.
+
 ## [0.19.0] - 2026-12-12
 
 ### Fixed

@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.19.0: the hidden inline comments, the
+"""Tests for Sieve Notes 0.19.1: the hidden inline comments, the
 footnote rendering, the `export_html` embeds counts and the new math
 notation - plus the release artifacts that ship them."""
 
@@ -686,10 +686,10 @@ class TestReleaseArtifacts(unittest.TestCase):
 
     def test_the_wheel_metadata_keeps_the_two_version_words(self):
         wheel_dir, _sdist_root = self._unpacked()
-        dist_info = list(wheel_dir.glob("sieve_notes-0.19.0.dist-info"))
+        dist_info = list(wheel_dir.glob("sieve_notes-0.19.1.dist-info"))
         self.assertEqual(len(dist_info), 1)
         meta = (dist_info[0] / "METADATA").read_text(encoding="utf-8")
-        self.assertIn("Version: 0.19.0", meta)
+        self.assertIn("Version: 0.19.1", meta)
 
 
 if __name__ == "__main__":

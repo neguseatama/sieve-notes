@@ -1,6 +1,6 @@
 # Supported formats and sources
 
-The formats that Sieve Notes 0.19.0 covers, with their sources (official
+The formats that Sieve Notes 0.19.1 covers, with their sources (official
 documentation). Formats are described by the name of the format itself. A
 format that could not be confirmed in official documentation is listed under
 "Not covered" and is not implemented in this version.
