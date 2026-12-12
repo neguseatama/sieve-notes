@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.18.0: alias link resolution and the two new
+"""Tests for Sieve Notes 0.19.0: alias link resolution and the two new
 diagnose checks (unreferenced attachments, notes with equal content)."""
 
 import hashlib
@@ -735,7 +735,7 @@ class TestVocabularyAndDistribution(unittest.TestCase):
                         capture_output=True, encoding="utf-8")
 
                 self.assertEqual(in_wheel_cli(
-                    ["--version"]).stdout, "sieve-notes 0.18.0\n")
+                    ["--version"]).stdout, "sieve-notes 0.19.0\n")
                 self.assertEqual(in_wheel_cli(["--self-check"]).stdout,
                                  "self-check ok\n")
                 sig = subprocess.run(
@@ -807,13 +807,13 @@ class TestVocabularyAndDistribution(unittest.TestCase):
 
 class TestVersion(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(sieve_notes.__version__, "0.18.0")
+        self.assertEqual(sieve_notes.__version__, "0.19.0")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.18.0"', pyproject)
+        self.assertIn('version = "0.19.0"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.18.0]"))
+        self.assertTrue(changelog.startswith("## [0.19.0]"))
         proc = run_cli(["--version"])
-        self.assertEqual(proc.stdout, "sieve-notes 0.18.0\n")
+        self.assertEqual(proc.stdout, "sieve-notes 0.19.0\n")
 
 
 if __name__ == "__main__":

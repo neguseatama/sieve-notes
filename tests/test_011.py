@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.18.0: the vault export and the image fix.
+"""Tests for Sieve Notes 0.19.0: the vault export and the image fix.
 
 Conventions:
     - Expected paths are built with as_posix() (OS independent).
@@ -415,9 +415,9 @@ class T12_VersionAndVocabulary(unittest.TestCase):
     """The 0.18.0 version and vocabulary pins."""
 
     def test_version(self):
-        self.assertEqual(sieve_notes.__version__, "0.18.0")
+        self.assertEqual(sieve_notes.__version__, "0.19.0")
         proc = run_cli(["--version"])
-        self.assertEqual(proc.stdout, "sieve-notes 0.18.0\n")
+        self.assertEqual(proc.stdout, "sieve-notes 0.19.0\n")
 
     def test_vocabulary(self):
         self.assertEqual(sieve_notes.EXPORT_SITE_ON_EXISTS,

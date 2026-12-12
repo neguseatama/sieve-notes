@@ -17,6 +17,7 @@ sieve_notes.py export-site VAULT OUT_DIR
                           [--math raw|mathml] [--toc]
                           [--embeds keep|expand] [--aliases] [--tag-pages]
                           [--date-pages] [--theme default|dark|print]
+                          [--footnotes raw|render]
                           [--json]
 ```
 
@@ -265,6 +266,10 @@ after the first `<h1>` of each page (the same rules as `export-html`).
 - `manifest` — one `{path, sha256}` per file, in path order
 - `manifest_sha256` — the SHA-256 of the manifest serialized as
   `path\tsha256\n` per entry, in path order
+- `footnotes` — `{rendered, undefined, unused}` summed over every
+  selected note, with `footnotes='render'` only (the rules live in
+  `docs/footnotes.md`; the footnote CSS rides every page's `<style>`
+  in that mode)
 
 The `manifest_sha256` is stable: the same selection (the same vault, the
 same `roots`, `hops`, `direction`, `component`, `where`, `exclude`,

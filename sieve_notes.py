@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.18.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.19.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -104,7 +104,7 @@ import zipfile
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.18.0"
+__version__ = "0.19.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -232,6 +232,16 @@ _THEME_PRINT_SLIDES = _THEME_PRINT[:-len("@page{margin:18mm}")]
 _THEME_OVERRIDES = {"default": "", "dark": _THEME_DARK, "print": _THEME_PRINT}
 _THEME_OVERRIDES_SLIDES = {"default": "", "dark": _THEME_DARK,
                            "print": _THEME_PRINT_SLIDES}
+
+# ---- 0.19.0: the footnote rendering (footnotes='render'; 'raw' keeps
+# the 0.18.0 bytes).  One fixed CSS string appended right after the
+# theme override in the same <style> element, only in the render mode:
+# the smaller text and the thin rule above the section use the current
+# color, so the dark and the print themes keep working unchanged.
+EXPORT_FOOTNOTES = ("raw", "render")
+_FOOTNOTES_CSS = (
+    "section.footnotes{margin-top:24px;padding-top:8px;"
+    "border-top:1px solid currentColor;font-size:.9em}")
 
 # ---------------------------------------------------------------- reading
 
@@ -6605,6 +6615,7 @@ def _run_export_html_command(rest, fmt):
     aliases = False
     embeds = "keep"
     theme = "default"
+    footnotes = "raw"
     missing_value = False
     i = 0
     while i < len(rest):
@@ -6669,6 +6680,13 @@ def _run_export_html_command(rest, fmt):
             embeds = rest[i + 1]
             i += 2
             continue
+        if a == "--footnotes":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            footnotes = rest[i + 1]
+            i += 2
+            continue
         if a.startswith("--"):
             i += 1
             continue
@@ -6684,7 +6702,7 @@ def _run_export_html_command(rest, fmt):
     data = export_html(vault_path, note, out_dir, on_exists=on_exists,
                        lang=lang, include_frontmatter=include_frontmatter,
                        math=math, toc=toc, aliases=aliases, embeds=embeds,
-                       theme=theme)
+                       theme=theme, footnotes=footnotes)
     _emit_export_html(data, fmt)
     return data.get("exit_code", 2)
 
@@ -8355,6 +8373,9 @@ def _render_wikilink_export(content, ctx):
     else:
         target_part = content
         display = content
+    # 0.19.0: the display text is body text - an inline `%%…%%` pair in
+    # it renders away, the resolution target stays the written one
+    display = _PERCENT_PAIR_RE.sub("", display)
     state, target_rel, _reason, _cands = _resolve_detailed(
         "wikilink", target_part, ctx.source_rel, ctx.vault,
         aliases=ctx.aliases)
@@ -8442,12 +8463,13 @@ def _render_embed_export(name, ctx, math="raw", math_stats=None,
                                           allow_div)
             if expanded is not None:
                 return expanded
-        return '<span class="embed">%s</span>' % _html_escape(name)
+        return '<span class="embed">%s</span>' % _html_escape(
+            _PERCENT_PAIR_RE.sub("", name))
     att_rel = _resolve_attachment_rel(name, ctx.source_rel, ctx.vault)
     if att_rel is None:
         ctx.embed_counts["unresolved"] += 1
         return '<span class="embed" data-state="unresolved">%s</span>' % \
-            _html_escape(name)
+            _html_escape(_PERCENT_PAIR_RE.sub("", name))
     ext = att_rel.rsplit(".", 1)[-1].lower() if "." in att_rel else ""
     if ext in ctx.image_exts:
         src_name = name.split("#", 1)[0]
@@ -8469,6 +8491,8 @@ def _render_embed_export(name, ctx, math="raw", math_stats=None,
                         width = dim[0]
                 else:
                     alt_text = part
+        # 0.19.0: the alt text is body text - an inline pair renders away
+        alt_text = _PERCENT_PAIR_RE.sub("", alt_text)
         attrs = '<img src="%s" alt="%s"' % (
             _html_escape(src_rel, with_quote=True),
             _html_escape(alt_text, with_quote=True))
@@ -8481,11 +8505,12 @@ def _render_embed_export(name, ctx, math="raw", math_stats=None,
     href = href_rel + "#" + fragment if fragment else href_rel
     if ctx.skip_attachments:
         ctx.attachments_skipped += 1
-        return '<span class="embed">%s</span>' % _html_escape(name)
+        return '<span class="embed">%s</span>' % _html_escape(
+            _PERCENT_PAIR_RE.sub("", name))
     ctx.embed_counts["attached"] += 1
     return '<a class="embed" href="%s">%s</a>' % (
         _html_escape(href, with_quote=True),
-        _html_escape(name))
+        _html_escape(_PERCENT_PAIR_RE.sub("", name)))
 
 
 def _expand_note_embed(name, ctx, math, math_stats, allow_div):
@@ -8631,6 +8656,15 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None,
                 out.append("<code>" + _html_escape(text[i + 1:j],
                                                    with_quote=True) + "</code>")
                 i = j + 1
+                continue
+        if text[i:i + 2] == "%%":
+            # 0.19.0: an inline `%%…%%` pair is a writer's hidden note -
+            # the export renders it away (the pair rule is the same one
+            # the link and the tag scans mask with).  A lone `%%` and
+            # the pairs inside code spans and inline math stay.
+            m = _PERCENT_PAIR_RE.match(text, i)
+            if m:
+                i = m.end()
                 continue
         if c == "$":
             j = i + 1
@@ -9072,8 +9106,14 @@ _LATEX_SYMBOLS = {
     "geq": "\u2265", "ne": "\u2260", "neq": "\u2260", "approx": "\u2248",
     "equiv": "\u2261", "sim": "\u223c", "to": "\u2192", "rightarrow": "\u2192",
     "Rightarrow": "\u21d2", "leftarrow": "\u2190", "leftrightarrow": "\u2194",
+    "implies": "\u27f9", "iff": "\u27fa",
     "in": "\u2208", "notin": "\u2209", "subset": "\u2282", "subseteq": "\u2286",
-    "cup": "\u222a", "cap": "\u2229", "forall": "\u2200", "exists": "\u2203",
+    "supseteq": "\u2287", "cup": "\u222a", "cap": "\u2229",
+    "setminus": "\u2216", "mid": "\u2223",
+    "land": "\u2227", "wedge": "\u2227", "lor": "\u2228", "vee": "\u2228",
+    "neg": "\u00ac", "lnot": "\u00ac",
+    "emptyset": "\u2205", "varnothing": "\u2205",
+    "forall": "\u2200", "exists": "\u2203",
     "ldots": "\u2026", "cdots": "\u22ef",
 }
 _LATEX_MI_SYMBOLS = {"infty": "\u221e", "partial": "\u2202", "nabla": "\u2207"}
@@ -9089,6 +9129,7 @@ _LATEX_LIMITS = frozenset([
 _LATEX_ACCENTS = {"hat": "^", "bar": "\u00af", "overline": "\u00af",
                    "vec": "\u2192", "tilde": "~"}
 _LATEX_SPACES = {",": "0.1667em", ":": "0.2222em", ";": "0.2778em",
+                  " ": "0.25em",
                   "quad": "1em", "qquad": "2em"}
 _LATEX_MATHBB = {"C": "\u2102", "H": "\u210d", "N": "\u2115", "P": "\u2119",
                   "Q": "\u211a", "R": "\u211d", "Z": "\u2124"}
@@ -9286,7 +9327,7 @@ class _LatexParser:
                 if self.p < self.n:
                     self.p += 1
             return None
-        if self.t[self.p] in ",:;":
+        if self.t[self.p] in ",:; ":
             cmd = self.t[self.p]
             self.p += 1
             return '<mspace width="%s"></mspace>' % _LATEX_SPACES[cmd]
@@ -9344,6 +9385,31 @@ class _LatexParser:
             if d != 0:
                 raise _LatexError("unbalanced")
             return "<mtext>%s</mtext>" % txt.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        if name == "operatorname":
+            # 0.19.0: an upright operator name, the same treatment the
+            # function names carry (`<mi mathvariant="normal">`); the
+            # braces hold the raw name text
+            if self.p >= self.n or self.t[self.p] != "{":
+                raise _LatexError("unbalanced")
+            self.p += 1
+            d = 1
+            txt = ""
+            while self.p < self.n and d > 0:
+                c = self.t[self.p]
+                if c == "{":
+                    d += 1
+                    txt += c
+                elif c == "}":
+                    d -= 1
+                    if d > 0:
+                        txt += c
+                else:
+                    txt += c
+                self.p += 1
+            if d != 0:
+                raise _LatexError("unbalanced")
+            return '<mi mathvariant="normal">%s</mi>' % txt.replace(
+                "&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         if name == "left":
             return self._parse_left()
         if name == "right":
@@ -9908,9 +9974,121 @@ def _html_alias_path(out_path, base_dir):
         counter += 1
 
 
+# ---- 0.19.0: the footnote rendering (footnotes='render'; the 'raw'
+# default keeps the 0.18.0 bytes).  The pass rides the rendered body of
+# one page/chapter/slide: the definition paragraphs leave the body, the
+# markers resolve against them, the referenced definitions gather into
+# one section at the end of the body.
+
+_FOOTNOTE_REF_RE = re.compile(r"\[\^([A-Za-z0-9_-]+)\]")
+_FOOTNOTE_DEF_LINE_RE = re.compile(
+    r"^<p>\[\^([A-Za-z0-9_-]+)\]: *(.*?)</p>$")
+_FOOTNOTE_CODE_SPLIT_RE = re.compile(
+    r"(<pre>.*?</pre>|<code[^>]*>.*?</code>|<math[^>]*>.*?</math>)",
+    re.S)
+_FOOTNOTE_BACK_ARROW = "\u21a9"
+
+
+class _FootnoteRun:
+    """The footnote state of one render-mode pass: the definitions the
+    body carries (the first one wins per id), the number each referenced
+    definition took (the first-reference order, 1-based) and the
+    undefined reference count (every marker without a definition)."""
+
+    __slots__ = ("defs", "numbers", "undefined")
+
+    def __init__(self):
+        self.defs = {}
+        self.numbers = {}
+        self.undefined = 0
+
+
+def _footnote_refs_html(text, run):
+    """One non-code chunk of the body: a `[^id]` marker that rides a
+    definition becomes the sup link (the number rides the first
+    reference order; only the first marker carries the `id` attribute),
+    a marker without one stays literal and counts as undefined."""
+    out = []
+    last = 0
+    for m in _FOOTNOTE_REF_RE.finditer(text):
+        fid = m.group(1)
+        if fid not in run.defs:
+            run.undefined += 1
+            continue
+        out.append(text[last:m.start()])
+        last = m.end()
+        if fid in run.numbers:
+            out.append('<sup class="fnref"><a href="#fn-%s">%d</a></sup>'
+                       % (fid, run.numbers[fid]))
+        else:
+            run.numbers[fid] = len(run.numbers) + 1
+            out.append('<sup class="fnref"><a id="fnref-%s" href="#fn-%s">'
+                       "%d</a></sup>" % (fid, fid, run.numbers[fid]))
+    out.append(text[last:])
+    return "".join(out)
+
+
+def _footnote_render_pass(body):
+    """The `footnotes='render'` pass over one rendered body fragment.
+
+    The definition paragraphs (`<p>[^id]: …</p>` - the indented
+    continuation lines ride the same paragraph, so they belong to the
+    footnote) leave the body; the references take their numbers in the
+    first-reference order, a re-reference shares the number without its
+    own `id` attribute, a marker without a definition stays as written.
+    The referenced definitions gather into one
+    `<section class="footnotes">` at the end of the body in number
+    order, each one's inline formatting rendered, closed with the back
+    arrow.  A definition no marker refers to is not output.  Returns
+    (body, counts) - the counts dict carries `rendered`, `undefined`
+    and `unused`.  Deterministic; the code, the inline math and the
+    rendered MathML never lose a marker."""
+    run = _FootnoteRun()
+    kept = []
+    for line in body.split("\n"):
+        m = _FOOTNOTE_DEF_LINE_RE.match(line)
+        if m is None:
+            kept.append(line)
+            continue
+        if m.group(1) not in run.defs:
+            run.defs[m.group(1)] = m.group(2)
+        else:
+            kept.append(line)  # a repeated definition stays a paragraph
+    body = "\n".join(kept)
+    chunks = _FOOTNOTE_CODE_SPLIT_RE.split(body)
+    for idx in range(0, len(chunks), 2):
+        chunks[idx] = _footnote_refs_html(chunks[idx], run)
+    body = "".join(chunks)
+    # the footnote bodies carry inline formatting - and their own
+    # references may ride further definitions, so the bodies resolve
+    # until no new reference numbers appear (a reference that only a
+    # footnote body carries still draws its definition)
+    done = set()
+    while True:
+        pending = [fid for fid in run.numbers if fid not in done]
+        if not pending:
+            break
+        for fid in pending:
+            done.add(fid)
+            run.defs[fid] = _footnote_refs_html(run.defs[fid], run)
+    if run.numbers:
+        items = []
+        for fid in run.numbers:
+            items.append('<li id="fn-%s">%s <a href="#fnref-%s">%s</a></li>'
+                         % (fid, run.defs[fid], fid,
+                            _FOOTNOTE_BACK_ARROW))
+        body = body + ('<section class="footnotes"><ol>%s</ol></section>'
+                       % "".join(items)) + "\n"
+    counts = {"rendered": len(run.numbers),
+              "undefined": run.undefined,
+              "unused": len(run.defs) - len(run.numbers)}
+    return body, counts
+
+
 def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
                 include_frontmatter=False, math="raw", toc=False,
-                aliases=False, embeds="keep", theme="default"):
+                aliases=False, embeds="keep", theme="default",
+                footnotes="raw"):
     """Render one note to a self-contained HTML file.
 
     The output path is `out_dir / note` with the `.md` suffix replaced by
@@ -9931,14 +10109,25 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
     (``![[note]]``, ``![[note#heading]]``, ``![[note#^block]]``) that
     fills a whole paragraph is inlined as ``<div class="embed-note">``,
     nested embeds expand up to depth 3, and cycles, deeper embeds and
-    missing fragments keep the ``<span class="embed">`` form.
+    missing fragments keep the ``<span class="embed">`` form. The
+    return value carries ``embeds`` with the same keys and the same
+    counting as `export_vault` (the two attachment states, the four
+    expansion states with ``expand``).
     ``theme`` is ``"default"`` (the fixed style), ``"dark"`` or
     ``"print"``: a fixed override is appended right after the base CSS
     (any other value is ``invalid_arguments``).
+    ``footnotes`` is ``"raw"`` (the default, the 0.18.0 bytes) or
+    ``"render"``: the ``[^id]`` markers become superscript links, the
+    ``[^id]: text`` definitions gather into one ``<section
+    class="footnotes">`` at the end of the body, and the return value
+    carries ``footnotes`` (``rendered``, ``undefined``, ``unused``).
+    An inline ``%%…%%`` comment renders away in every mode.
     """
     if on_exists not in EXPORT_HTML_ON_EXISTS:
         return _error_dict("export-html", "invalid_option")
     if theme not in EXPORT_THEMES:
+        return _error_dict("export-html", "invalid_arguments")
+    if footnotes not in EXPORT_FOOTNOTES:
         return _error_dict("export-html", "invalid_arguments")
     if math not in ("raw", "mathml"):
         return _error_dict("export-html", "invalid_option")
@@ -10000,9 +10189,14 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
         toc_html = _build_toc(body, lang)
         if toc_html:
             body = _insert_toc(body, toc_html)
+    fn_counts = None
+    if footnotes == "render":
+        body, fn_counts = _footnote_render_pass(body)
     title = _html_title_from(body, note)
     document = _html_build_document(
-        body, title, lang, _THEME_OVERRIDES[theme])
+        body, title, lang,
+        _THEME_OVERRIDES[theme]
+        + (_FOOTNOTES_CSS if footnotes == "render" else ""))
     rel_out = note
     if rel_out.lower().endswith(".md"):
         rel_out = rel_out[:-3]
@@ -10023,6 +10217,11 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
               "path": rel_out_str, "exit_code": 0}
     if math == "mathml":
         result["math"] = math_stats
+    if fn_counts is not None:
+        result["footnotes"] = fn_counts
+    result["embeds"] = dict(ctx.embed_counts)
+    if embeds == "expand":
+        result["embeds"].update(ctx.embed_expand_counts)
     return result
 
 
@@ -10261,7 +10460,7 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                  on_exists="error", lang="ja", include_frontmatter=False,
                  copy_attachments=True, math="raw", toc=False,
                  aliases=False, embeds="keep", tag_pages=False,
-                 date_pages=False, theme="default"):
+                 date_pages=False, theme="default", footnotes="raw"):
     """Export an entire vault (or a selection) as interlinked static HTML.
 
     One ``X.html`` is written per selected ``X.md`` (same rendering as
@@ -10299,6 +10498,14 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     index). ``theme`` is ``"default"`` (the fixed style), ``"dark"`` or
     ``"print"``: a fixed override is appended right after the base CSS on
     every page (any other value is ``invalid_arguments``).
+    ``footnotes`` is ``"raw"`` (the default, the 0.18.0 bytes) or
+    ``"render"``: the ``[^id]`` markers become superscript links, each
+    note's ``[^id]: text`` definitions gather into one ``<section
+    class="footnotes">`` at the end of its body (before the site
+    navs), the return value carries ``footnotes`` (``rendered``,
+    ``undefined``, ``unused``, summed over every selected note), and the
+    footnote CSS rides every page's ``<style>``. An inline ``%%…%%``
+    comment renders away on every page.
     """
     if on_exists == "alias":
         return _error_dict("export-site", "invalid_arguments")
@@ -10309,6 +10516,8 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     if embeds not in EXPORT_SITE_EMBEDS:
         return _error_dict("export-site", "invalid_option")
     if theme not in EXPORT_THEMES:
+        return _error_dict("export-site", "invalid_arguments")
+    if footnotes not in EXPORT_FOOTNOTES:
         return _error_dict("export-site", "invalid_arguments")
     if direction not in PACK_DIRECTIONS:
         return _error_dict("export-site", "invalid_option")
@@ -10388,6 +10597,9 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                          embeds=embeds,
                          note_text={n["rel"]: "\n".join(n["lines"])
                                     for n in loaded["notes"]})
+    extra = _THEME_OVERRIDES[theme] + (_FOOTNOTES_CSS
+                                       if footnotes == "render" else "")
+    fn_totals = {"rendered": 0, "undefined": 0, "unused": 0}
     math_stats = _new_math_stats() if math == "mathml" else None
 
     # pass 1: render each body and compute the title
@@ -10426,6 +10638,10 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
             toc_html = _build_toc(body, lang)
             if toc_html:
                 body = _insert_toc(body, toc_html)
+        if footnotes == "render":
+            body, fn_counts = _footnote_render_pass(body)
+            for key in fn_totals:
+                fn_totals[key] += fn_counts[key]
         title = _html_title_from(body, rel)
         rendered[rel] = body
         titles[rel] = title
@@ -10477,8 +10693,7 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                     _html_escape(src_title)))
             bl_lines.append("</ul></nav>")
             body = body + "".join(bl_lines)
-        document = _html_build_document(body, title, lang,
-                                        _THEME_OVERRIDES[theme])
+        document = _html_build_document(body, title, lang, extra)
         rel_out = rel
         if rel_out.lower().endswith(".md"):
             rel_out = rel_out[:-3]
@@ -10504,8 +10719,7 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
             _html_escape(date_word)))
     sm_lines.append("</ul>")
     sm_body = "\n".join(sm_lines) + "\n"
-    sitemap_doc = _html_build_document(sm_body, sitemap_title, lang,
-                                       _THEME_OVERRIDES[theme])
+    sitemap_doc = _html_build_document(sm_body, sitemap_title, lang, extra)
     pages["sitemap.html"] = sitemap_doc.encode("utf-8")
 
     # attachments referenced by embeds of selected notes
@@ -10557,7 +10771,7 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         index_lines.append("</ul>")
         pages["tags/index.html"] = _html_build_document(
             "\n".join(index_lines) + "\n", tag_word, lang,
-            _THEME_OVERRIDES[theme]).encode("utf-8")
+            extra).encode("utf-8")
         for key in sorted(tag_notes):
             folder = "tags/" + key.rsplit("/", 1)[0] if "/" in key \
                 else "tags"
@@ -10574,7 +10788,7 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
             lines.append("</ul>")
             pages["tags/" + key + ".html"] = _html_build_document(
                 "\n".join(lines) + "\n", "#" + key, lang,
-                _THEME_OVERRIDES[theme]).encode("utf-8")
+                extra).encode("utf-8")
     if date_pages:
         existing_paths = set(pages)
         existing_paths.add("sitemap.html")
@@ -10599,7 +10813,7 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         index_lines.append("</ul>")
         pages["dates/index.html"] = _html_build_document(
             "\n".join(index_lines) + "\n", date_word, lang,
-            _THEME_OVERRIDES[theme]).encode("utf-8")
+            extra).encode("utf-8")
         for (y, m) in date_months:
             lines = ["<h1>%04d-%02d</h1>" % (y, m)]
             for (yy, mm, dd) in sorted(k for k in date_notes if k[:2] == (y, m)):
@@ -10618,7 +10832,7 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                 lines.append("</ul>")
             pages["dates/%04d-%02d.html" % (y, m)] = _html_build_document(
                 "\n".join(lines) + "\n", "%04d-%02d" % (y, m), lang,
-                _THEME_OVERRIDES[theme]).encode("utf-8")
+                extra).encode("utf-8")
     output_files = dict(pages)
     if copy_attachments:
         for att_rel, content in attachments.items():
@@ -10666,6 +10880,8 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     }
     if math == "mathml":
         result["math"] = math_stats
+    if footnotes == "render":
+        result["footnotes"] = dict(fn_totals)
     if tag_pages:
         result["tag_pages"] = len(tag_notes)
     if date_pages:
@@ -10818,7 +11034,8 @@ def _epub_zip_bytes(entries):
 def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
                 component=False, where=None, exclude=None, title=None,
                 lang="ja", include_frontmatter=False, math="raw",
-                aliases=False, on_exists="error", theme="default"):
+                aliases=False, on_exists="error", theme="default",
+                footnotes="raw"):
     """Export a selection of notes as an EPUB 3 book.
 
     One XHTML chapter per selected note (the same rendering as
@@ -10836,9 +11053,15 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
     ``math='mathml'`` the return value carries the ``math`` summary of all
     chapters. ``theme`` exists for symmetry with the HTML exports; the
     EPUB carries no theme, so only ``"default"`` is accepted (any other
-    value is ``invalid_arguments``).
+    value is ``invalid_arguments``). ``footnotes`` is ``"raw"`` (the
+    default, the 0.18.0 bytes) or ``"render"``: the markers and the
+    definitions render as in ``export_vault``, the counts sum over
+    every chapter, and the book's stylesheet carries the footnote rule.
+    An inline ``%%…%%`` comment renders away in every chapter.
     """
     if theme != "default":
+        return _error_dict("export-epub", "invalid_arguments")
+    if footnotes not in EXPORT_FOOTNOTES:
         return _error_dict("export-epub", "invalid_arguments")
     if on_exists not in EXPORT_EPUB_ON_EXISTS:
         return _error_dict("export-epub", "invalid_option")
@@ -10882,6 +11105,7 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
     ctx = _HtmlInlineCtx(loaded["index"], selected, heading_ids,
                          EXPORT_SITE_IMAGE_EXTS, aliases=aliases,
                          link_ext=".xhtml", skip_attachments=True)
+    fn_totals = {"rendered": 0, "undefined": 0, "unused": 0}
     math_stats = _new_math_stats() if math == "mathml" else None
 
     chapters = {}
@@ -10915,6 +11139,10 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
         body = render_html_body(body_text, ctx=ctx, math=math,
                                 math_stats=math_stats)
         body = frontmatter_html + body
+        if footnotes == "render":
+            body, fn_counts = _footnote_render_pass(body)
+            for key in fn_totals:
+                fn_totals[key] += fn_counts[key]
         page_title = _html_title_from(body, rel)
         titles[rel] = page_title
         name = rel[:-3] + ".xhtml" if rel.lower().endswith(".md") \
@@ -10997,7 +11225,10 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
     nav_doc = _epub_nav_document(book_title, lang, nav_chapters)
     oebps["OEBPS/content.opf"] = opf_doc.encode("utf-8")
     oebps["OEBPS/nav.xhtml"] = nav_doc.encode("utf-8")
-    oebps["OEBPS/style.css"] = _HTML_STYLE.encode("utf-8")
+    oebps["OEBPS/style.css"] = (_HTML_STYLE
+                                + (_FOOTNOTES_CSS
+                                   if footnotes == "render"
+                                   else "")).encode("utf-8")
 
     entries = [("mimetype", _EPUB_MIMETYPE.encode("ascii")),
                ("META-INF/container.xml", _EPUB_CONTAINER.encode("utf-8"))]
@@ -11028,6 +11259,8 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
     }
     if math == "mathml":
         result["math"] = math_stats
+    if footnotes == "render":
+        result["footnotes"] = dict(fn_totals)
     return result
 
 
@@ -11251,6 +11484,7 @@ def _run_export_site_command(rest, fmt):
     tag_pages = False
     date_pages = False
     theme = "default"
+    footnotes = "raw"
     vault_path = None
     out_dir = None
     json_flag = False
@@ -11376,6 +11610,14 @@ def _run_export_site_command(rest, fmt):
             date_pages = True
             i += 1
             continue
+        if a == "--footnotes":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            footnotes = v
+            i += 2
+            continue
         if a == "--theme":
             v = _need(i)
             if v is None:
@@ -11416,6 +11658,7 @@ def _run_export_site_command(rest, fmt):
         tag_pages=tag_pages,
         date_pages=date_pages,
         theme=theme,
+        footnotes=footnotes,
     )
     _emit_export_site(data, out_fmt)
     return data.get("exit_code", 2)
@@ -11456,6 +11699,7 @@ def _run_export_epub_command(rest, fmt):
     math = "raw"
     aliases = False
     title = None
+    footnotes = "raw"
     vault_path = None
     out_file = None
     json_flag = False
@@ -11565,6 +11809,14 @@ def _run_export_epub_command(rest, fmt):
             title = v
             i += 2
             continue
+        if a == "--footnotes":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            footnotes = v
+            i += 2
+            continue
         if a == "--out":
             v = _need(i)
             if v is None:
@@ -11599,6 +11851,7 @@ def _run_export_epub_command(rest, fmt):
         math=math,
         aliases=aliases,
         on_exists=on_exists,
+        footnotes=footnotes,
     )
     _emit_export_epub(data, out_fmt)
     return data.get("exit_code", 2)
@@ -13609,11 +13862,16 @@ _SLIDES_STYLE = _HTML_STYLE + _SLIDES_EXTRA
 
 
 def _strip_comments(text):
-    """Remove %%...%% comment blocks from text (both inline and block)."""
+    """Remove the `%%`...`%%` comment blocks from the text.
+
+    0.19.0: the block handling only.  The inline `%%…%%` pairs are no
+    longer stripped here - the inline renderer removes them with the
+    same rule the link and the tag scans mask with, so a pair inside a
+    code span stays and a lone `%%` stays (the 0.18.0 inline loop cut
+    both, against the export rule the other exports follow)."""
     result = []
-    lines = text.split("\n")
     in_block = False
-    for line in lines:
+    for line in text.split("\n"):
         if in_block:
             if "%%" in line:
                 idx = line.index("%%")
@@ -13626,14 +13884,6 @@ def _strip_comments(text):
         if stripped.startswith("%%") and "%%" not in stripped[2:]:
             in_block = True
             continue
-        # Inline comments on a single line: remove %%...%%
-        while "%%" in line:
-            start = line.index("%%")
-            end = line.find("%%", start + 2)
-            if end == -1:
-                line = line[:start]
-                break
-            line = line[:start] + line[end + 2:]
         result.append(line)
     return "\n".join(result)
 
@@ -13707,7 +13957,7 @@ def _node_lines(text, nodes):
 def export_slides(vault, path, out_dir, *, split="hr",
                   on_exists="error", lang="ja", copy_attachments=True,
                   math="raw", toc=None, aliases=False, theme="default",
-                  speaker_notes="keep"):
+                  speaker_notes="keep", footnotes="raw"):
     """Render one note as a slide deck in a single HTML file.
 
     The note body (frontmatter and comments stripped) is split into slides
@@ -13727,13 +13977,22 @@ def export_slides(vault, path, out_dir, *, split="hr",
     ``<section class="slide-notes">`` per slide that carries them); with
     ``hide`` and ``split`` the return value carries ``speaker_notes``
     (``slides_with_notes``, ``notes``), and ``split`` also
-    ``notes_path`` and ``notes_sha256``.
+    ``notes_path`` and ``notes_sha256``. ``footnotes`` is ``"raw"`` (the
+    default, the 0.18.0 bytes) or ``"render"``: the ``[^id]`` markers
+    become superscript links and the ``[^id]: text`` definitions gather
+    at the end of the slide that referenced them (the numbers restart
+    per slide), the return value carries ``footnotes`` (``rendered``,
+    ``undefined``, ``unused``, summed over the slides), and the footnote
+    CSS sits between the theme override and the slide rules. An inline
+    ``%%…%%`` comment renders away in every mode.
     """
     if toc is not None:
         return _error_dict("export-slides", "invalid_arguments")
     if theme not in EXPORT_THEMES:
         return _error_dict("export-slides", "invalid_arguments")
     if speaker_notes not in EXPORT_SLIDES_SPEAKER_NOTES:
+        return _error_dict("export-slides", "invalid_arguments")
+    if footnotes not in EXPORT_FOOTNOTES:
         return _error_dict("export-slides", "invalid_arguments")
     if split not in EXPORT_SLIDES_SPLIT:
         return _error_dict("export-slides", "invalid_option")
@@ -13800,6 +14059,7 @@ def export_slides(vault, path, out_dir, *, split="hr",
     # Render each slide
     slide_bodies = []
     math_stats = _new_math_stats() if math == "mathml" else None
+    fn_totals = {"rendered": 0, "undefined": 0, "unused": 0}
     notes_math = _new_math_stats() if math == "mathml" else None
     notes_ctx = _HtmlInlineCtx(loaded["index"], selected, heading_ids,
                                EXPORT_SITE_IMAGE_EXTS, aliases=aliases)
@@ -13843,6 +14103,10 @@ def export_slides(vault, path, out_dir, *, split="hr",
                     speaker_sections.append((i, first_head, inner_lines))
         body = render_html_body(reduced, ctx, math=math,
                                 math_stats=math_stats)
+        if footnotes == "render":
+            body, fn_counts = _footnote_render_pass(body)
+            for key in fn_totals:
+                fn_totals[key] += fn_counts[key]
         slide_bodies.append(body)
 
     # Determine title
@@ -13862,7 +14126,7 @@ def export_slides(vault, path, out_dir, *, split="hr",
     main_html = '<main class="slides">\n%s\n</main>\n' % "\n".join(sections)
 
     slides_style = _HTML_STYLE + _THEME_OVERRIDES_SLIDES[theme] + \
-        _SLIDES_EXTRA
+        (_FOOTNOTES_CSS if footnotes == "render" else "") + _SLIDES_EXTRA
     document = ("<!doctype html>\n"
                 '<html lang="%s">\n'
                 "<head>\n"
@@ -13974,6 +14238,8 @@ def export_slides(vault, path, out_dir, *, split="hr",
         "exit_code": 0,
         **({"math": math_stats} if math == "mathml" else {}),
     }
+    if footnotes == "render":
+        result["footnotes"] = dict(fn_totals)
     if speaker_notes in ("hide", "split"):
         result["speaker_notes"] = {"slides_with_notes": slides_with_notes,
                                    "notes": note_count}
@@ -13996,6 +14262,7 @@ def _run_export_slides_command(rest, fmt):
     aliases = False
     theme = "default"
     speaker_notes = "keep"
+    footnotes = "raw"
     missing_value = False
     i = 0
     while i < len(rest):
@@ -14060,6 +14327,13 @@ def _run_export_slides_command(rest, fmt):
             speaker_notes = rest[i + 1]
             i += 2
             continue
+        if a == "--footnotes":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            footnotes = rest[i + 1]
+            i += 2
+            continue
         if a.startswith("--"):
             i += 1
             continue
@@ -14076,7 +14350,8 @@ def _run_export_slides_command(rest, fmt):
                          on_exists=on_exists, lang=lang,
                          copy_attachments=copy_attachments, math=math,
                          aliases=aliases, theme=theme,
-                         speaker_notes=speaker_notes)
+                         speaker_notes=speaker_notes,
+                         footnotes=footnotes)
     if fmt == "json":
         _write_out(_dump_json(data))
         return data.get("exit_code", 2)

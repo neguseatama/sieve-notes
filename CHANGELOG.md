@@ -1,3 +1,15 @@
+## [0.19.0] - 2026-12-12
+
+### Fixed
+
+- Every export (`export_html`, `export_vault`, `export_slides`, `export_epub`) hides an inline `%%…%%` comment: the pair and its content render away, the surrounding spaces stay as written, and the pairs inside code spans, code blocks and inline math stay (`export_slides` no longer cuts a pair inside code or a line after a lone `%%`). The notes without `%%` keep the 0.18.0 output bytes, and the observation tools keep reading the comments they always read.
+
+### Added
+
+- The four exports accept `footnotes='raw'|'render'` (CLI `--footnotes`; the constant `EXPORT_FOOTNOTES`; an invalid value is `invalid_arguments`). With `render`, a `[^id]` reference becomes `<sup class="fnref"><a id="fnref-ID" href="#fn-ID">N</a></sup>` (the numbers ride the first-reference order; a re-reference shares the number without its own `id`), a `[^id]: text` definition (the indented lines after it belong to the same footnote) leaves the body and gathers into one `<section class="footnotes">` at the end of the document in number order with the inline formatting rendered and the back arrow; a reference without a definition stays as written, a definition without a reference is not output, and the markers inside code and math stay. `export_slides` gathers at the end of the referencing slide with per-slide numbers. The return value carries `footnotes` (`rendered`, `undefined`, `unused`; `export_vault` and `export_epub` sum over the pages and chapters) and the exports append one fixed footnote CSS rule right after the theme override, only in the render mode. `docs/footnotes.md` documents the rules.
+- `export_html` returns `embeds` with the same keys and the same counting as `export_vault` (`attached` and `unresolved` in every mode; `expanded`, `cycle`, `depth_limit` and `fragment_missing` with `embeds='expand'`).
+- `latex_to_mathml` renders the logic and the set notations `\land \lor \neg \implies \iff \setminus \mid \supseteq \emptyset \operatorname{...}` and the control space `\ ` (with the same family `\wedge \vee \lnot \varnothing`): the logic and the set symbols ride `<mo>`, `\operatorname{...}` is an upright `<mi mathvariant="normal">` like the function names, and the control space is an `mspace`. The older expressions keep their MathML bytes.
+
 ## [0.18.0] - 2026-12-11
 
 ### Added
