@@ -16,9 +16,10 @@ The closed notation set covers:
   ;` and the ones the parser passes through
 - Greek letters (`\alpha` through `\Omega`, including the `var` forms)
 - symbols: `\times \cdot \div \pm \mp \le \leq \ge \geq \ne \neq \approx
-  \equiv \sim \to \rightarrow \Rightarrow \leftarrow \leftrightarrow \in
-  \notin \subset \subseteq \cup \cap \forall \exists \ldots \cdots \infty
-  \partial \nabla`
+  \equiv \sim \to \rightarrow \Rightarrow \leftarrow \leftrightarrow
+  \implies \iff \in \notin \subset \subseteq \supseteq \cup \cap
+  \setminus \mid \land \wedge \lor \vee \neg \lnot \emptyset
+  \varnothing \forall \exists \ldots \cdots \infty \partial \nabla`
 - function names: `\sin \cos \tan \cot \sec \csc \arcsin \arccos \arctan
   \sinh \cosh \tanh \log \ln \exp \lim \max \min \sup \inf \det \gcd`
 - big operators: `\sum \prod \int \oint \bigcup \bigcap` (the operators
@@ -29,9 +30,12 @@ The closed notation set covers:
   `\rangle` and `.` (the invisible fence)
 - font variants `\mathrm{...}`, `\mathbf{...}`, `\mathbb{...}` (uppercase
   letters and `\mathbb`'s letter set)
-- text `\text{...}` (escaped, emitted as `mtext`)
+- text `\text{...}` (escaped, emitted as `mtext`) and the upright
+  operator name `\operatorname{...}` (escaped, emitted as
+  `<mi mathvariant="normal">`, the same form the function names take)
 - accents `\hat \bar \overline \vec \tilde`
-- spaces `\,` `\:` `\;` `\quad` `\qquad`
+- spaces `\,` `\:` `\;` `\ ` (the control space, `0.25em`)
+  `\quad` `\qquad`
 - environments `matrix`, `pmatrix`, `bmatrix`, `vmatrix`, `cases` and
   `aligned` inside `\begin{...} ... \end{...}` (rows split on `\\`, cells
   split on `&`, emitted as an `mtable`)

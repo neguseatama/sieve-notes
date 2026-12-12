@@ -16,6 +16,7 @@ sieve_notes.py export-slides VAULT NOTE --out DIR
                              [--math raw|mathml] [--aliases]
                              [--theme default|dark|print]
                              [--speaker-notes keep|hide|split]
+                             [--footnotes raw|render]
                              [--format text|json]
 ```
 
@@ -100,12 +101,17 @@ the slide rules).
 `notes_version: 1`, `command: "export-slides"`, `path` (the relative
 output path), `slides`, `split`, `attachments`, the `links` and `embeds`
 state counts, `sha256` (the file) and `exit_code: 0`. With
-`math='mathml'` it also carries the `math` summary. A failure returns
-`{"error": WORD, "exit_code": 2}` (`input_not_found`, `not_a_directory`,
-`output_exists`, `output_inside_vault`, `empty_note`, `invalid_option`).
+`math='mathml'` it also carries the `math` summary. With
+`footnotes='render'` it also carries `footnotes` (`rendered`,
+`undefined`, `unused`, summed over the slides; the footnote CSS sits
+between the theme override and the slide rules, and each slide's
+definitions gather at the end of the slide that referenced them). A
+failure returns `{"error": WORD, "exit_code": 2}` (`input_not_found`,
+`not_a_directory`, `output_exists`, `output_inside_vault`, `empty_note`,
+`invalid_option`, `invalid_arguments`).
 
 ## Exit codes
 
 0 = the deck was written / 2 = cannot run (`input_not_found`,
 `not_a_directory`, `output_exists`, `output_inside_vault`, `empty_note`,
-`invalid_option`).
+`invalid_option`, `invalid_arguments`).

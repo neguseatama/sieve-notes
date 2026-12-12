@@ -1,4 +1,4 @@
-# Sieve Notes v0.18.0
+# Sieve Notes v0.19.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -67,7 +67,11 @@ selection of notes:
     The exports take `--theme dark|print` for a fixed dark or print look,
     `export-slides` writes the `[!speaker]` callouts to a separate notes
     file with `--speaker-notes split`, and `export-site` gains
-    `--date-pages` for one page per month of the dated notes.
+    `--date-pages` for one page per month of the dated notes. Every
+    export hides an inline `%%…%%` comment, `--footnotes render` draws
+    the `[^id]` footnotes (`docs/footnotes.md`), `export-html` reports
+    the same `embeds` counts as `export_vault`, and the math notation
+    gains the logic and the set symbols.
 14. **Alias links and tidy-up observations** — `--aliases` resolves a
     `[[name]]` link that no file name matches through the frontmatter
     `aliases` values of the notes (one owner resolves the link, two or
@@ -622,7 +626,8 @@ observation), `docs/tokens.md` (the token estimate, the body measurement
 and the diet), `docs/pack.md` (the materials pack, the receipt, the
 templates and the inspection), `docs/reply-check.md` (the reply check),
 `docs/rename.md` (the rename of a note or attachment),
-`docs/export-html.md` (the HTML export) and `docs/export-site.md` (the
+`docs/export-html.md` (the HTML export), `docs/footnotes.md` (the
+footnote rendering) and `docs/export-site.md` (the
 vault export).
 
 ## License

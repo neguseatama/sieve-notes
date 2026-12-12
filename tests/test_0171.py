@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.18.0: the two fixes of the embed expansion
+"""Tests for Sieve Notes 0.19.0: the two fixes of the embed expansion
 (the heading id prefix and the keep form of unexpanded embeds)."""
 
 import hashlib
@@ -295,13 +295,13 @@ class TestKeepStaysByteIdentical(unittest.TestCase):
 
 class TestVersion(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(sieve_notes.__version__, "0.18.0")
+        self.assertEqual(sieve_notes.__version__, "0.19.0")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.18.0"', pyproject)
+        self.assertIn('version = "0.19.0"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.18.0]"))
+        self.assertTrue(changelog.startswith("## [0.19.0]"))
         proc = run_cli(["--version"])
-        self.assertEqual(proc.stdout, "sieve-notes 0.18.0\n")
+        self.assertEqual(proc.stdout, "sieve-notes 0.19.0\n")
 
 
 if __name__ == "__main__":

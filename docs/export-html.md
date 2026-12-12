@@ -10,6 +10,7 @@ sieve_notes.py export-html PATH NOTE --out DIR
                           [--lang CODE] [--include-frontmatter]
                           [--math raw|mathml] [--toc]
                           [--embeds keep|expand] [--aliases]
+                          [--footnotes raw|render]
                           [--format text|json]
 ```
 
@@ -33,7 +34,9 @@ preserved).
 The pure function the export uses. It returns an HTML fragment (no
 `<html>`, `<head>` or `<body>` element) and follows a fixed rule set.
 
-- Frontmatter and `%%…%%` comments are skipped entirely.
+- Frontmatter is skipped entirely; `%%…%%` comment blocks are skipped, and
+  an inline `%%…%%` pair renders away (the surrounding spaces stay; the
+  pairs inside code spans and inline math stay, a lone `%%` stays).
 - Headings: `<hN id="ID">INLINE</hN>`. The `ID` is the heading text with
   inline formatting stripped to its display text and spaces replaced by
   `-`; duplicates get `-2`, `-3`, ... suffixes.
@@ -134,6 +137,30 @@ stays `<p><img ...></p>`, a missing target stays
 `<p><span class="embed">...</span></p>`) — only the expanded embeds
 become `<div class="embed-note">`.
 
+The return value carries `embeds` with the same keys and the same
+counting as `export_vault`: the two attachment states (`attached`,
+`unresolved`) in every mode, plus `expanded`, `cycle`, `depth_limit`
+and `fragment_missing` with `expand` (the counts of this one note).
+
+## Inline comments
+
+An inline `%%…%%` pair is a writer's hidden note: every export removes
+it from the rendered body (the text before and after stays, the spaces
+around the pair are not squeezed together). The pairs inside code spans,
+code blocks and inline math stay, and a `%%` without its pair stays.
+The `%%`-only comment blocks were already hidden and stay hidden. The
+observation tools (`index`, `pack`, the reply check) keep reading the
+comments they always read.
+
+## `footnotes='render'`
+
+`--footnotes render` draws the footnote syntax: the `[^id]` markers
+become superscript links, the `[^id]: text` definitions gather into one
+`<section class="footnotes">` at the end of the body, and the return
+value carries `footnotes` (`rendered`, `undefined`, `unused`). The
+default `raw` keeps the 0.18.0 bytes. The rules and the CSS are
+documented in `docs/footnotes.md`.
+
 ## `aliases=True`
 
 `--aliases` resolves a name-only link that no file name matches through
@@ -169,7 +196,7 @@ is dropped). The same input always produces byte-identical output.
 
 0 = the file was written / 2 = cannot run (`input_not_found`,
 `not_a_directory`, `output_exists`, `output_inside_vault`,
-`invalid_option`).
+`invalid_option`, `invalid_arguments`).
 
 ## Not in this version
 

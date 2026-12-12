@@ -13,7 +13,8 @@ sieve_notes.py export-epub VAULT --out FILE.epub
                  [--where PRED ...] [--exclude REL ...]
                  [--title TEXT] [--lang CODE] [--include-frontmatter]
                  [--math raw|mathml] [--aliases]
-                 [--on-exists error|overwrite|alias] [--json]
+                 [--on-exists error|overwrite|alias]
+                 [--footnotes raw|render] [--json]
 ```
 
 `VAULT` is the vault root and `FILE.epub` is the output file (it must end
@@ -94,6 +95,10 @@ the frontmatter `aliases` values (see `docs/aliases.md`).
 - `links` — `{resolved, outside, broken, ambiguous, fragment_missing}`
 - `embeds` — `{attached, unresolved}` (the image and attachment embeds)
 - `math` — the math summary, with `math='mathml'` only
+- `footnotes` — `{rendered, undefined, unused}` summed over every
+  chapter, with `footnotes='render'` only (the rules live in
+  `docs/footnotes.md`; the book's stylesheet carries the footnote rule
+  in that mode)
 - `path` — the file name that was written (`out-2.epub` with `alias`)
 - `sha256` — the SHA-256 of the whole EPUB file
 
@@ -105,7 +110,8 @@ The same input always produces the same bytes, so the `sha256` is stable.
 file inside the vault), `output_exists`, `output_collision` (an
 attachment or chapter whose page name would collide with another entry,
 case-insensitively), `invalid_arguments` (an output path that does not end
-with `.epub`), `invalid_option` (an unknown word for `--on-exists`,
+with `.epub`, or an unknown word for `--footnotes`), `invalid_option`
+(an unknown word for `--on-exists`,
 `--math`, `--direction`, `--hops`, an unknown `--root`, or a selection
 that ends up empty).
 
