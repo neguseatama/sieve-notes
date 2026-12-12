@@ -18,7 +18,11 @@ With `footnotes='render'` the footnote syntax is drawn:
   `<section class="footnotes"><ol>...</ol></section>` at the end of the
   document, in number order. The lines that follow a definition
   directly and carry an indent belong to the same footnote, so a
-  footnote body can span several lines. The footnote body renders the
+  footnote body can span several lines. A line that begins with
+  `[^id]:` right after a definition starts a new footnote instead of
+  riding the previous one, so the definitions may stand one after
+  another without a blank line (the drawn footnotes are the same as
+  with a blank line between them). The footnote body renders the
   paragraph formatting (bold, italics, code, links) and closes with the
   back arrow `<a href="#fnref-ID">↩</a>`.
 - a reference whose id no definition names stays as written

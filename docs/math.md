@@ -28,6 +28,8 @@ The closed notation set covers:
 - subscripts and superscripts (`x^2`, `\alpha_1`, `x_i^2` on one base)
 - fences `\left( ... \right)` with `(`, `[`, `\{`, `|`, `\|`, `\langle`,
   `\rangle` and `.` (the invisible fence)
+- the brace commands `\{ \} \lbrace \rbrace`, each one as a
+  non-stretching `<mo>` fence
 - font variants `\mathrm{...}`, `\mathbf{...}`, `\mathbb{...}` (uppercase
   letters and `\mathbb`'s letter set)
 - text `\text{...}` (escaped, emitted as `mtext`) and the upright

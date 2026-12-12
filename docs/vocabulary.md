@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.19.0 are limited to the
+The words that appear in the output of Sieve Notes 0.19.1 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds

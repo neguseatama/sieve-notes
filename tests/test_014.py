@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.19.0: latex_to_mathml, math export, slides CSS."""
+"""Tests for Sieve Notes 0.19.1: latex_to_mathml, math export, slides CSS."""
 
 import json
 import os
@@ -187,7 +187,7 @@ class TestSlidesCssFix(unittest.TestCase):
 class TestVersion(unittest.TestCase):
     def test_version(self):
         import sieve_notes
-        self.assertEqual(sieve_notes.__version__, "0.19.0")
+        self.assertEqual(sieve_notes.__version__, "0.19.1")
 
 
 if __name__ == "__main__":
