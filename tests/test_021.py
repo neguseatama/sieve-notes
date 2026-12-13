@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.21.0: the paragraphs that begin with `<`,
+"""Tests for Sieve Notes 0.22.0: the paragraphs that begin with `<`,
 the code highlighting on the four exports, the byte stability of the
 notes without the new behavior, the unchanged observation, and the
 release artifacts that ship them.
@@ -647,7 +647,7 @@ class TestByteStabilityAndObservation(unittest.TestCase):
 
 
 class TestReleaseArtifacts(unittest.TestCase):
-    """The wheel ships the 0.21.0 surface and the CHANGELOG names the
+    """The wheel ships the 0.22.0 surface and the CHANGELOG names the
     documents the release carries."""
 
     @classmethod
@@ -693,7 +693,7 @@ class TestReleaseArtifacts(unittest.TestCase):
         out.mkdir(exist_ok=True)
         with zipfile.ZipFile(self.wheel) as zf:
             zf.extractall(out)
-        dist_info = list(out.glob("sieve_notes-0.21.0.dist-info"))
+        dist_info = list(out.glob("sieve_notes-0.22.0.dist-info"))
         self.assertEqual(len(dist_info), 1)
         sys.path.insert(0, str(out))
         try:
@@ -702,13 +702,14 @@ class TestReleaseArtifacts(unittest.TestCase):
             sys.modules.pop("sieve_notes_data", None)
             importlib.invalidate_caches()
             shipped = importlib.import_module("sieve_notes")
-            self.assertEqual(shipped.__version__, "0.21.0")
+            self.assertEqual(shipped.__version__, "0.22.0")
             self.assertEqual(shipped.EXPORT_HIGHLIGHT, ("none", "syntax"))
             self.assertEqual(
                 shipped.HIGHLIGHT_LANGUAGES,
                 {"python": ("py",), "json": (), "javascript": ("js",),
                  "shell": ("sh", "bash", "zsh"), "yaml": ("yml",),
-                 "css": ()})
+                 "css": (), "typescript": ("ts",), "sql": (),
+                 "html": ("xml", "svg"), "toml": ()})
             # the fence language reads the first word, case-insensitive
             self.assertEqual(
                 shipped._highlight_fence_language("```Python\n"),

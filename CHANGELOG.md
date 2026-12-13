@@ -1,3 +1,11 @@
+## [0.22.0] - 2026-12-13
+
+### Added
+
+- The HTML exports take `paper` and `orientation` (CLI `--paper` / `--orientation`; the constants `EXPORT_PAPER`, `EXPORT_ORIENTATION`): when a value is given, the export appends one `@page` rule at the very end of the page's `<style>` element (`@page{size:A4 landscape}` with both values; the print margins stay, and `export_slides` / `export_epub` refuse the values with `invalid_arguments`).
+- `export_epub` takes `author`, `description` and `cover` (CLI `--author` / `--description` / `--cover`): the book metadata gains `dc:creator` and `dc:description`, and one image of the vault (`png`, `jpg`, `jpeg`, `gif`) rides the book as `OEBPS/cover.EXT` with the `cover-image` manifest property (the return value carries `cover` (`path`, `bytes`)).
+- The highlight list gains `typescript` (`ts`), `sql`, `html` (`xml`, `svg`) and `toml` (ten languages; the token classes and the colors stay).
+
 ## [0.21.0] - 2026-12-13
 
 ### Fixed
