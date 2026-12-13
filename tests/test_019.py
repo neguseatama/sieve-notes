@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.19.1: the hidden inline comments, the
+"""Tests for Sieve Notes 0.20.0: the hidden inline comments, the
 footnote rendering, the `export_html` embeds counts and the new math
 notation - plus the release artifacts that ship them."""
 
@@ -51,10 +51,8 @@ GOLDEN_FOOT_RAW_HTML_SHA = ("01b75f11f4e9a9b6146003a6060591676ad797235"
                             "702c17769fbc0eb25fa3e46")
 GOLDEN_FOOT_RAW_EPUB_SHA = ("9b86dcd52f7e6a002eb5ede30dae4307bebfcf07fa"
                             "5b48523bb134f8d651fae5")
-GOLDEN_VE_KEEP_MANIFEST_SHA = ("ee5f1d3c9b0936f5b9f917bd4fa8a1f98d3db5"
-                               "146f4627bf63b993a1cc1bce44")
-GOLDEN_VE_EXPAND_MANIFEST_SHA = ("bd4cb59efa81e5602ed11db808f989f58cf9"
-                                 "4f97b8a980897c0c345a3a3143c6")
+GOLDEN_VE_KEEP_MANIFEST_SHA = ("09b230336077d5916679b5f80649a52d6457731aacb5ea9ec6c3161789434c6d")
+GOLDEN_VE_EXPAND_MANIFEST_SHA = ("1df563c7362d50d074ec92594bb305e5a2bcf644161a58dae6be7cc5ab125451")
 GOLDEN_CLEAN_SITE_MANIFEST_SHA = ("3ebdf648c2637e3cffdc270f911673473c3"
                                   "0a3e701794ed835a903622a98a923")
 
@@ -686,10 +684,10 @@ class TestReleaseArtifacts(unittest.TestCase):
 
     def test_the_wheel_metadata_keeps_the_two_version_words(self):
         wheel_dir, _sdist_root = self._unpacked()
-        dist_info = list(wheel_dir.glob("sieve_notes-0.19.1.dist-info"))
+        dist_info = list(wheel_dir.glob("sieve_notes-0.20.0.dist-info"))
         self.assertEqual(len(dist_info), 1)
         meta = (dist_info[0] / "METADATA").read_text(encoding="utf-8")
-        self.assertIn("Version: 0.19.1", meta)
+        self.assertIn("Version: 0.20.0", meta)
 
 
 if __name__ == "__main__":

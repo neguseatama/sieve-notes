@@ -1,3 +1,11 @@
+## [0.20.0] - 2026-12-13
+
+### Added
+
+- The block markers `^id` (a `^ID` after one or more spaces at the end of a paragraph, a list item, a quote or a heading) carry away in every export (`export_html`, `export_vault`, `export_slides`, `export_epub`), the paragraph, the list item and the quote carry the `id="blk-ID"` anchor (the first occurrence of an ID only; the headings keep their own heading id and take no `blk-` id), and a resolved `[[note#^id]]` inside the export becomes a link to `note.html#blk-ID` (`fragment_missing` stays without a link, as before). The fragments an `embeds='expand'` expansion inlines lose their markers the same way and their anchors carry the `embed-N-` prefix. The code, the math, a `^` that does not end the line and the observation tools (`index_vault`, `diagnose_vault`) stay as they are, and the notes without the markers keep the 0.19.1 bytes.
+- The automatic links: an angle URL with the `http`, `https` or `mailto` scheme (`<https://example.org>`) becomes `<a href="URL">URL</a>` without the angle brackets, and a bare `http://` or `https://` URL in the prose becomes the same link (the URL ends at `<`, `>`, `"`, a whitespace or a non-ASCII character, and a trailing `.` `,` `;` `:` `!` `?` `)` `]` stays outside). The URLs inside markdown links, code spans and existing links stay untouched, and no other scheme (a `javascript:` URL keeps the escaped text) ever becomes a link.
+- The foldable callouts: a callout whose heading line carries the fold mark (`> [!type]- title` closed, `> [!type]+ title` open) becomes `<details class="callout" data-type="type">` (with the `open` attribute for `+`) with the title in `<summary class="callout-title">`, on every export (the EPUB chapters stay valid XHTML). The plain callouts keep the `<div class="callout" data-type="type">` form, and the fixed `details.callout` CSS rule rides only the output of the notes that carry a foldable callout.
+
 ## [0.19.1] - 2026-12-12
 
 ### Fixed

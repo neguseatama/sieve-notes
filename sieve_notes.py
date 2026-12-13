@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.19.1 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.20.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -104,7 +104,7 @@ import zipfile
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.19.1"
+__version__ = "0.20.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -243,6 +243,19 @@ _FOOTNOTES_CSS = (
     "section.footnotes{margin-top:24px;padding-top:8px;"
     "border-top:1px solid currentColor;font-size:.9em}")
 
+# ---- 0.20.0: the foldable callouts.  One fixed CSS string appended
+# right after the theme override in the same <style> element, only in
+# the output of the notes that carry a foldable callout (the `-`/`+`
+# form): the box itself already rides the `.callout` rules, so the
+# extra rules only align the summary title with the plain callout
+# title and draw the fold state.  currentColor keeps the dark and the
+# print themes working unchanged.
+_CALLOUT_FOLD_CSS = (
+    "details.callout>.callout-title{cursor:pointer;display:block}"
+    "details.callout>.callout-title::-webkit-details-marker{display:none}"
+    "details.callout>.callout-title::before{content:\"\\25B8\\ \"}"
+    "details.callout[open]>.callout-title::before{content:\"\\25BE\\ \"}")
+
 # ---------------------------------------------------------------- reading
 
 
@@ -287,6 +300,11 @@ _RULE_RE = re.compile(r"^ {0,3}(-{3,}|\*{3,}|_{3,})\s*$")
 _BULLET_RE = re.compile(r"^(\s*)-( .*)?$")
 _ORDERED_RE = re.compile(r"^(\s*)(\d{1,9}[.)]) (.*)$")
 _BLOCK_ID_TAIL_RE = re.compile(r"\^([A-Za-z0-9][A-Za-z0-9-]*)\s*$")
+# 0.20.0: the export-side block marker.  The written marker rides one
+# or more spaces before the `^` (the observation scan does not require
+# them; the removal rule of the request does), so the space run is
+# carried away with the marker and the text before it stays verbatim.
+_BLOCK_MARK_RE = re.compile(r"\s+\^([A-Za-z0-9][A-Za-z0-9-]*)\s*$")
 _CALLOUT_RE = re.compile(r"^>\s*\[!([A-Za-z][A-Za-z0-9-]*)\]([+-]?)")
 _SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*:")
 _TASK_MARKER_RE = re.compile(r"^\[(.)\] ")
@@ -8294,7 +8312,8 @@ class _HtmlInlineCtx:
                  "source_rel", "link_counts", "embed_counts", "aliases",
                  "link_ext", "embeds", "note_text", "embed_depth",
                  "embed_chain", "embed_expand_counts", "skip_attachments",
-                 "attachments_skipped", "embed_counter", "embed_id_prefix")
+                 "attachments_skipped", "embed_counter", "embed_id_prefix",
+                 "block_anchors", "block_markers")
 
     def __init__(self, vault, selection, heading_ids, image_exts,
                  aliases=False, link_ext=".html", embeds="keep",
@@ -8314,6 +8333,11 @@ class _HtmlInlineCtx:
         self.skip_attachments = skip_attachments
         self.attachments_skipped = 0
         self.source_rel = None
+        # 0.20.0: the `blk-` anchors the selected pages carry (page rel
+        # -> the ID set) and the markers of the body being rendered
+        # (line number -> ID); both fill from the export entry points
+        self.block_anchors = {}
+        self.block_markers = {}
         self.link_counts = {s: 0 for s in EXPORT_SITE_LINK_STATES}
         self.embed_counts = {s: 0 for s in EXPORT_SITE_EMBED_STATES}
         self.embed_expand_counts = {
@@ -8384,9 +8408,17 @@ def _render_wikilink_export(content, ctx):
     is_block_ref = fragment.startswith("^")
     if state == "resolved" and target_rel in ctx.selection:
         if is_self_fragment:
-            hid = ctx.heading_ids.get(target_rel, {}).get(
-                _fold_key(fragment), "")
-            href = "#" + hid if hid else "#"
+            if is_block_ref:
+                # 0.20.0: the block anchor this page carries
+                bid = fragment[1:]
+                if bid in ctx.block_anchors.get(ctx.source_rel, ()):
+                    href = "#blk-" + bid
+                else:
+                    href = "#"
+            else:
+                hid = ctx.heading_ids.get(target_rel, {}).get(
+                    _fold_key(fragment), "")
+                href = "#" + hid if hid else "#"
         else:
             rel = _relative_html_path(ctx.source_rel, target_rel,
                                       ctx.link_ext)
@@ -8394,6 +8426,15 @@ def _render_wikilink_export(content, ctx):
                 hid = ctx.heading_ids.get(target_rel, {}).get(
                     _fold_key(fragment), "")
                 href = rel + "#" + hid if hid else rel
+            elif is_block_ref:
+                # 0.20.0: the anchor the target page carries (the
+                # first occurrence of the ID; a marker the export
+                # keeps as text points no anchor, as before)
+                bid = fragment[1:]
+                if bid in ctx.block_anchors.get(target_rel, ()):
+                    href = rel + "#blk-" + bid
+                else:
+                    href = rel
             else:
                 href = rel
         ctx.link_counts["resolved"] += 1
@@ -8547,12 +8588,19 @@ def _expand_note_embed(name, ctx, math, math_stats, allow_div):
     body = _embed_body_text(text, name)
     if body is None:
         return None
+    # 0.20.0: the markers of the fragment carry away with the same
+    # rules and their anchors ride the embed-N- prefix of this
+    # expansion (the block fragment already lost its own marker when
+    # the block lines were cut)
+    body, markers, _anchors = _block_marker_strip(body)
     ctx.embed_expand_counts["expanded"] += 1
     ctx.embed_chain.append(target_rel)
     ctx.embed_depth += 1
     ctx.embed_counter += 1
     outer_prefix = ctx.embed_id_prefix
     ctx.embed_id_prefix = "embed-%d-" % ctx.embed_counter
+    outer_markers = ctx.block_markers
+    ctx.block_markers = markers
     try:
         inner = render_html_body(body, ctx=ctx, math=math,
                                  math_stats=math_stats)
@@ -8560,6 +8608,7 @@ def _expand_note_embed(name, ctx, math, math_stats, allow_div):
         ctx.embed_depth -= 1
         ctx.embed_chain.pop()
         ctx.embed_id_prefix = outer_prefix
+        ctx.block_markers = outer_markers
     if inner.endswith("\n"):
         inner = inner[:-1]
     return '<div class="embed-note">%s</div>' % inner
@@ -8633,8 +8682,59 @@ def _embed_block_lines(lines, block_id):
     return lines[line_no - 1]
 
 
+# 0.20.0: the automatic links.  The angle form carries http, https and
+# mailto only (every other scheme keeps the escaped text); the bare
+# form rides http and https in the prose and stops at `<`, `>`, `"`,
+# a whitespace or a non-ASCII character (every code point above DEL,
+# so a CJK sentence mark ends the URL too), with the closing sentence
+# punctuation left outside the URL.
+_AUTOLINK_ANGLE_RE = re.compile(
+    r"<((?:https?://|mailto:)[^\x00-\x20\x7f-\U0010ffff<>\"]+)>")
+_AUTOLINK_BARE_RE = re.compile(
+    r"https?://[^\x00-\x20\x7f-\U0010ffff<>\"]+")
+# the combined form for the verbatim block lines (the angle form
+# first, so a drawn URL is never cut in half)
+_AUTOLINK_LINE_RE = re.compile(
+    _AUTOLINK_ANGLE_RE.pattern + "|" + _AUTOLINK_BARE_RE.pattern)
+
+
+def _blk_anchor_id(bid, ctx):
+    """The `blk-ID` anchor value of one block marker (the `embed-N-`
+    prefix rides in an expanded body, the same way the heading ids do)."""
+    if ctx is not None and ctx.embed_id_prefix:
+        return ctx.embed_id_prefix + "blk-" + bid
+    return "blk-" + bid
+
+
+def _autolink_html_lines(lines):
+    """The verbatim block lines with the URLs the reader wrote drawn
+    as links.
+
+    The parser keeps a line that begins with `<` plus a letter verbatim
+    (0.19.1 escaped it whole); an angle or a bare URL inside such a
+    line still becomes a link, the rest of the line keeps the escape."""
+    out = []
+    for line in lines:
+        pos = 0
+        pieces = []
+        for m in _AUTOLINK_LINE_RE.finditer(line):
+            url = m.group(0)
+            if url.startswith("<"):
+                url = url[1:-1]
+            pieces.append(_html_escape(line[pos:m.start()]))
+            pieces.append('<a href="%s">%s</a>' % (
+                _html_escape(url, with_quote=True), _html_escape(url)))
+            pos = m.end()
+        if not pieces:
+            out.append(_html_escape(line))
+        else:
+            pieces.append(_html_escape(line[pos:]))
+            out.append("".join(pieces))
+    return out
+
+
 def _html_inline(text, ctx=None, math="raw", math_stats=None,
-                 allow_div=True):
+                 allow_div=True, in_link=False):
     """Render the inline markdown of one line as HTML.
 
     When ``ctx`` (a ``_HtmlInlineCtx``) is provided, wikilinks and embeds
@@ -8643,7 +8743,9 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None,
     (the default), wikilinks and embeds become plain spans and markdown
     links follow the ``_is_href_allowed`` rule — the same behavior as
     before. ``allow_div`` is False inside ``<p>`` and heading elements,
-    where an expanded embed keeps the span form.
+    where an expanded embed keeps the span form. ``in_link`` is True for
+    the display text of a markdown link, where no automatic link is
+    drawn (a link never rides inside a link).
     """
     out = []
     i = 0
@@ -8656,6 +8758,32 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None,
                 out.append("<code>" + _html_escape(text[i + 1:j],
                                                    with_quote=True) + "</code>")
                 i = j + 1
+                continue
+        if not in_link and (text[i:i + 7] == "http://" or
+                            text[i:i + 8] == "https://"):
+            # 0.20.0: a bare URL in the prose becomes a link; the URL
+            # keeps to the ASCII run and the closing sentence
+            # punctuation stays outside
+            m = _AUTOLINK_BARE_RE.match(text, i)
+            if m is not None:
+                url = m.group(0).rstrip(".,;:!?)]")
+                if url:
+                    out.append('<a href="%s">%s</a>' % (
+                        _html_escape(url, with_quote=True),
+                        _html_escape(url)))
+                    i += len(url)
+                    continue
+        if not in_link and c == "<":
+            # 0.20.0: an angle URL with a drawn scheme becomes a link
+            # without the angle brackets; the other schemes keep the
+            # escaped text
+            m = _AUTOLINK_ANGLE_RE.match(text, i)
+            if m is not None:
+                url = m.group(1)
+                out.append('<a href="%s">%s</a>' % (
+                    _html_escape(url, with_quote=True),
+                    _html_escape(url)))
+                i = m.end()
                 continue
         if text[i:i + 2] == "%%":
             # 0.19.0: an inline `%%…%%` pair is a writer's hidden note -
@@ -8763,7 +8891,8 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None,
                         out.append(attrs + ">")
                     else:
                         out.append(_html_inline(img_alt, ctx, math,
-                                                  math_stats, allow_div))
+                                                  math_stats, allow_div,
+                                                  True))
                     i = k + 1
                     continue
         if c == "[":
@@ -8805,10 +8934,11 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None,
                         out.append('<a href="%s">%s</a>' % (
                             _html_escape(href, with_quote=True),
                             _html_inline(link_text, ctx, math, math_stats,
-                                         allow_div)))
+                                         allow_div, True)))
                     else:
                         out.append(_html_inline(link_text, ctx, math,
-                                                math_stats, allow_div))
+                                                math_stats, allow_div,
+                                                True))
                     i = k + 1
                     continue
         if text[i:i + 2] == "**":
@@ -8952,6 +9082,13 @@ def _html_render_list(items, seen, ctx=None, math="raw", math_stats=None):
         has_children = (idx + 1 < len(items) and
                         items[idx + 1]["nesting"] > nesting)
         content = item["content"]
+        # 0.20.0: a marker at the end of the item's line names the item
+        item_open = "<li>"
+        if ctx is not None and ctx.block_markers:
+            bid = ctx.block_markers.get(item["start"])
+            if bid is not None:
+                item_open = '<li id="%s">' % _html_escape(
+                    _blk_anchor_id(bid, ctx), with_quote=True)
         m = _TASK_MARKER_RE.match(content)
         if m:
             char = m.group(1)
@@ -8962,10 +9099,20 @@ def _html_render_list(items, seen, ctx=None, math="raw", math_stats=None):
             if done:
                 checkbox += " checked"
             checkbox += ">"
-            li = ('<li class="task" data-done="%s">%s %s'
-                  % (data_done, checkbox, _html_inline(text, ctx, math, math_stats)))
+            if item_open != "<li>":
+                li = ('<li class="task" data-done="%s" id="%s">%s %s'
+                      % (data_done,
+                         _html_escape(_blk_anchor_id(bid, ctx),
+                                      with_quote=True),
+                         checkbox, _html_inline(text, ctx, math,
+                                                math_stats)))
+            else:
+                li = ('<li class="task" data-done="%s">%s %s'
+                      % (data_done, checkbox,
+                         _html_inline(text, ctx, math, math_stats)))
         else:
-            li = "<li>%s" % _html_inline(content, ctx, math, math_stats)
+            li = "%s%s" % (item_open,
+                           _html_inline(content, ctx, math, math_stats))
         if has_children:
             lines.append(li)
         else:
@@ -9041,11 +9188,23 @@ def _html_render_callout(node, seen, ctx=None, math="raw", math_stats=None):
     callout_type = m.group(1) if m else "note"
     title_start = m.end() if m else 0
     title = first[title_start:].strip()
-    out = ['<div class="callout" data-type="%s">' % _html_escape(
-        callout_type, with_quote=True)]
-    if title:
-        out.append('<p class="callout-title">%s</p>' % _html_inline(
-            title, ctx, math, math_stats, False))
+    # 0.20.0: the fold mark right after the type (`-` closed, `+` open)
+    # turns the box into a details element with the title in a summary;
+    # the plain callouts keep the div form
+    fold = m.group(2) if m else ""
+    if fold:
+        open_attr = " open" if fold == "+" else ""
+        out = ['<details class="callout" data-type="%s"%s>' % (
+            _html_escape(callout_type, with_quote=True), open_attr)]
+        if title:
+            out.append('<summary class="callout-title">%s</summary>' %
+                       _html_inline(title, ctx, math, math_stats, False))
+    else:
+        out = ['<div class="callout" data-type="%s">' % _html_escape(
+            callout_type, with_quote=True)]
+        if title:
+            out.append('<p class="callout-title">%s</p>' % _html_inline(
+                title, ctx, math, math_stats, False))
     for line in node["lines"][1:]:
         if not line.startswith(">"):
             continue
@@ -9053,13 +9212,21 @@ def _html_render_callout(node, seen, ctx=None, math="raw", math_stats=None):
         if body:
             out.append("<p>%s</p>" % _html_inline(body, ctx, math,
                                                  math_stats, False))
-    out.append("</div>")
+    out.append("</details>" if fold else "</div>")
     return out
 
 
 def _html_render_quote(node, ctx=None, math="raw", math_stats=None):
     """Render one blockquote node as HTML lines."""
-    out = ["<blockquote>"]
+    # 0.20.0: a marker at the end of the quote's last line names the
+    # quote element
+    open_tag = "<blockquote>"
+    if ctx is not None and ctx.block_markers:
+        bid = ctx.block_markers.get(node["end"])
+        if bid is not None:
+            open_tag = '<blockquote id="%s">' % _html_escape(
+                _blk_anchor_id(bid, ctx), with_quote=True)
+    out = [open_tag]
     for line in node["lines"]:
         if not line.startswith(">"):
             continue
@@ -9834,6 +10001,56 @@ def _html_inline_math_replacement(latex_text, math_stats, display=False):
 _SOLO_EMBED_RE = re.compile(r"!\[\[([^\]]*)\]\]")
 
 
+def _block_marker_strip(text):
+    """The 0.20.0 source pass for the block markers (default behavior;
+    the notes without the markers come back unchanged).
+
+    A `^ID` that follows one or more spaces at the end of the last line
+    of a paragraph, a list item or a quote is carried away from the
+    text and recorded as the anchor of that element (`blk-ID`, the
+    first occurrence of an ID only).  A marker at the end of a heading
+    line is carried away too and the heading keeps its own id, so no
+    `blk-` anchor is recorded for it.  The callout, table, properties
+    and rule lines and the verbatim ranges (the frontmatter, the code,
+    the math, the hidden comment and the raw html block) keep their
+    lines as written.  Returns (text, {line_no: ID}, {ID: True}) with
+    the line numbers counted on the returned text.
+    """
+    nodes, lines = _parse_document(text)
+    protected = set()
+    for node in nodes:
+        if node["type"] in ("frontmatter", "code", "math", "comment",
+                            "html"):
+            protected.update(range(node["start"] - 1, node["end"]))
+    out = list(lines)
+    anchors = {}
+    markers = {}
+    for node in nodes:
+        ntype = node["type"]
+        if ntype in ("frontmatter", "code", "math", "comment", "html",
+                     "callout", "table", "properties", "rule"):
+            continue
+        if ntype == "heading":
+            idx = node["start"] - 1
+            m = _BLOCK_MARK_RE.search(out[idx])
+            if m is not None:
+                out[idx] = out[idx][:m.start()]
+            continue
+        if ntype == "list_item":
+            idx = node["start"] - 1
+        else:
+            idx = node["end"] - 1
+        m = _BLOCK_MARK_RE.search(out[idx])
+        if m is None:
+            continue
+        out[idx] = out[idx][:m.start()]
+        bid = m.group(1)
+        if bid not in anchors:
+            anchors[bid] = True
+            markers[idx + 1] = bid
+    return "\n".join(out), markers, anchors
+
+
 def render_html_body(text, ctx=None, *, math="raw", math_stats=None):
     """Render a note body to a self-contained HTML fragment.
 
@@ -9903,8 +10120,17 @@ def render_html_body(text, ctx=None, *, math="raw", math_stats=None):
                     out.append("<p>%s</p>" % rendered)
                     i += 1
                     continue
-            out.append("<p>%s</p>" % _html_inline(
-                body, ctx, math, math_stats, False))
+            # 0.20.0: the block marker of the paragraph's last line
+            # names this element (the expanded embed keeps its own
+            # anchor namespace, so a solo embed paragraph stays as is)
+            open_tag = "<p>"
+            if ctx is not None and ctx.block_markers:
+                bid = ctx.block_markers.get(node["end"])
+                if bid is not None:
+                    open_tag = '<p id="%s">' % _html_escape(
+                        _blk_anchor_id(bid, ctx), with_quote=True)
+            out.append("%s%s</p>" % (open_tag, _html_inline(
+                body, ctx, math, math_stats, False)))
         elif ntype == "code":
             out.extend(_html_render_code(node))
         elif ntype == "math":
@@ -9919,8 +10145,9 @@ def render_html_body(text, ctx=None, *, math="raw", math_stats=None):
         elif ntype == "quote":
             out.extend(_html_render_quote(node, ctx, math, math_stats))
         elif ntype == "html":
-            body = _html_escape("\n".join(node["lines"]))
-            out.append(body)
+            # 0.20.0: an angle URL the reader wrote stays a link even on
+            # a line the parser keeps verbatim; every other line escapes
+            out.append("\n".join(_autolink_html_lines(node["lines"])))
         elif ntype == "properties":
             out.append("<p>%s</p>" % _html_escape(node["lines"][0]))
         i += 1
@@ -10233,8 +10460,14 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
     math_stats = _new_math_stats() if math == "mathml" else None
     if footnotes == "render":
         body_text = _footnote_def_split(body_text)
+    # 0.20.0: the block markers carry away and name their elements
+    # (the scan doubles as the anchor map of this page)
+    body_text, markers, anchors = _block_marker_strip(body_text)
+    ctx.block_anchors[note] = anchors
+    ctx.block_markers = markers
     body = render_html_body(body_text, ctx=ctx, math=math,
                             math_stats=math_stats)
+    ctx.block_markers = {}
     body = frontmatter_html + body
     # Table of contents
     if toc:
@@ -10248,7 +10481,9 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
     document = _html_build_document(
         body, title, lang,
         _THEME_OVERRIDES[theme]
-        + (_FOOTNOTES_CSS if footnotes == "render" else ""))
+        + (_FOOTNOTES_CSS if footnotes == "render" else "")
+        + (_CALLOUT_FOLD_CSS
+           if '<details class="callout"' in body else ""))
     rel_out = note
     if rel_out.lower().endswith(".md"):
         rel_out = rel_out[:-3]
@@ -10649,6 +10884,13 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                          embeds=embeds,
                          note_text={n["rel"]: "\n".join(n["lines"])
                                     for n in loaded["notes"]})
+    # 0.20.0: the `blk-` anchor map of every selected page, read from
+    # the loaded text (the frontmatter rides protected in the scan, so
+    # the anchor set matches the rendered bodies)
+    for rel in selected_list:
+        _t, _m, _a = _block_marker_strip(
+            "\n".join(notes_by_rel[rel]["lines"]))
+        ctx.block_anchors[rel] = _a
     extra = _THEME_OVERRIDES[theme] + (_FOOTNOTES_CSS
                                        if footnotes == "render" else "")
     fn_totals = {"rendered": 0, "undefined": 0, "unused": 0}
@@ -10684,8 +10926,13 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         ctx.embed_counter = 0
         if footnotes == "render":
             body_text = _footnote_def_split(body_text)
+        # 0.20.0: the block markers of this body carry away before the
+        # render and name their elements
+        body_text, markers, _anchors = _block_marker_strip(body_text)
+        ctx.block_markers = markers
         body = render_html_body(body_text, ctx=ctx, math=math,
                                 math_stats=math_stats)
+        ctx.block_markers = {}
         body = frontmatter_html + body
         # Table of contents
         if toc:
@@ -10747,7 +10994,12 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                     _html_escape(src_title)))
             bl_lines.append("</ul></nav>")
             body = body + "".join(bl_lines)
-        document = _html_build_document(body, title, lang, extra)
+        # 0.20.0: the foldable-callout CSS rides only the pages that
+        # carry one (the other pages keep the 0.19.1 style bytes)
+        page_extra = extra + (_CALLOUT_FOLD_CSS
+                              if '<details class="callout"' in body
+                              else "")
+        document = _html_build_document(body, title, lang, page_extra)
         rel_out = rel
         if rel_out.lower().endswith(".md"):
             rel_out = rel_out[:-3]
@@ -10978,6 +11230,9 @@ def _html_to_xhtml(html):
                         '<input type="checkbox" disabled="disabled"/>')
     html = re.sub(r"<img ([^>]*?)>", r"<img \1/>", html)
     html = html.replace("<hr>", "<hr/>")
+    # 0.20.0: the fold state of a details callout is a bare attribute
+    # in the HTML form and a valued one in the XHTML form
+    html = re.sub(r"(<details[^>]*?) open>", r'\1 open="open">', html)
     return html
 
 
@@ -11159,12 +11414,19 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
     ctx = _HtmlInlineCtx(loaded["index"], selected, heading_ids,
                          EXPORT_SITE_IMAGE_EXTS, aliases=aliases,
                          link_ext=".xhtml", skip_attachments=True)
+    # 0.20.0: the `blk-` anchor map of every chapter (the fragment
+    # links of the book point at the anchors the chapters carry)
+    for rel in selected_list:
+        _t, _m, _a = _block_marker_strip(
+            "\n".join(notes_by_rel[rel]["lines"]))
+        ctx.block_anchors[rel] = _a
     fn_totals = {"rendered": 0, "undefined": 0, "unused": 0}
     math_stats = _new_math_stats() if math == "mathml" else None
 
     chapters = {}
     titles = {}
     chapter_bytes = []
+    book_has_fold = False
     for rel in selected_list:
         p = root.joinpath(*rel.split("/"))
         data, reason = _read_note_bytes(p, DEFAULT_MAX_FILE_BYTES)
@@ -11192,8 +11454,13 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
         ctx.embed_counter = 0
         if footnotes == "render":
             body_text = _footnote_def_split(body_text)
+        # 0.20.0: the block markers of this chapter carry away before
+        # the render and name their elements
+        body_text, markers, _anchors = _block_marker_strip(body_text)
+        ctx.block_markers = markers
         body = render_html_body(body_text, ctx=ctx, math=math,
                                 math_stats=math_stats)
+        ctx.block_markers = {}
         body = frontmatter_html + body
         if footnotes == "render":
             body, fn_counts = _footnote_render_pass(body)
@@ -11201,6 +11468,8 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
                 fn_totals[key] += fn_counts[key]
         page_title = _html_title_from(body, rel)
         titles[rel] = page_title
+        if '<details class="callout"' in body:
+            book_has_fold = True
         name = rel[:-3] + ".xhtml" if rel.lower().endswith(".md") \
             else rel + ".xhtml"
         css_href = posixpath.relpath("style.css",
@@ -11284,7 +11553,9 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
     oebps["OEBPS/style.css"] = (_HTML_STYLE
                                 + (_FOOTNOTES_CSS
                                    if footnotes == "render"
-                                   else "")).encode("utf-8")
+                                   else "")
+                                + (_CALLOUT_FOLD_CSS
+                                   if book_has_fold else "")).encode("utf-8")
 
     entries = [("mimetype", _EPUB_MIMETYPE.encode("ascii")),
                ("META-INF/container.xml", _EPUB_CONTAINER.encode("utf-8"))]
@@ -14111,6 +14382,10 @@ def export_slides(vault, path, out_dir, *, split="hr",
     ctx = _HtmlInlineCtx(loaded["index"], selected, heading_ids,
                          EXPORT_SITE_IMAGE_EXTS, aliases=aliases)
     ctx.source_rel = path
+    # 0.20.0: the `blk-` anchors of the deck (the self block refs point
+    # at the anchors the slides carry)
+    _t, _m, _a = _block_marker_strip(body_text)
+    ctx.block_anchors[path] = _a
 
     # Render each slide
     slide_bodies = []
@@ -14159,8 +14434,13 @@ def export_slides(vault, path, out_dir, *, split="hr",
                     speaker_sections.append((i, first_head, inner_lines))
         if footnotes == "render":
             reduced = _footnote_def_split(reduced)
+        # 0.20.0: the block markers of this slide carry away before the
+        # render and name their elements
+        reduced, markers, _anchors = _block_marker_strip(reduced)
+        ctx.block_markers = markers
         body = render_html_body(reduced, ctx, math=math,
                                 math_stats=math_stats)
+        ctx.block_markers = {}
         if footnotes == "render":
             body, fn_counts = _footnote_render_pass(body)
             for key in fn_totals:
@@ -14184,7 +14464,10 @@ def export_slides(vault, path, out_dir, *, split="hr",
     main_html = '<main class="slides">\n%s\n</main>\n' % "\n".join(sections)
 
     slides_style = _HTML_STYLE + _THEME_OVERRIDES_SLIDES[theme] + \
-        (_FOOTNOTES_CSS if footnotes == "render" else "") + _SLIDES_EXTRA
+        (_FOOTNOTES_CSS if footnotes == "render" else "") + \
+        (_CALLOUT_FOLD_CSS
+         if any('<details class="callout"' in b for b in slide_bodies)
+         else "") + _SLIDES_EXTRA
     document = ("<!doctype html>\n"
                 '<html lang="%s">\n'
                 "<head>\n"
