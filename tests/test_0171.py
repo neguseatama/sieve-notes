@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.19.1: the two fixes of the embed expansion
+"""Tests for Sieve Notes 0.20.0: the two fixes of the embed expansion
 (the heading id prefix and the keep form of unexpanded embeds)."""
 
 import hashlib
@@ -45,7 +45,7 @@ GOLDEN_VC_KEEP_SHA = \
 GOLDEN_VC_KEEP_MANIFEST = \
     "d3a21d65a1c897dd620260c83acaf8de2e669d69ee9fd15494c2cf345f6c8ac8"
 GOLDEN_VE_KEEP_MANIFEST = \
-    "92e8f7eeece6c36a342bc1860c30c0512bd1ad4f17fc542ea49883ab613f944a"
+    "1f6ac3bb0a5af14a06a3df4b20cee1cadbc34137c45e1e86da11c7c1ac36b474"
 
 
 def write_vault(root, files, binaries=None):
@@ -119,11 +119,11 @@ class TestExpandedHeadingIds(unittest.TestCase):
             self.assertIn(
                 '<div class="embed-note"><h1 id="embed-1-計画">計画</h1>\n'
                 '<p>本文A</p>\n<h2 id="embed-1-進め方">進め方</h2>\n'
-                '<p>手順1</p>\n<p>段落 ^blk1</p></div>', b)
+                '<p>手順1</p>\n<p id="embed-1-blk-blk1">段落</p></div>', b)
             self.assertIn(
                 '<div class="embed-note">'
                 '<h2 id="embed-2-進め方">進め方</h2>\n<p>手順1</p>\n'
-                '<p>段落 ^blk1</p></div>', b)
+                '<p id="embed-2-blk-blk1">段落</p></div>', b)
             self.assertIn('<div class="embed-note"><p>段落</p></div>', b)
             self.assertIn('<h1 id="親">親</h1>', b)
 
@@ -295,13 +295,13 @@ class TestKeepStaysByteIdentical(unittest.TestCase):
 
 class TestVersion(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(sieve_notes.__version__, "0.19.1")
+        self.assertEqual(sieve_notes.__version__, "0.20.0")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.19.1"', pyproject)
+        self.assertIn('version = "0.20.0"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.19.1]"))
+        self.assertTrue(changelog.startswith("## [0.20.0]"))
         proc = run_cli(["--version"])
-        self.assertEqual(proc.stdout, "sieve-notes 0.19.1\n")
+        self.assertEqual(proc.stdout, "sieve-notes 0.20.0\n")
 
 
 if __name__ == "__main__":

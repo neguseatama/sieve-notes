@@ -39,12 +39,19 @@ The pure function the export uses. It returns an HTML fragment (no
   pairs inside code spans and inline math stay, a lone `%%` stays).
 - Headings: `<hN id="ID">INLINE</hN>`. The `ID` is the heading text with
   inline formatting stripped to its display text and spaces replaced by
-  `-`; duplicates get `-2`, `-3`, ... suffixes.
-- Paragraphs: `<p>INLINE</p>`.
+  `-`; duplicates get `-2`, `-3`, ... suffixes. A `^ID` that ends the
+  heading line carries away and the heading keeps its own id (no `blk-`
+  id is added to a heading).
+- Paragraphs: `<p>INLINE</p>`. A `^ID` that follows one or more spaces
+  at the end of the paragraph's last line carries away and the
+  paragraph carries `id="blk-ID"` (the first occurrence of an ID only;
+  the paragraph that already expands an embed takes no `blk-` id).
 - Lists: `<ul>` or `<ol>`, nested. A task item (`[ ]`, `[x]`/`[X]` or
   `[c]` after the marker) is
   `<li class="task" data-done="true|false"><input type="checkbox" disabled> TEXT</li>`
   (done items also carry `checked`). Other items are `<li>INLINE</li>`.
+  A `^ID` that follows one or more spaces at the end of the item's line
+  carries away and the item carries `id="blk-ID"`.
 - Code fences: `<pre><code class="language-L">BODY</code></pre>` (no class
   when there is no language). The body is the lines between the opening
   and closing fences, escaped with `&`, `<`, `>`, `"`, and a trailing
@@ -52,10 +59,16 @@ The pure function the export uses. It returns an HTML fragment (no
 - Math blocks `$$…$$`: `<pre class="math">ORIGINAL</pre>` (the original
   text, escaped; not rendered).
 - Blockquotes: `<blockquote>...</blockquote>` (one `<p>` per non-empty
-  `>` line).
+  `>` line). A `^ID` that ends the quote's last line carries away and
+  the quote carries `id="blk-ID"`.
 - Callouts (`> [!type] title`):
   `<div class="callout" data-type="type"><p class="callout-title">title</p>...</div>`.
-  Fold markers (`+`/`-`) are ignored.
+  A callout whose type carries the fold mark (`> [!type]- title` closed,
+  `> [!type]+ title` open) becomes
+  `<details class="callout" data-type="type"><summary class="callout-title">title</summary>...</details>`
+  (the `open` attribute rides the `+` form). The plain callouts keep the
+  div form. The fixed `details.callout` CSS rule rides only the output
+  of the notes that carry a foldable callout.
 - Tables: `<table><thead>...<tbody>...`. The alignment row drives an
   `align` attribute (`left`, `center`, `right`) on each `<th>` and `<td>`
   that has one; the default carries no `align`.
@@ -72,6 +85,16 @@ blockquotes and callout titles):
 - `[text](url)` → `<a href="url">text</a>` only when `url` starts with
   `http://`, `https://`, `mailto:`, `#`, or is a relative path; otherwise
   the text is emitted as plain text.
+- An angle URL with the `http`, `https` or `mailto` scheme
+  (`<https://example.org>`) → `<a href="URL">URL</a>` without the angle
+  brackets; any other scheme (a `javascript:` URL for example) keeps the
+  escaped text.
+- A bare `http://` or `https://` URL in the prose → the same
+  `<a href="URL">URL</a>` link. The URL ends at `<`, `>`, `"`, a
+  whitespace or a non-ASCII character, and a trailing `.` `,` `;` `:`
+  `!` `?` `)` `]` stays outside the link. No automatic link is drawn
+  inside a markdown link's text or URL, inside code, or inside a link
+  that already exists.
 - `[[name|alias]]` → `<span class="wikilink">alias</span>` (or `name`
   when there is no alias).
 - `![[name]]` → `<span class="embed">name</span>`.

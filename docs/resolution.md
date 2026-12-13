@@ -1,6 +1,6 @@
 # Link resolution rules
 
-The rules by which Sieve Notes 0.19.1 resolves links. The official
+The rules by which Sieve Notes 0.20.0 resolves links. The official
 documentation listed in `docs/formats.md` is the basis for these rules. Where
 the documentation is silent, the rule written here is the default.
 
@@ -40,6 +40,25 @@ the documentation is silent, the rule written here is the default.
   of the note.
 - The value of an `id:: <value>` line (a block property) is registered as a
   block ID as well (used to resolve `((id))`).
+
+## The block-ID anchors of the exports
+
+The exports draw the resolved `[[note#^id]]` links at the anchor the
+target page carries:
+
+- The marker rides away from the exported text (a `^ID` after one or more
+  spaces at the end of a paragraph, a list item, a quote or a heading;
+  the code, the math, a `^` that does not end the line and the lines the
+  export keeps verbatim stay as written).
+- The paragraph, the list item and the quote carry `id="blk-ID"` (the
+  first occurrence of an ID only); a heading keeps its own heading id and
+  takes no `blk-` id, so a marker that ended a heading line names no
+  anchor.
+- The link points at `note.html#blk-ID` when the target page carries the
+  anchor (the `[[#^id]]` form points at `#blk-ID` of the same page); when
+  the export keeps the marker as text or the target page is outside the
+  export, the link keeps the form it had before this version (no
+  fragment).
 
 ## Resolving `((id))` (block_ref)
 
