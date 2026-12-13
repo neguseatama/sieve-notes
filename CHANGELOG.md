@@ -1,3 +1,14 @@
+## [0.21.0] - 2026-12-13
+
+### Fixed
+
+- A paragraph whose line begins with `<` now renders like every other paragraph (`export_html`, `export_vault`, `export_slides`, `export_epub`): the `<p>` fences, the inline formatting (bold, italic, code, markdown links, the automatic links; an angle URL `<https://example.org>` becomes its link), and the `<` characters stay escaped as text, so raw HTML is never interpreted (`<div>生</div>` renders `<p>&lt;div&gt;生&lt;/div&gt;</p>`). The observation tools keep their values, and the notes without such a paragraph keep the 0.20.0 bytes.
+
+### Added
+
+- The four exports accept `highlight='none'|'syntax'` (CLI `--highlight none|syntax`; the constant `EXPORT_HIGHLIGHT`; an invalid value is `invalid_arguments`). With `syntax`, a fenced code block whose first info word names a language of the `HIGHLIGHT_LANGUAGES` list (`python` (`py`), `json`, `javascript` (`js`), `shell` (`sh`, `bash`, `zsh`), `yaml` (`yml`), `css`; case-insensitive) wraps its tokens in `<span>` forms of the fixed classes `.tok-k`, `.tok-s`, `.tok-c` and `.tok-n` (a regular expression scan, nothing runs; stripping the tags and decoding the entities gives the original code back with every space, newline and symbol unchanged), a language outside the list and a block without a language stay unhighlighted, and the inline code and the text outside the fenced blocks are never touched.
+- In the `syntax` mode the token colors ride the `<style>` element right after the theme override, with one fixed string per theme (`print` adds the bold keyword and the italic comment; `export_epub` carries the default colors in the book's stylesheet; `none` keeps the 0.20.0 style bytes), and the return value carries `highlight` (`blocks`, `languages` (the canonical names, ascending, the languages that came up only), `plain`; `export_vault` and `export_epub` sum over the selected notes and chapters, `export_slides` over the slides, the `embeds='expand'` expansions included; `none` carries no key). `docs/highlight.md` documents the languages, the tokens and the colors.
+
 ## [0.20.0] - 2026-12-13
 
 ### Added

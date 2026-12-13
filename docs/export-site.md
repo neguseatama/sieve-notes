@@ -18,6 +18,7 @@ sieve_notes.py export-site VAULT OUT_DIR
                           [--embeds keep|expand] [--aliases] [--tag-pages]
                           [--date-pages] [--theme default|dark|print]
                           [--footnotes raw|render]
+                          [--highlight none|syntax]
                           [--json]
 ```
 
@@ -270,6 +271,10 @@ after the first `<h1>` of each page (the same rules as `export-html`).
   selected note, with `footnotes='render'` only (the rules live in
   `docs/footnotes.md`; the footnote CSS rides every page's `<style>`
   in that mode)
+- `highlight` — `{blocks, languages, plain}` summed over every selected
+  note (the expanded embeds included), with `highlight='syntax'` only
+  (the rules live in `docs/highlight.md`; the token colors ride every
+  page's `<style>` in that mode)
 
 The `manifest_sha256` is stable: the same selection (the same vault, the
 same `roots`, `hops`, `direction`, `component`, `where`, `exclude`,

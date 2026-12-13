@@ -39,6 +39,11 @@ cannot break the slide layout. For `print`, the trailing
 `@page{margin:18mm}` of the override is left out (the slides keep their
 `@page{size:A4 landscape;margin:0}`).
 
+With `highlight='syntax'` (see `docs/highlight.md`) one more fixed
+string follows the theme override: the token colors of the highlighted
+code, one set per theme (the `print` set adds the bold keyword and the
+italic comment).
+
 ## Where the theme applies
 
 The theme override is added to every document an export writes: the

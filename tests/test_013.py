@@ -221,7 +221,7 @@ class TestCLI(unittest.TestCase):
 class TestVersion(unittest.TestCase):
     def test_version(self):
         import sieve_notes
-        self.assertEqual(sieve_notes.__version__, "0.20.0")
+        self.assertEqual(sieve_notes.__version__, "0.21.0")
 
 
 if __name__ == "__main__":
