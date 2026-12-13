@@ -12,6 +12,8 @@ sieve_notes.py export-html PATH NOTE --out DIR
                           [--embeds keep|expand] [--aliases]
                           [--footnotes raw|render]
                           [--highlight none|syntax]
+                          [--paper a4|a5|b5|letter]
+                          [--orientation portrait|landscape]
                           [--format text|json]
 ```
 
@@ -196,12 +198,39 @@ documented in `docs/footnotes.md`.
 ## `highlight='syntax'`
 
 `--highlight syntax` colors the fenced code: a block whose language is
-one of the six listed languages (`python`, `json`, `javascript`,
-`shell`, `yaml`, `css`; see `docs/highlight.md`) wraps its tokens in
-`<span class="tok-k">`, `.tok-s`, `.tok-c` and `.tok-n` forms, and the
-token colors ride the `<style>` element after the theme override. The
-return value carries `highlight` (`blocks`, `languages`, `plain`). The
-default `none` keeps the 0.20.0 bytes.
+one of the ten listed languages (`python`, `json`, `javascript`,
+`shell`, `yaml`, `css`, `typescript`, `sql`, `html`, `toml`; see
+`docs/highlight.md`) wraps its tokens in `<span class="tok-k">`,
+`.tok-s`, `.tok-c` and `.tok-n` forms, and the token colors ride the
+`<style>` element after the theme override. The return value carries
+`highlight` (`blocks`, `languages`, `plain`). The default `none` keeps
+the 0.20.0 bytes.
+
+## The print paper and the orientation (`paper`, `orientation`)
+
+`paper` (CLI `--paper a4|a5|b5|letter`, the constant `EXPORT_PAPER`)
+and `orientation` (CLI `--orientation portrait|landscape`, the constant
+`EXPORT_ORIENTATION`) name the print sheet; both are optional, and the
+default (no value) keeps the 0.21.0 bytes. When a value is given, the
+export appends one `@page` rule at the very end of the page's
+`<style>` element (right before `</style>`, after the theme override
+and the other fixed strings), so the browser print and the PDF export
+pick the sheet:
+
+- both values — `@page{size:A4 landscape}` (the sheet word and the
+  direction word, one space between)
+- `paper` only — `@page{size:A4}` (`a4` becomes `A4`, `a5` becomes
+  `A5`, `b5` becomes `B5`, and `letter` stays `letter`)
+- `orientation` only — `@page{size:portrait}` or
+  `@page{size:landscape}`
+
+The rule names the size only. The margins are not touched: the `print`
+theme's own `@page{margin:18mm}` rule stays where it is and both rules
+apply. Any theme combines with any sheet. An unknown word (a `a3`
+sheet, for example) is refused with `invalid_arguments`, and so are the
+values on `export_slides` (the slide paper is fixed) and `export_epub`
+(a book has no sheet). The return value stays the same (no key is
+added).
 
 ## `aliases=True`
 

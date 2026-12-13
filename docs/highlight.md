@@ -27,6 +27,10 @@ aliases that name the same language):
 | `shell` | `sh`, `bash`, `zsh` |
 | `yaml` | `yml` |
 | `css` | (none) |
+| `typescript` | `ts` |
+| `sql` | (none) |
+| `html` | `xml`, `svg` |
+| `toml` | (none) |
 
 ## The tokens
 
@@ -76,6 +80,31 @@ without its close runs to the end of the text):
   numbers with their units (`12px`, `1.5em`; a `%` stays outside the
   number). The property and the value names (a `red`) and the hex colors
   stay unwrapped, and there is no keyword form.
+- `typescript` — the same scan as the `javascript` one, with the type
+  words of the language added to the keyword list (`interface`, `type`,
+  `enum`, `implements`, `readonly`, `declare`, `namespace`,
+  `abstract`, `as`, `keyof`, `satisfies`, `infer`, `override`,
+  `accessor`, `asserts`; the type names a `number` or a `string` stay
+  unwrapped).
+- `sql` — the `-- …` line comments and the `/* … */` block comments;
+  the `'…'` strings (no escapes; a doubled quote is two strings); the
+  keywords of the statement vocabulary (`SELECT`, `FROM`, `WHERE`,
+  `JOIN`, `GROUP BY`, `ORDER BY`, `INSERT`, `UPDATE`, `DELETE`,
+  `CREATE TABLE`, `AND`, `OR`, `NOT`, `NULL` and the rest), read
+  case-insensitively (`select` and `SELECT` wrap the same); the
+  numbers. The names (a column, a table) and the double-quoted
+  identifiers stay unwrapped.
+- `html` (`xml`, `svg`) — only the `<!-- … -->` comments and the
+  attribute strings inside a tag (the `"…"` and `'…'` between `<` and
+  `>`); the tag names, the attribute names and a quote outside a tag
+  stay unwrapped, and so does a processing instruction's punctuation.
+  One tag region ends at the closing `>` outside the strings, or at
+  the end of its line.
+- `toml` — the `#` comments; the `"…"` strings (a `\` escape keeps
+  the quote chase going) and the `'…'` strings (no escapes); the
+  numbers; `true` and `false`. The bare keys, the `[table]` headers
+  and the `=` stay unwrapped, and there is no keyword form beyond the
+  two booleans.
 
 ## The colors
 

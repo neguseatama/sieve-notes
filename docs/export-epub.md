@@ -15,6 +15,7 @@ sieve_notes.py export-epub VAULT --out FILE.epub
                  [--math raw|mathml] [--aliases]
                  [--on-exists error|overwrite|alias]
                  [--footnotes raw|render] [--highlight none|syntax]
+                 [--author TEXT] [--description TEXT] [--cover PATH]
                  [--json]
 ```
 
@@ -42,7 +43,10 @@ frontmatter as a `<pre class="frontmatter">`.
 The zip carries the entries in this order: `mimetype` (the content
 `application/epub+zip`, no line break), `META-INF/container.xml`, and then
 every `OEBPS/` entry in the ascending name order — the chapters,
-`content.opf`, `nav.xhtml`, `style.css` and the referenced images. Every
+`content.opf`, `nav.xhtml`, `style.css` and the referenced images. With
+`--cover`, the cover entry sits right after `OEBPS/content.opf` and
+before the chapters (the rest keeps the ascending name order; a book
+without a cover keeps the order above). Every
 entry is stored uncompressed, with the fixed `1980-01-01 00:00:00`
 timestamp and fixed external attributes, so the same input produces
 byte-identical output on any OS (compression would make the bytes depend
@@ -60,16 +64,50 @@ on the zlib version). All XML files (`container.xml`, the chapters,
   and the image bytes, shaped into a version 5 UUID), `dc:title` is
   `--title` (the vault folder name by default), `dc:language` is `--lang`,
   and `dcterms:modified` is the fixed constant
-  `2000-01-01T00:00:00Z` (no real time enters the output). The manifest
-  lists the nav, the CSS, every chapter (chapters containing MathML carry
-  `properties="mathml"`) and every image; the spine follows the chapter
-  order.
+  `2000-01-01T00:00:00Z` (no real time enters the output). The metadata
+  elements ride the DC order (`dc:identifier`, `dc:title`,
+  `dc:creator`, `dc:description`, `dc:language`, `dcterms:modified`;
+  the creator and the description only when `--author` and
+  `--description` are given). The manifest lists the nav, the CSS, the
+  cover (with `--cover`), every chapter (chapters containing MathML
+  carry `properties="mathml"`) and every image; the spine follows the
+  chapter order.
 - `style.css` — the same fixed minimal CSS the HTML exports inline.
 - Images — every image attachment (`png`, `jpg`, `jpeg`, `gif`, `svg`,
   `webp`) that an embed of a selected note references is copied
   byte-identical to `OEBPS/REL`. Any other attachment (a PDF, etc.) is not
   included, its embed becomes text, and the count is reported as
   `attachments_skipped`.
+
+## The author, the description and the cover
+
+`--author TEXT` and `--description TEXT` ride the `content.opf`
+metadata as `<dc:creator>` and `<dc:description>` (the text is XML
+escaped; the surrounding spaces are stripped, and an empty text — one
+that is empty or blank after the strip — is refused with
+`invalid_arguments`). Both are optional; without them the metadata
+keeps the 0.21.0 form.
+
+`--cover PATH` names one image inside the vault (a vault-relative path
+with the `png`, `jpg`, `jpeg` or `gif` extension). The book carries the
+image bytes byte-identical as `OEBPS/cover.EXT` (`EXT` is the
+lower-cased extension), separate from the attachments the chapters
+embed (an embedded copy of the same image keeps its own entry), the
+manifest gains `<item id="cover-image" href="cover.EXT"
+media-type="image/..." properties="cover-image"/>` (after the CSS
+item, before the chapters), and the metadata gains
+`<meta name="cover" content="cover-image"/>` (after
+`dcterms:modified`). The return value carries `cover` only when the
+cover is given: `{"path": REL, "bytes": N}` (the vault-relative path
+as given, and the image size in bytes); `author` and `description` do
+not enter the return value.
+
+The run stops with `invalid_arguments` when the cover path is absolute,
+points outside the vault (a `..` segment or a link that leaves the
+vault), the file is missing, the extension is not one of the four, the
+content does not match the extension (the file head is checked), or an
+entry named `cover.EXT` would collide with another entry
+(`output_collision`).
 
 `--math mathml` converts the math of every chapter to MathML (see
 `docs/math.md`; chapters containing MathML carry `properties="mathml"`).
@@ -106,6 +144,8 @@ the frontmatter `aliases` values (see `docs/aliases.md`).
   with `highlight='syntax'` only (the rules live in
   `docs/highlight.md`; the book's stylesheet carries the token colors
   in that mode)
+- `cover` — `{path, bytes}` with `--cover` only (the vault-relative
+  path of the cover image and its size in bytes)
 
 The same input always produces the same bytes, so the `sha256` is stable.
 
@@ -114,8 +154,13 @@ The same input always produces the same bytes, so the `sha256` is stable.
 `input_not_found`, `not_a_directory`, `output_inside_vault` (the output
 file inside the vault), `output_exists`, `output_collision` (an
 attachment or chapter whose page name would collide with another entry,
-case-insensitively), `invalid_arguments` (an output path that does not end
-with `.epub`, or an unknown word for `--footnotes`), `invalid_option`
+case-insensitively, or a cover whose `cover.EXT` name would),
+`invalid_arguments` (an output path that does not end with `.epub`, an
+unknown word for `--footnotes`, a value for `paper` or `orientation`
+(a book has no print sheet), an empty or blank `--author` or
+`--description`, a cover path outside the vault, a missing cover file,
+a cover extension outside the four, or a cover content that does not
+match its extension), `invalid_option`
 (an unknown word for `--on-exists`,
 `--math`, `--direction`, `--hops`, an unknown `--root`, or a selection
 that ends up empty).
@@ -126,5 +171,5 @@ that ends up empty).
 
 ## Not in this version
 
-No cover image, no author metadata, no nested toc, and no PDF or print
-export.
+No nested toc, no cover page (a cover XHTML), no `publisher` or other
+metadata, and no PDF or print export.
