@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.20.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.21.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -104,7 +104,7 @@ import zipfile
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.20.0"
+__version__ = "0.21.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -255,6 +255,104 @@ _CALLOUT_FOLD_CSS = (
     "details.callout>.callout-title::-webkit-details-marker{display:none}"
     "details.callout>.callout-title::before{content:\"\\25B8\\ \"}"
     "details.callout[open]>.callout-title::before{content:\"\\25BE\\ \"}")
+
+# ---- 0.21.0: the code highlighting (highlight='syntax'; 'none' keeps
+# the 0.20.0 bytes).  The fence language is the first word of the fence
+# info string (case-insensitive; an alias rides the same canonical
+# name).  The tokenizer is a plain regular expression scan (nothing
+# runs), and a wrapped token carries only escaped text, so stripping
+# the tags and decoding the entities gives the original code back with
+# every space, newline and symbol unchanged.
+EXPORT_HIGHLIGHT = ("none", "syntax")
+HIGHLIGHT_LANGUAGES = {"python": ("py",), "json": (),
+                       "javascript": ("js",),
+                       "shell": ("sh", "bash", "zsh"),
+                       "yaml": ("yml",), "css": ()}
+_HIGHLIGHT_CANONICAL = {}
+for _lang, _aliases in HIGHLIGHT_LANGUAGES.items():
+    _HIGHLIGHT_CANONICAL[_lang] = _lang
+    for _alias in _aliases:
+        _HIGHLIGHT_CANONICAL[_alias] = _lang
+del _lang, _aliases, _alias
+
+# the token classes (the fixed names): k = the keyword (and the
+# true/false/null words), s = the string, c = the comment, n = the
+# number.  The names, the symbols and the whitespace stay unwrapped.
+# A string ends at the closing quote of its line (an unterminated one
+# ends at the line end), and a block comment without its close runs to
+# the end of the text.  The word patterns are case-sensitive; only the
+# shell and the yaml `#` need a blank before it.
+_HIGHLIGHT_STRING_DQ = r'"(?:\\.|[^"\\\n])*"?'
+_HIGHLIGHT_STRING_SQ = r"'(?:\\.|[^'\\\n])*'?"
+_HIGHLIGHT_STRING_PLAIN = r"'(?:[^'\n])*'?"
+_HIGHLIGHT_BLOCK_COMMENT = r"/\*(?:[^*]|\*(?!/))*(?:\*/|\Z)"
+_HIGHLIGHT_SCANNERS = {
+    "python": (
+        (_HIGHLIGHT_STRING_DQ, "s"), (_HIGHLIGHT_STRING_SQ, "s"),
+        (r"#[^\n]*", "c"),
+        (r"\b(?:False|None|True|and|as|assert|async|await|break|class|"
+         r"continue|def|del|elif|else|except|finally|for|from|global|"
+         r"if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|"
+         r"try|while|with|yield)\b", "k"),
+        (r"\b(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|"
+         r"\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d+)?[jJ]?)\b", "n"),
+    ),
+    "json": (
+        (_HIGHLIGHT_STRING_DQ, "s"),
+        (r"\b(?:false|null|true)\b", "k"),
+        (r"-?\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d+)?\b", "n"),
+    ),
+    "javascript": (
+        (r"//[^\n]*", "c"), (_HIGHLIGHT_BLOCK_COMMENT, "c"),
+        (_HIGHLIGHT_STRING_DQ, "s"), (_HIGHLIGHT_STRING_SQ, "s"),
+        (r"\b(?:async|await|break|case|catch|class|const|continue|"
+         r"debugger|default|delete|do|else|enum|export|extends|false|"
+         r"finally|for|function|if|implements|import|in|instanceof|"
+         r"interface|let|new|null|package|private|protected|public|"
+         r"return|static|super|switch|this|throw|true|try|typeof|var|"
+         r"void|while|with|yield)\b", "k"),
+        (r"\b(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|"
+         r"\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d+)?)n?\b", "n"),
+    ),
+    "shell": (
+        (_HIGHLIGHT_STRING_DQ, "s"), (_HIGHLIGHT_STRING_PLAIN, "s"),
+        (r"(?<![^\s])#[^\n]*", "c"),
+        (r"\b(?:case|coproc|do|done|elif|else|esac|fi|for|function|if|"
+         r"in|select|then|time|until|while)\b", "k"),
+    ),
+    "yaml": (
+        (_HIGHLIGHT_STRING_DQ, "s"), (_HIGHLIGHT_STRING_PLAIN, "s"),
+        (r"(?<![^\s])#[^\n]*", "c"),
+        (r"\b(?:false|null|true)\b", "k"),
+        (r"\b\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d+)?\b", "n"),
+    ),
+    "css": (
+        (_HIGHLIGHT_BLOCK_COMMENT, "c"),
+        (_HIGHLIGHT_STRING_DQ, "s"), (_HIGHLIGHT_STRING_SQ, "s"),
+        (r"\b\d[\d_]*(?:\.[\d_]*)?(?:[a-zA-Z]+)?\b", "n"),
+    ),
+}
+_HIGHLIGHT_SCANNERS = {
+    name: tuple((re.compile(pattern), kind) for pattern, kind in rules)
+    for name, rules in _HIGHLIGHT_SCANNERS.items()}
+
+# the token colors: one fixed string per theme, appended right after
+# the theme override in the same <style> element (only in the syntax
+# mode).  The print theme adds the bold keyword and the italic comment
+# so the printed page keeps the kinds apart too.
+_HIGHLIGHT_CSS_DEFAULT = (
+    ".tok-k{color:#cf222e}.tok-s{color:#0a3069}.tok-c{color:#6e7781}"
+    ".tok-n{color:#0550ae}")
+_HIGHLIGHT_CSS_DARK = (
+    ".tok-k{color:#ff7b72}.tok-s{color:#a5d6ff}.tok-c{color:#8b949e}"
+    ".tok-n{color:#79c0ff}")
+_HIGHLIGHT_CSS_PRINT = (
+    ".tok-k{color:#000;font-weight:bold}.tok-s{color:#444}"
+    ".tok-c{color:#777;font-"
+    "style:italic}.tok-n{color:#222}")
+_HIGHLIGHT_CSS = {"default": _HIGHLIGHT_CSS_DEFAULT,
+                  "dark": _HIGHLIGHT_CSS_DARK,
+                  "print": _HIGHLIGHT_CSS_PRINT}
 
 # ---------------------------------------------------------------- reading
 
@@ -6634,6 +6732,7 @@ def _run_export_html_command(rest, fmt):
     embeds = "keep"
     theme = "default"
     footnotes = "raw"
+    highlight = "none"
     missing_value = False
     i = 0
     while i < len(rest):
@@ -6705,6 +6804,13 @@ def _run_export_html_command(rest, fmt):
             footnotes = rest[i + 1]
             i += 2
             continue
+        if a == "--highlight":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            highlight = rest[i + 1]
+            i += 2
+            continue
         if a.startswith("--"):
             i += 1
             continue
@@ -6720,7 +6826,8 @@ def _run_export_html_command(rest, fmt):
     data = export_html(vault_path, note, out_dir, on_exists=on_exists,
                        lang=lang, include_frontmatter=include_frontmatter,
                        math=math, toc=toc, aliases=aliases, embeds=embeds,
-                       theme=theme, footnotes=footnotes)
+                       theme=theme, footnotes=footnotes,
+                       highlight=highlight)
     _emit_export_html(data, fmt)
     return data.get("exit_code", 2)
 
@@ -8313,7 +8420,8 @@ class _HtmlInlineCtx:
                  "link_ext", "embeds", "note_text", "embed_depth",
                  "embed_chain", "embed_expand_counts", "skip_attachments",
                  "attachments_skipped", "embed_counter", "embed_id_prefix",
-                 "block_anchors", "block_markers")
+                 "block_anchors", "block_markers", "highlight_lang",
+                 "highlight_stats")
 
     def __init__(self, vault, selection, heading_ids, image_exts,
                  aliases=False, link_ext=".html", embeds="keep",
@@ -8338,6 +8446,10 @@ class _HtmlInlineCtx:
         # (line number -> ID); both fill from the export entry points
         self.block_anchors = {}
         self.block_markers = {}
+        # 0.21.0: the highlight mode and the counter dict the exports
+        # pass; the expanded embeds read them through the recursion
+        self.highlight_lang = None
+        self.highlight_stats = None
         self.link_counts = {s: 0 for s in EXPORT_SITE_LINK_STATES}
         self.embed_counts = {s: 0 for s in EXPORT_SITE_EMBED_STATES}
         self.embed_expand_counts = {
@@ -8603,7 +8715,9 @@ def _expand_note_embed(name, ctx, math, math_stats, allow_div):
     ctx.block_markers = markers
     try:
         inner = render_html_body(body, ctx=ctx, math=math,
-                                 math_stats=math_stats)
+                                 math_stats=math_stats,
+                                 highlight=ctx.highlight_lang,
+                                 highlight_stats=ctx.highlight_stats)
     finally:
         ctx.embed_depth -= 1
         ctx.embed_chain.pop()
@@ -8692,10 +8806,6 @@ _AUTOLINK_ANGLE_RE = re.compile(
     r"<((?:https?://|mailto:)[^\x00-\x20\x7f-\U0010ffff<>\"]+)>")
 _AUTOLINK_BARE_RE = re.compile(
     r"https?://[^\x00-\x20\x7f-\U0010ffff<>\"]+")
-# the combined form for the verbatim block lines (the angle form
-# first, so a drawn URL is never cut in half)
-_AUTOLINK_LINE_RE = re.compile(
-    _AUTOLINK_ANGLE_RE.pattern + "|" + _AUTOLINK_BARE_RE.pattern)
 
 
 def _blk_anchor_id(bid, ctx):
@@ -8704,33 +8814,6 @@ def _blk_anchor_id(bid, ctx):
     if ctx is not None and ctx.embed_id_prefix:
         return ctx.embed_id_prefix + "blk-" + bid
     return "blk-" + bid
-
-
-def _autolink_html_lines(lines):
-    """The verbatim block lines with the URLs the reader wrote drawn
-    as links.
-
-    The parser keeps a line that begins with `<` plus a letter verbatim
-    (0.19.1 escaped it whole); an angle or a bare URL inside such a
-    line still becomes a link, the rest of the line keeps the escape."""
-    out = []
-    for line in lines:
-        pos = 0
-        pieces = []
-        for m in _AUTOLINK_LINE_RE.finditer(line):
-            url = m.group(0)
-            if url.startswith("<"):
-                url = url[1:-1]
-            pieces.append(_html_escape(line[pos:m.start()]))
-            pieces.append('<a href="%s">%s</a>' % (
-                _html_escape(url, with_quote=True), _html_escape(url)))
-            pos = m.end()
-        if not pieces:
-            out.append(_html_escape(line))
-        else:
-            pieces.append(_html_escape(line[pos:]))
-            out.append("".join(pieces))
-    return out
 
 
 def _html_inline(text, ctx=None, math="raw", math_stats=None,
@@ -9238,20 +9321,83 @@ def _html_render_quote(node, ctx=None, math="raw", math_stats=None):
     return out
 
 
-def _html_render_code(node):
-    """Render one code fence node as a single multi-line HTML block."""
+def _highlight_fence_language(first_line):
+    """The canonical highlight language of one fence opening line, or
+    None when the fence carries no info word of the list."""
+    m = _FENCE_OPEN_RE.match(first_line)
+    if not m:
+        return None
+    info = m.group(2).strip()
+    if not info:
+        return None
+    return _HIGHLIGHT_CANONICAL.get(info.split()[0].casefold())
+
+
+def _highlight_tokenize(text, canonical):
+    """Split one code text into (kind, piece) pairs.
+
+    The pieces join back to the text exactly (the scan takes at least
+    one character at every position); kind is None for the text that
+    stays unwrapped and one of `k`, `s`, `c`, `n` for the tokens."""
+    scanners = _HIGHLIGHT_SCANNERS[canonical]
+    out = []
+    i = 0
+    n = len(text)
+    while i < n:
+        for rx, kind in scanners:
+            m = rx.match(text, i)
+            if m:
+                out.append((kind, m.group(0)))
+                i = m.end()
+                break
+        else:
+            out.append((None, text[i]))
+            i += 1
+    return out
+
+
+def _highlight_render(text, canonical):
+    """The highlighted body of one code block: every token rides a
+    `<span class="tok-X">`, the escaped text stays the same, so
+    stripping the tags and decoding the entities gives the original
+    code back (the trailing newline rides the same convention as the
+    plain body)."""
+    pieces = []
+    for kind, piece in _highlight_tokenize(text, canonical):
+        escaped = _html_escape(piece, with_quote=True)
+        if kind is None:
+            pieces.append(escaped)
+        else:
+            pieces.append('<span class="tok-%s">%s</span>'
+                          % (kind, escaped))
+    body = "".join(pieces)
+    if body:
+        body += "\n"
+    return body
+
+
+def _html_render_code(node, highlight=None):
+    """Render one code fence node as a single multi-line HTML block.
+
+    `highlight` names the canonical language when the fence carries a
+    listed language and the export runs with highlight='syntax'; the
+    body then wraps the tokens in the fixed `<span class="tok-X">`
+    forms.  Without it the body keeps the plain escaped lines."""
     first = node["lines"][0]
     m = _FENCE_OPEN_RE.match(first)
     language = m.group(2).strip() if m else ""
     inner = node["lines"][1:-1] if len(node["lines"]) >= 2 else []
-    body = "\n".join(_html_escape(line, with_quote=True) for line in inner)
-    if body:
-        body += "\n"
+    if highlight is not None:
+        body = _highlight_render("\n".join(inner), highlight)
+    else:
+        body = "\n".join(_html_escape(line, with_quote=True)
+                         for line in inner)
+        if body:
+            body += "\n"
     if language:
         return ['<pre><code class="language-%s">%s</code></pre>' % (
             _html_escape(language, with_quote=True), body)]
     return ["<pre><code>%s</code></pre>" % body]
-
 
 
 # ---------------------------------------------------------- latex to mathml
@@ -9895,6 +10041,20 @@ def _new_math_stats():
                         "unsupported_environment": 0}}
 
 
+def _new_highlight_stats():
+    """A fresh highlight counter dict (the shape the exports sum)."""
+    return {"blocks": 0, "languages": {}, "plain": 0}
+
+
+def _highlight_result(stats):
+    """The return-value form of one highlight counter dict (the
+    languages ride the ascending order)."""
+    return {"blocks": stats["blocks"],
+            "languages": {lang: stats["languages"][lang]
+                          for lang in sorted(stats["languages"])},
+            "plain": stats["plain"]}
+
+
 def latex_to_mathml(latex, *, display=False):
     """Convert a LaTeX math expression to MathML.
 
@@ -10051,7 +10211,8 @@ def _block_marker_strip(text):
     return "\n".join(out), markers, anchors
 
 
-def render_html_body(text, ctx=None, *, math="raw", math_stats=None):
+def render_html_body(text, ctx=None, *, math="raw", math_stats=None,
+                     highlight=None, highlight_stats=None):
     """Render a note body to a self-contained HTML fragment.
 
     The fragment carries no ``<html>``, ``<head>`` or ``<body>`` element.
@@ -10070,11 +10231,21 @@ def render_html_body(text, ctx=None, *, math="raw", math_stats=None):
     ``$$...$$`` math are converted to MathML (rendered expressions only;
     unrendered ones keep the raw form); the counts accumulate into
     ``math_stats`` when one is passed.
+
+    When ``highlight`` is ``"syntax"``, a fenced code block whose first
+    info word names one of the ``HIGHLIGHT_LANGUAGES`` languages wraps
+    its tokens in the fixed ``<span class="tok-X">`` forms, and the
+    block counts accumulate into ``highlight_stats``
+    (``blocks``/``languages``/``plain``) when one is passed.  Any other
+    value keeps the plain escaped body (``None`` is the default).
     """
     norm = _normalize_text(text)
     nodes, _ = _parse_document(norm)
     out = []
     seen_ids = set()
+    if ctx is not None and highlight is not None:
+        ctx.highlight_lang = highlight
+        ctx.highlight_stats = highlight_stats
     if math == "mathml":
         if math_stats is None:
             math_stats = _new_math_stats()
@@ -10132,7 +10303,17 @@ def render_html_body(text, ctx=None, *, math="raw", math_stats=None):
             out.append("%s%s</p>" % (open_tag, _html_inline(
                 body, ctx, math, math_stats, False)))
         elif ntype == "code":
-            out.extend(_html_render_code(node))
+            hl = None
+            if highlight is not None:
+                hl = _highlight_fence_language(node["lines"][0])
+                if highlight_stats is not None:
+                    if hl is None:
+                        highlight_stats["plain"] += 1
+                    else:
+                        highlight_stats["blocks"] += 1
+                        highlight_stats["languages"][hl] = \
+                            highlight_stats["languages"].get(hl, 0) + 1
+            out.extend(_html_render_code(node, hl))
         elif ntype == "math":
             out.extend(_html_render_math(node, math, math_stats))
         elif ntype == "rule":
@@ -10145,9 +10326,14 @@ def render_html_body(text, ctx=None, *, math="raw", math_stats=None):
         elif ntype == "quote":
             out.extend(_html_render_quote(node, ctx, math, math_stats))
         elif ntype == "html":
-            # 0.20.0: an angle URL the reader wrote stays a link even on
-            # a line the parser keeps verbatim; every other line escapes
-            out.append("\n".join(_autolink_html_lines(node["lines"])))
+            # 0.21.0: the paragraph that begins with `<` renders like
+            # every other paragraph: the <p> fences, the inline
+            # formatting, and the `<` characters escaped (raw HTML is
+            # never interpreted).  0.20.0 kept the lines verbatim and
+            # drew only the angle URLs as links.
+            body = " ".join(line.strip() for line in node["lines"])
+            out.append("<p>%s</p>" % _html_inline(body, ctx, math,
+                                                  math_stats, False))
         elif ntype == "properties":
             out.append("<p>%s</p>" % _html_escape(node["lines"][0]))
         i += 1
@@ -10365,7 +10551,7 @@ def _footnote_render_pass(body):
 def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
                 include_frontmatter=False, math="raw", toc=False,
                 aliases=False, embeds="keep", theme="default",
-                footnotes="raw"):
+                footnotes="raw", highlight="none"):
     """Render one note to a self-contained HTML file.
 
     The output path is `out_dir / note` with the `.md` suffix replaced by
@@ -10398,6 +10584,14 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
     ``[^id]: text`` definitions gather into one ``<section
     class="footnotes">`` at the end of the body, and the return value
     carries ``footnotes`` (``rendered``, ``undefined``, ``unused``).
+    ``highlight`` is ``"none"`` (the default, the 0.20.0 bytes) or
+    ``"syntax"``: a fenced code block whose first info word names one
+    of the ``HIGHLIGHT_LANGUAGES`` languages wraps its tokens in the
+    fixed ``<span class="tok-X">`` forms, the token colors ride the
+    ``<style>`` element, and the return value carries ``highlight``
+    (``blocks``, ``languages``, ``plain``).  A paragraph that begins
+    with ``<`` renders like every other paragraph (the ``<p>`` fences,
+    the inline formatting, and the escaped ``<``).
     An inline ``%%…%%`` comment renders away in every mode.
     """
     if on_exists not in EXPORT_HTML_ON_EXISTS:
@@ -10405,6 +10599,8 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
     if theme not in EXPORT_THEMES:
         return _error_dict("export-html", "invalid_arguments")
     if footnotes not in EXPORT_FOOTNOTES:
+        return _error_dict("export-html", "invalid_arguments")
+    if highlight not in EXPORT_HIGHLIGHT:
         return _error_dict("export-html", "invalid_arguments")
     if math not in ("raw", "mathml"):
         return _error_dict("export-html", "invalid_option")
@@ -10465,8 +10661,12 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
     body_text, markers, anchors = _block_marker_strip(body_text)
     ctx.block_anchors[note] = anchors
     ctx.block_markers = markers
+    hl_stats = _new_highlight_stats() if highlight == "syntax" else None
     body = render_html_body(body_text, ctx=ctx, math=math,
-                            math_stats=math_stats)
+                            math_stats=math_stats,
+                            highlight=(highlight
+                                       if highlight == "syntax" else None),
+                            highlight_stats=hl_stats)
     ctx.block_markers = {}
     body = frontmatter_html + body
     # Table of contents
@@ -10483,7 +10683,8 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
         _THEME_OVERRIDES[theme]
         + (_FOOTNOTES_CSS if footnotes == "render" else "")
         + (_CALLOUT_FOLD_CSS
-           if '<details class="callout"' in body else ""))
+           if '<details class="callout"' in body else "")
+        + (_HIGHLIGHT_CSS[theme] if highlight == "syntax" else ""))
     rel_out = note
     if rel_out.lower().endswith(".md"):
         rel_out = rel_out[:-3]
@@ -10506,6 +10707,8 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
         result["math"] = math_stats
     if fn_counts is not None:
         result["footnotes"] = fn_counts
+    if hl_stats is not None:
+        result["highlight"] = _highlight_result(hl_stats)
     result["embeds"] = dict(ctx.embed_counts)
     if embeds == "expand":
         result["embeds"].update(ctx.embed_expand_counts)
@@ -10747,7 +10950,8 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                  on_exists="error", lang="ja", include_frontmatter=False,
                  copy_attachments=True, math="raw", toc=False,
                  aliases=False, embeds="keep", tag_pages=False,
-                 date_pages=False, theme="default", footnotes="raw"):
+                 date_pages=False, theme="default", footnotes="raw",
+                 highlight="none"):
     """Export an entire vault (or a selection) as interlinked static HTML.
 
     One ``X.html`` is written per selected ``X.md`` (same rendering as
@@ -10792,7 +10996,13 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     navs), the return value carries ``footnotes`` (``rendered``,
     ``undefined``, ``unused``, summed over every selected note), and the
     footnote CSS rides every page's ``<style>``. An inline ``%%…%%``
-    comment renders away on every page.
+    comment renders away on every page. ``highlight`` is ``"none"``
+    (the default, the 0.20.0 bytes) or ``"syntax"``: the fenced code of
+    the ``HIGHLIGHT_LANGUAGES`` languages wraps its tokens in the fixed
+    ``<span class="tok-X">`` forms on every page, the token colors ride
+    every page's ``<style>``, and the return value carries ``highlight``
+    (``blocks``, ``languages``, ``plain``, summed over every selected
+    note, the expanded embeds included).
     """
     if on_exists == "alias":
         return _error_dict("export-site", "invalid_arguments")
@@ -10805,6 +11015,8 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     if theme not in EXPORT_THEMES:
         return _error_dict("export-site", "invalid_arguments")
     if footnotes not in EXPORT_FOOTNOTES:
+        return _error_dict("export-site", "invalid_arguments")
+    if highlight not in EXPORT_HIGHLIGHT:
         return _error_dict("export-site", "invalid_arguments")
     if direction not in PACK_DIRECTIONS:
         return _error_dict("export-site", "invalid_option")
@@ -10893,8 +11105,10 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         ctx.block_anchors[rel] = _a
     extra = _THEME_OVERRIDES[theme] + (_FOOTNOTES_CSS
                                        if footnotes == "render" else "")
+    extra += _HIGHLIGHT_CSS[theme] if highlight == "syntax" else ""
     fn_totals = {"rendered": 0, "undefined": 0, "unused": 0}
     math_stats = _new_math_stats() if math == "mathml" else None
+    hl_stats = _new_highlight_stats() if highlight == "syntax" else None
 
     # pass 1: render each body and compute the title
     rendered = {}
@@ -10931,7 +11145,11 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         body_text, markers, _anchors = _block_marker_strip(body_text)
         ctx.block_markers = markers
         body = render_html_body(body_text, ctx=ctx, math=math,
-                                math_stats=math_stats)
+                                math_stats=math_stats,
+                                highlight=(highlight
+                                           if highlight == "syntax"
+                                           else None),
+                                highlight_stats=hl_stats)
         ctx.block_markers = {}
         body = frontmatter_html + body
         # Table of contents
@@ -11188,6 +11406,8 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         result["math"] = math_stats
     if footnotes == "render":
         result["footnotes"] = dict(fn_totals)
+    if hl_stats is not None:
+        result["highlight"] = _highlight_result(hl_stats)
     if tag_pages:
         result["tag_pages"] = len(tag_notes)
     if date_pages:
@@ -11344,7 +11564,7 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
                 component=False, where=None, exclude=None, title=None,
                 lang="ja", include_frontmatter=False, math="raw",
                 aliases=False, on_exists="error", theme="default",
-                footnotes="raw"):
+                footnotes="raw", highlight="none"):
     """Export a selection of notes as an EPUB 3 book.
 
     One XHTML chapter per selected note (the same rendering as
@@ -11366,11 +11586,19 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
     default, the 0.18.0 bytes) or ``"render"``: the markers and the
     definitions render as in ``export_vault``, the counts sum over
     every chapter, and the book's stylesheet carries the footnote rule.
-    An inline ``%%…%%`` comment renders away in every chapter.
+    ``highlight`` is ``"none"`` (the default, the 0.20.0 bytes) or
+    ``"syntax"``: the fenced code of the ``HIGHLIGHT_LANGUAGES``
+    languages wraps its tokens in the fixed ``<span class="tok-X">`
+    forms, the book's stylesheet carries the token colors, and the
+    return value carries ``highlight`` (``blocks``, ``languages``,
+    ``plain``, summed over every chapter).  An inline ``%%…%%``
+    comment renders away in every chapter.
     """
     if theme != "default":
         return _error_dict("export-epub", "invalid_arguments")
     if footnotes not in EXPORT_FOOTNOTES:
+        return _error_dict("export-epub", "invalid_arguments")
+    if highlight not in EXPORT_HIGHLIGHT:
         return _error_dict("export-epub", "invalid_arguments")
     if on_exists not in EXPORT_EPUB_ON_EXISTS:
         return _error_dict("export-epub", "invalid_option")
@@ -11422,6 +11650,7 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
         ctx.block_anchors[rel] = _a
     fn_totals = {"rendered": 0, "undefined": 0, "unused": 0}
     math_stats = _new_math_stats() if math == "mathml" else None
+    hl_stats = _new_highlight_stats() if highlight == "syntax" else None
 
     chapters = {}
     titles = {}
@@ -11459,7 +11688,11 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
         body_text, markers, _anchors = _block_marker_strip(body_text)
         ctx.block_markers = markers
         body = render_html_body(body_text, ctx=ctx, math=math,
-                                math_stats=math_stats)
+                                math_stats=math_stats,
+                                highlight=(highlight
+                                           if highlight == "syntax"
+                                           else None),
+                                highlight_stats=hl_stats)
         ctx.block_markers = {}
         body = frontmatter_html + body
         if footnotes == "render":
@@ -11555,7 +11788,10 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
                                    if footnotes == "render"
                                    else "")
                                 + (_CALLOUT_FOLD_CSS
-                                   if book_has_fold else "")).encode("utf-8")
+                                   if book_has_fold else "")
+                                + (_HIGHLIGHT_CSS["default"]
+                                   if highlight == "syntax"
+                                   else "")).encode("utf-8")
 
     entries = [("mimetype", _EPUB_MIMETYPE.encode("ascii")),
                ("META-INF/container.xml", _EPUB_CONTAINER.encode("utf-8"))]
@@ -11588,6 +11824,8 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
         result["math"] = math_stats
     if footnotes == "render":
         result["footnotes"] = dict(fn_totals)
+    if hl_stats is not None:
+        result["highlight"] = _highlight_result(hl_stats)
     return result
 
 
@@ -11812,6 +12050,7 @@ def _run_export_site_command(rest, fmt):
     date_pages = False
     theme = "default"
     footnotes = "raw"
+    highlight = "none"
     vault_path = None
     out_dir = None
     json_flag = False
@@ -11945,6 +12184,14 @@ def _run_export_site_command(rest, fmt):
             footnotes = v
             i += 2
             continue
+        if a == "--highlight":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            highlight = v
+            i += 2
+            continue
         if a == "--theme":
             v = _need(i)
             if v is None:
@@ -11986,6 +12233,7 @@ def _run_export_site_command(rest, fmt):
         date_pages=date_pages,
         theme=theme,
         footnotes=footnotes,
+        highlight=highlight,
     )
     _emit_export_site(data, out_fmt)
     return data.get("exit_code", 2)
@@ -12027,6 +12275,7 @@ def _run_export_epub_command(rest, fmt):
     aliases = False
     title = None
     footnotes = "raw"
+    highlight = "none"
     vault_path = None
     out_file = None
     json_flag = False
@@ -12144,6 +12393,14 @@ def _run_export_epub_command(rest, fmt):
             footnotes = v
             i += 2
             continue
+        if a == "--highlight":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            highlight = v
+            i += 2
+            continue
         if a == "--out":
             v = _need(i)
             if v is None:
@@ -12179,6 +12436,7 @@ def _run_export_epub_command(rest, fmt):
         aliases=aliases,
         on_exists=on_exists,
         footnotes=footnotes,
+        highlight=highlight,
     )
     _emit_export_epub(data, out_fmt)
     return data.get("exit_code", 2)
@@ -14284,7 +14542,8 @@ def _node_lines(text, nodes):
 def export_slides(vault, path, out_dir, *, split="hr",
                   on_exists="error", lang="ja", copy_attachments=True,
                   math="raw", toc=None, aliases=False, theme="default",
-                  speaker_notes="keep", footnotes="raw"):
+                  speaker_notes="keep", footnotes="raw",
+                  highlight="none"):
     """Render one note as a slide deck in a single HTML file.
 
     The note body (frontmatter and comments stripped) is split into slides
@@ -14311,7 +14570,13 @@ def export_slides(vault, path, out_dir, *, split="hr",
     per slide), the return value carries ``footnotes`` (``rendered``,
     ``undefined``, ``unused``, summed over the slides), and the footnote
     CSS sits between the theme override and the slide rules. An inline
-    ``%%…%%`` comment renders away in every mode.
+    ``%%…%%`` comment renders away in every mode. ``highlight`` is
+    ``"none"`` (the default, the 0.20.0 bytes) or ``"syntax"``: the
+    fenced code of the ``HIGHLIGHT_LANGUAGES`` languages wraps its
+    tokens in the fixed ``<span class="tok-X">`` forms, the token
+    colors sit between the theme override and the slide rules, and the
+    return value carries ``highlight`` (``blocks``, ``languages``,
+    ``plain``, summed over the slides).
     """
     if toc is not None:
         return _error_dict("export-slides", "invalid_arguments")
@@ -14320,6 +14585,8 @@ def export_slides(vault, path, out_dir, *, split="hr",
     if speaker_notes not in EXPORT_SLIDES_SPEAKER_NOTES:
         return _error_dict("export-slides", "invalid_arguments")
     if footnotes not in EXPORT_FOOTNOTES:
+        return _error_dict("export-slides", "invalid_arguments")
+    if highlight not in EXPORT_HIGHLIGHT:
         return _error_dict("export-slides", "invalid_arguments")
     if split not in EXPORT_SLIDES_SPLIT:
         return _error_dict("export-slides", "invalid_option")
@@ -14391,6 +14658,7 @@ def export_slides(vault, path, out_dir, *, split="hr",
     slide_bodies = []
     math_stats = _new_math_stats() if math == "mathml" else None
     fn_totals = {"rendered": 0, "undefined": 0, "unused": 0}
+    hl_stats = _new_highlight_stats() if highlight == "syntax" else None
     notes_math = _new_math_stats() if math == "mathml" else None
     notes_ctx = _HtmlInlineCtx(loaded["index"], selected, heading_ids,
                                EXPORT_SITE_IMAGE_EXTS, aliases=aliases)
@@ -14439,7 +14707,11 @@ def export_slides(vault, path, out_dir, *, split="hr",
         reduced, markers, _anchors = _block_marker_strip(reduced)
         ctx.block_markers = markers
         body = render_html_body(reduced, ctx, math=math,
-                                math_stats=math_stats)
+                                math_stats=math_stats,
+                                highlight=(highlight
+                                           if highlight == "syntax"
+                                           else None),
+                                highlight_stats=hl_stats)
         ctx.block_markers = {}
         if footnotes == "render":
             body, fn_counts = _footnote_render_pass(body)
@@ -14467,7 +14739,9 @@ def export_slides(vault, path, out_dir, *, split="hr",
         (_FOOTNOTES_CSS if footnotes == "render" else "") + \
         (_CALLOUT_FOLD_CSS
          if any('<details class="callout"' in b for b in slide_bodies)
-         else "") + _SLIDES_EXTRA
+         else "") + \
+        (_HIGHLIGHT_CSS[theme] if highlight == "syntax" else "") + \
+        _SLIDES_EXTRA
     document = ("<!doctype html>\n"
                 '<html lang="%s">\n'
                 "<head>\n"
@@ -14581,6 +14855,8 @@ def export_slides(vault, path, out_dir, *, split="hr",
     }
     if footnotes == "render":
         result["footnotes"] = dict(fn_totals)
+    if hl_stats is not None:
+        result["highlight"] = _highlight_result(hl_stats)
     if speaker_notes in ("hide", "split"):
         result["speaker_notes"] = {"slides_with_notes": slides_with_notes,
                                    "notes": note_count}
@@ -14604,6 +14880,7 @@ def _run_export_slides_command(rest, fmt):
     theme = "default"
     speaker_notes = "keep"
     footnotes = "raw"
+    highlight = "none"
     missing_value = False
     i = 0
     while i < len(rest):
@@ -14675,6 +14952,13 @@ def _run_export_slides_command(rest, fmt):
             footnotes = rest[i + 1]
             i += 2
             continue
+        if a == "--highlight":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            highlight = rest[i + 1]
+            i += 2
+            continue
         if a.startswith("--"):
             i += 1
             continue
@@ -14692,7 +14976,7 @@ def _run_export_slides_command(rest, fmt):
                          copy_attachments=copy_attachments, math=math,
                          aliases=aliases, theme=theme,
                          speaker_notes=speaker_notes,
-                         footnotes=footnotes)
+                         footnotes=footnotes, highlight=highlight)
     if fmt == "json":
         _write_out(_dump_json(data))
         return data.get("exit_code", 2)

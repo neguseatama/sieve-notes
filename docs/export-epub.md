@@ -14,7 +14,8 @@ sieve_notes.py export-epub VAULT --out FILE.epub
                  [--title TEXT] [--lang CODE] [--include-frontmatter]
                  [--math raw|mathml] [--aliases]
                  [--on-exists error|overwrite|alias]
-                 [--footnotes raw|render] [--json]
+                 [--footnotes raw|render] [--highlight none|syntax]
+                 [--json]
 ```
 
 `VAULT` is the vault root and `FILE.epub` is the output file (it must end
@@ -101,6 +102,10 @@ the frontmatter `aliases` values (see `docs/aliases.md`).
   in that mode)
 - `path` — the file name that was written (`out-2.epub` with `alias`)
 - `sha256` — the SHA-256 of the whole EPUB file
+- `highlight` — `{blocks, languages, plain}` summed over every chapter,
+  with `highlight='syntax'` only (the rules live in
+  `docs/highlight.md`; the book's stylesheet carries the token colors
+  in that mode)
 
 The same input always produces the same bytes, so the `sha256` is stable.
 

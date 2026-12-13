@@ -11,6 +11,7 @@ sieve_notes.py export-html PATH NOTE --out DIR
                           [--math raw|mathml] [--toc]
                           [--embeds keep|expand] [--aliases]
                           [--footnotes raw|render]
+                          [--highlight none|syntax]
                           [--format text|json]
 ```
 
@@ -45,7 +46,11 @@ The pure function the export uses. It returns an HTML fragment (no
 - Paragraphs: `<p>INLINE</p>`. A `^ID` that follows one or more spaces
   at the end of the paragraph's last line carries away and the
   paragraph carries `id="blk-ID"` (the first occurrence of an ID only;
-  the paragraph that already expands an embed takes no `blk-` id).
+  the paragraph that already expands an embed takes no `blk-` id). A
+  paragraph whose first line begins with `<` renders the same way (the
+  raw HTML stays escaped and an angle URL becomes a link:
+  `<div>生</div>` renders `<p>&lt;div&gt;生&lt;/div&gt;</p>`), and a
+  `^ID` on such a paragraph stays as written.
 - Lists: `<ul>` or `<ol>`, nested. A task item (`[ ]`, `[x]`/`[X]` or
   `[c]` after the marker) is
   `<li class="task" data-done="true|false"><input type="checkbox" disabled> TEXT</li>`
@@ -55,7 +60,9 @@ The pure function the export uses. It returns an HTML fragment (no
 - Code fences: `<pre><code class="language-L">BODY</code></pre>` (no class
   when there is no language). The body is the lines between the opening
   and closing fences, escaped with `&`, `<`, `>`, `"`, and a trailing
-  newline is kept.
+  newline is kept. With `highlight='syntax'` a block whose language is
+  in the list wraps its tokens in `<span class="tok-X">` forms instead
+  (see `docs/highlight.md`).
 - Math blocks `$$…$$`: `<pre class="math">ORIGINAL</pre>` (the original
   text, escaped; not rendered).
 - Blockquotes: `<blockquote>...</blockquote>` (one `<p>` per non-empty
@@ -116,7 +123,9 @@ on success (the `path` is the relative path of the written file inside
 "error": WORD, "exit_code": 2}` on failure (`input_not_found`,
 `not_a_directory`, `output_exists`, `output_inside_vault`,
 `invalid_option`). With `math='mathml'` the success result also carries
-the `math` summary (see `docs/math.md`).
+the `math` summary (see `docs/math.md`), with `footnotes='render'` the
+`footnotes` counts, and with `highlight='syntax'` the `highlight`
+counts (see `docs/highlight.md`).
 
 ## `math='mathml'`
 
@@ -184,6 +193,16 @@ value carries `footnotes` (`rendered`, `undefined`, `unused`). The
 default `raw` keeps the 0.18.0 bytes. The rules and the CSS are
 documented in `docs/footnotes.md`.
 
+## `highlight='syntax'`
+
+`--highlight syntax` colors the fenced code: a block whose language is
+one of the six listed languages (`python`, `json`, `javascript`,
+`shell`, `yaml`, `css`; see `docs/highlight.md`) wraps its tokens in
+`<span class="tok-k">`, `.tok-s`, `.tok-c` and `.tok-n` forms, and the
+token colors ride the `<style>` element after the theme override. The
+return value carries `highlight` (`blocks`, `languages`, `plain`). The
+default `none` keeps the 0.20.0 bytes.
+
 ## `aliases=True`
 
 `--aliases` resolves a name-only link that no file name matches through
@@ -223,6 +242,6 @@ is dropped). The same input always produces byte-identical output.
 
 ## Not in this version
 
-No syntax highlighting, no embedded images, no live checkboxes, no
+No embedded images, no live checkboxes, no
 side-by-side preview, and no batch export of a whole vault in one call
 (one note per call; a script may loop over the notes).

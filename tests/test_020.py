@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.20.0: the block markers, the automatic
+"""Tests for Sieve Notes 0.21.0: the block markers, the automatic
 links and the foldable callouts on the four exports, the byte
 stability of the notes without the notations, the unchanged
 observation, and the release artifacts that ship them.
@@ -266,12 +266,12 @@ class TestAutomaticLinks(unittest.TestCase):
             body = html_body((out / "g2" / "a.html").read_text(
                 encoding="utf-8"))
             self.assertEqual(body.split("\n"), [
-                '<a href="https://example.org">https://example.org</a>',
+                '<p><a href="https://example.org">https://example.org</a></p>',
                 "<p><a href=\"https://example.net/a?b=1\">"
                 "https://example.net/a?b=1</a>。</p>",
                 '<p><a href="https://example.com">文</a></p>',
                 "<p><code>https://code.example</code></p>",
-                "&lt;javascript:alert(1)&gt;",
+                "<p>&lt;javascript:alert(1)&gt;</p>",
                 '<p><a href="https://bare.example/path">'
                 "https://bare.example/path</a></p>",
             ])
@@ -463,7 +463,7 @@ class TestByteStabilityAndObservation(unittest.TestCase):
 
 
 class TestReleaseArtifacts(unittest.TestCase):
-    """The wheel ships the 0.20.0 surface and the CHANGELOG names the
+    """The wheel ships the 0.21.0 surface and the CHANGELOG names the
     documents and the words the release carries."""
 
     @classmethod
@@ -512,7 +512,7 @@ class TestReleaseArtifacts(unittest.TestCase):
         out.mkdir(exist_ok=True)
         with zipfile.ZipFile(self.wheel) as zf:
             zf.extractall(out)
-        dist_info = list(out.glob("sieve_notes-0.20.0.dist-info"))
+        dist_info = list(out.glob("sieve_notes-0.21.0.dist-info"))
         self.assertEqual(len(dist_info), 1)
         sys.path.insert(0, str(out))
         try:
@@ -521,7 +521,7 @@ class TestReleaseArtifacts(unittest.TestCase):
             sys.modules.pop("sieve_notes_data", None)
             importlib.invalidate_caches()
             shipped = importlib.import_module("sieve_notes")
-            self.assertEqual(shipped.__version__, "0.20.0")
+            self.assertEqual(shipped.__version__, "0.21.0")
             self.assertEqual(shipped.EXPORT_FOOTNOTES, ("raw", "render"))
             # the block marker pass and the anchors
             text, markers, anchors = shipped._block_marker_strip(

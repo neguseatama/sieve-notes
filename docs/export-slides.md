@@ -17,6 +17,7 @@ sieve_notes.py export-slides VAULT NOTE --out DIR
                              [--theme default|dark|print]
                              [--speaker-notes keep|hide|split]
                              [--footnotes raw|render]
+                             [--highlight none|syntax]
                              [--format text|json]
 ```
 
@@ -57,6 +58,10 @@ the `@page{margin:18mm}` of the override (the deck keeps
 MathML (see `docs/math.md`); the return value carries the `math` summary
 of the deck. `--aliases` resolves a name-only link that no file name
 matches through the frontmatter `aliases` values (see `docs/aliases.md`).
+`--highlight syntax` colors the fenced code of the listed languages (see
+`docs/highlight.md`); the token colors sit between the theme override
+and the slide rules, and the return value carries `highlight`
+(`blocks`, `languages`, `plain`, summed over the slides).
 
 `export_slides` does not accept `toc` or `embeds`: a deck is one page
 with no table of contents, and an embed expands to nothing but its own
