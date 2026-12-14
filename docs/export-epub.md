@@ -16,6 +16,7 @@ sieve_notes.py export-epub VAULT --out FILE.epub
                  [--on-exists error|overwrite|alias]
                  [--footnotes raw|render] [--highlight none|syntax]
                  [--author TEXT] [--description TEXT] [--cover PATH]
+                 [--publisher TEXT] [--rights TEXT]
                  [--json]
 ```
 
@@ -45,7 +46,8 @@ The zip carries the entries in this order: `mimetype` (the content
 every `OEBPS/` entry in the ascending name order — the chapters,
 `content.opf`, `nav.xhtml`, `style.css` and the referenced images. With
 `--cover`, the cover entry sits right after `OEBPS/content.opf` and
-before the chapters (the rest keeps the ascending name order; a book
+before the chapters, with the cover page (`OEBPS/cover.xhtml`) right
+after the cover image (the rest keeps the ascending name order; a book
 without a cover keeps the order above). Every
 entry is stored uncompressed, with the fixed `1980-01-01 00:00:00`
 timestamp and fixed external attributes, so the same input produces
@@ -59,6 +61,9 @@ on the zlib version). All XML files (`container.xml`, the chapters,
 - `nav.xhtml` — `<nav epub:type="toc">` with one `<li><a href="CHAPTER">
   TITLE</a></li>` per chapter, in chapter order. The title is the first
   heading of the note, else the file name (the same rule as the sitemap).
+  With `--cover`, a `<nav epub:type="landmarks">` rides after the toc
+  nav, with one `<li><a epub:type="cover" href="cover.xhtml">Cover</a>
+  </li>` landmark.
 - `content.opf` — `dc:identifier` is `urn:uuid:` plus a deterministic
   UUID (the SHA-256 of the book title, the language, the chapter bytes
   and the image bytes, shaped into a version 5 UUID), `dc:title` is
@@ -66,12 +71,14 @@ on the zlib version). All XML files (`container.xml`, the chapters,
   and `dcterms:modified` is the fixed constant
   `2000-01-01T00:00:00Z` (no real time enters the output). The metadata
   elements ride the DC order (`dc:identifier`, `dc:title`,
-  `dc:creator`, `dc:description`, `dc:language`, `dcterms:modified`;
-  the creator and the description only when `--author` and
-  `--description` are given). The manifest lists the nav, the CSS, the
-  cover (with `--cover`), every chapter (chapters containing MathML
-  carry `properties="mathml"`) and every image; the spine follows the
-  chapter order.
+  `dc:creator`, `dc:publisher`, `dc:description`, `dc:rights`,
+  `dc:language`, `dcterms:modified`; the optional elements only when
+  their options are given). The manifest lists the nav, the CSS, the
+  cover (with `--cover`), the cover page (with `--cover`, after the
+  cover image), every chapter (chapters containing MathML carry
+  `properties="mathml"`) and every image; the spine puts the cover
+  page first (with `--cover`, `idref="cover-page"`) and follows the
+  chapter order after it.
 - `style.css` — the same fixed minimal CSS the HTML exports inline.
 - Images — every image attachment (`png`, `jpg`, `jpeg`, `gif`, `svg`,
   `webp`) that an embed of a selected note references is copied
@@ -79,14 +86,15 @@ on the zlib version). All XML files (`container.xml`, the chapters,
   included, its embed becomes text, and the count is reported as
   `attachments_skipped`.
 
-## The author, the description and the cover
+## The metadata and the cover
 
-`--author TEXT` and `--description TEXT` ride the `content.opf`
-metadata as `<dc:creator>` and `<dc:description>` (the text is XML
-escaped; the surrounding spaces are stripped, and an empty text — one
-that is empty or blank after the strip — is refused with
-`invalid_arguments`). Both are optional; without them the metadata
-keeps the 0.21.0 form.
+`--author TEXT`, `--description TEXT`, `--publisher TEXT` and
+`--rights TEXT` ride the `content.opf` metadata as `<dc:creator>`,
+`<dc:description>`, `<dc:publisher>` and `<dc:rights>` (the text is
+XML escaped; the surrounding spaces are stripped, and an empty text —
+one that is empty or blank after the strip — is refused with
+`invalid_arguments`). All four are optional; without them the
+metadata keeps the 0.22.0 form.
 
 `--cover PATH` names one image inside the vault (a vault-relative path
 with the `png`, `jpg`, `jpeg` or `gif` extension). The book carries the
@@ -98,9 +106,20 @@ media-type="image/..." properties="cover-image"/>` (after the CSS
 item, before the chapters), and the metadata gains
 `<meta name="cover" content="cover-image"/>` (after
 `dcterms:modified`). The return value carries `cover` only when the
-cover is given: `{"path": REL, "bytes": N}` (the vault-relative path
-as given, and the image size in bytes); `author` and `description` do
-not enter the return value.
+cover is given: `{"path": REL, "bytes": N, "page": true}` (the
+vault-relative path as given, and the image size in bytes); the
+metadata texts do not enter the return value.
+
+With `--cover`, the book also carries one cover page:
+`OEBPS/cover.xhtml`, an XHTML chapter that carries the cover image
+only (`<img src="cover.EXT" alt="" style="max-width:100%;
+max-height:100vh"/>`, no other content and no external resource). The
+manifest lists it as `<item id="cover-page" href="cover.xhtml"
+media-type="application/xhtml+xml"/>` (after the cover image), the
+spine puts it first (before every chapter), and the nav's landmarks
+carry one `cover` landmark that points at it. The page is written only
+when `--cover` is given; a book without a cover keeps the 0.22.0
+files and bytes.
 
 The run stops with `invalid_arguments` when the cover path is absolute,
 points outside the vault (a `..` segment or a link that leaves the

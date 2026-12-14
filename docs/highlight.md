@@ -9,7 +9,7 @@ the plain escaped body. An invalid value is refused with
 With `highlight='syntax'`, a fenced code block whose fence carries a
 language wraps its tokens in fixed `<span>` forms. The language is the
 first word of the fence info string, read case-insensitively (`Python`
-names `python` too). A block of a language outside the list (a `rust`
+names `python` too). A block of a language outside the list (a `ruby`
 block), a block whose first word is not in the list, and a block with no
 language stay unhighlighted, and so does the code outside the fenced
 blocks (the inline code spans keep their plain form).
@@ -31,6 +31,10 @@ aliases that name the same language):
 | `sql` | (none) |
 | `html` | `xml`, `svg` |
 | `toml` | (none) |
+| `rust` | `rs` |
+| `go` | (none) |
+| `java` | (none) |
+| `c` | `h` |
 
 ## The tokens
 
@@ -105,6 +109,27 @@ without its close runs to the end of the text):
   numbers; `true` and `false`. The bare keys, the `[table]` headers
   and the `=` stay unwrapped, and there is no keyword form beyond the
   two booleans.
+- `rust` — the `// …` line comments and the `/* … */` block comments;
+  the `"…"` strings (a `\` escape keeps the quote chase going); the
+  keyword list with `true`, `false`, `self` and `Self`; the `0x`/
+  `0o`/`0b` forms and the decimal numbers (the `1_000` underscores
+  ride the number). A lifetime (`'a`) and a character literal (`'x`)
+  stay unwrapped, and so do the attribute forms (`#[derive(...)]`).
+- `go` — the `// …` line comments and the `/* … */` block comments;
+  the `"…"` strings and the raw `` `…` `` strings (a raw string runs
+  across the lines, an unterminated one runs to the end of the text);
+  the keyword list with `nil`, `true`, `false`; the `0x`/`0o`/`0b`
+  forms and the decimal numbers.
+- `java` — the `// …` line comments and the `/* … */` block comments
+  (the `/** … */` form rides the same block scan); the `"…"` strings;
+  the keyword list with `null`, `true`, `false`; the `0x` form and the
+  decimal numbers (the `L`, `f`, `d` suffix letter rides the number).
+  A character literal (`'x'`) stays unwrapped.
+- `c` — the `// …` line comments and the `/* … */` block comments; the
+  `"…"` strings and the `'…'` character strings; the keyword list
+  with `sizeof` and `NULL`; the `0x` form and the decimal numbers. A
+  preprocessor line (`#include <stdio.h>`) stays unwrapped, and so
+  does the `#` itself.
 
 ## The colors
 

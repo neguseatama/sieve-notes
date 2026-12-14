@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.22.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.23.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -104,7 +104,7 @@ import zipfile
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.22.0"
+__version__ = "0.23.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -269,7 +269,9 @@ HIGHLIGHT_LANGUAGES = {"python": ("py",), "json": (),
                        "shell": ("sh", "bash", "zsh"),
                        "yaml": ("yml",), "css": (),
                        "typescript": ("ts",), "sql": (),
-                       "html": ("xml", "svg"), "toml": ()}
+                       "html": ("xml", "svg"), "toml": (),
+                       "rust": ("rs",), "go": (),
+                       "java": (), "c": ("h",)}
 _HIGHLIGHT_CANONICAL = {}
 for _lang, _aliases in HIGHLIGHT_LANGUAGES.items():
     _HIGHLIGHT_CANONICAL[_lang] = _lang
@@ -290,6 +292,17 @@ EXPORT_PAPER = ("a4", "a5", "b5", "letter")
 EXPORT_ORIENTATION = ("portrait", "landscape")
 _EXPORT_PAPER_LABEL = {"a4": "A4", "a5": "A5", "b5": "B5",
                        "letter": "letter"}
+
+# ---- 0.23.0: the print margins.  When a value is given the export
+# appends one `@page` margin rule at the very end of the page's <style>
+# element, behind the sheet rule (the order is the size rule, then the
+# margin rule), so the print margins ride the same cascade as the
+# paper's `@page{size}`.  The print theme's own `@page{margin:18mm}`
+# rule stays and the later rule wins.  `export_slides` and
+# `export_epub` take no sheet and refuse the value with
+# `invalid_arguments`.
+EXPORT_MARGIN = ("narrow", "normal", "wide")
+_EXPORT_MARGIN_MM = {"narrow": 10, "normal": 18, "wide": 25}
 
 # the token classes (the fixed names): k = the keyword (and the
 # true/false/null words), s = the string, c = the comment, n = the
@@ -377,6 +390,51 @@ _HIGHLIGHT_SCANNERS = {
         (r"#[^\n]*", "c"),
         (r"\b(?:false|true)\b", "k"),
         (r"\b\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d+)?\b", "n"),
+    ),
+    "rust": (
+        (_HIGHLIGHT_STRING_DQ, "s"),
+        (r"//[^\n]*", "c"), (_HIGHLIGHT_BLOCK_COMMENT, "c"),
+        (r"\b(?:as|break|const|continue|crate|dyn|else|enum|extern|"
+         r"false|fn|for|if|impl|in|let|loop|match|mod|move|mut|pub|"
+         r"ref|return|self|Self|static|struct|super|trait|true|type|"
+         r"unsafe|use|where|while)\b", "k"),
+        (r"\b(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|"
+         r"\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d+)?)\b", "n"),
+    ),
+    "go": (
+        (_HIGHLIGHT_STRING_DQ, "s"),
+        (r"`[^`]*`?", "s"),
+        (r"//[^\n]*", "c"), (_HIGHLIGHT_BLOCK_COMMENT, "c"),
+        (r"\b(?:break|case|chan|const|continue|default|defer|else|"
+         r"fallthrough|false|for|func|go|goto|if|import|interface|map|"
+         r"nil|package|range|return|select|struct|switch|true|type|"
+         r"var)\b", "k"),
+        (r"\b(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|"
+         r"\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d+)?)\b", "n"),
+    ),
+    "java": (
+        (r"//[^\n]*", "c"), (_HIGHLIGHT_BLOCK_COMMENT, "c"),
+        (_HIGHLIGHT_STRING_DQ, "s"),
+        (r"\b(?:abstract|assert|boolean|break|byte|case|catch|char|"
+         r"class|const|continue|default|do|double|else|enum|extends|"
+         r"final|finally|float|for|goto|if|implements|import|"
+         r"instanceof|int|interface|long|native|new|package|private|"
+         r"protected|public|return|short|static|strictfp|super|"
+         r"switch|synchronized|this|throw|throws|transient|try|void|"
+         r"volatile|while|null|true|false)\b", "k"),
+        (r"\b(?:0[xX][0-9a-fA-F_]+|\d[\d_]*(?:\.[\d_]*)?"
+         r"(?:[eE][+-]?\d+)?)[lLfFdD]?\b", "n"),
+    ),
+    "c": (
+        (r"//[^\n]*", "c"), (_HIGHLIGHT_BLOCK_COMMENT, "c"),
+        (_HIGHLIGHT_STRING_DQ, "s"), (_HIGHLIGHT_STRING_SQ, "s"),
+        (r"\b(?:auto|break|case|char|const|continue|default|do|"
+         r"double|else|enum|extern|float|for|goto|if|inline|int|long|"
+         r"register|restrict|return|short|signed|sizeof|static|"
+         r"struct|switch|typedef|union|unsigned|void|volatile|while|"
+         r"NULL)\b", "k"),
+        (r"\b(?:0[xX][0-9a-fA-F_]+|\d[\d_]*(?:\.[\d_]*)?"
+         r"(?:[eE][+-]?\d+)?)\b", "n"),
     ),
 }
 
@@ -6792,6 +6850,7 @@ def _run_export_html_command(rest, fmt):
     highlight = "none"
     paper = None
     orientation = None
+    margin = None
     missing_value = False
     i = 0
     while i < len(rest):
@@ -6884,6 +6943,13 @@ def _run_export_html_command(rest, fmt):
             orientation = rest[i + 1]
             i += 2
             continue
+        if a == "--margin":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            margin = rest[i + 1]
+            i += 2
+            continue
         if a.startswith("--"):
             i += 1
             continue
@@ -6901,7 +6967,7 @@ def _run_export_html_command(rest, fmt):
                        math=math, toc=toc, aliases=aliases, embeds=embeds,
                        theme=theme, footnotes=footnotes,
                        highlight=highlight, paper=paper,
-                       orientation=orientation)
+                       orientation=orientation, margin=margin)
     _emit_export_html(data, fmt)
     return data.get("exit_code", 2)
 
@@ -10680,11 +10746,20 @@ def _page_size_rule(paper, orientation):
     return "@page{size:%s}" % " ".join(words)
 
 
+def _page_margin_rule(margin):
+    """The `@page` margin rule one export page carries for the print
+    margin (an empty string when no value is given).  The rule rides the
+    very end of the page's <style> element, behind the sheet rule."""
+    if margin is None:
+        return ""
+    return "@page{margin:%dmm}" % _EXPORT_MARGIN_MM[margin]
+
+
 def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
                 include_frontmatter=False, math="raw", toc=False,
                 aliases=False, embeds="keep", theme="default",
                 footnotes="raw", highlight="none", paper=None,
-                orientation=None):
+                orientation=None, margin=None):
     """Render one note to a self-contained HTML file.
 
     The output path is `out_dir / note` with the `.md` suffix replaced by
@@ -10734,8 +10809,14 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
     only), so the browser print and the PDF export pick it; the margins
     stay untouched (the ``print`` theme's own ``@page`` margin rule
     stays and both rules apply), and any theme combines with any
-    sheet.  An unknown word is ``invalid_arguments``; without the
-    values the 0.21.0 bytes stay.
+    sheet.  ``margin`` (``narrow``, ``normal``, ``wide``) names the
+    print margin: when a value is given one ``@page{margin:Xmm}`` rule
+    (``narrow`` is 10mm, ``normal`` 18mm, ``wide`` 25mm) rides the very
+    end of the ``<style>`` element, behind the sheet rule (the order is
+    the size rule, then the margin rule), so the later rule wins over
+    the print theme's own margin.  An unknown word (``paper``,
+    ``orientation`` or ``margin``) is ``invalid_arguments``; without
+    the values the 0.22.0 bytes stay.
     """
     if on_exists not in EXPORT_HTML_ON_EXISTS:
         return _error_dict("export-html", "invalid_option")
@@ -10748,6 +10829,8 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
     if paper is not None and paper not in EXPORT_PAPER:
         return _error_dict("export-html", "invalid_arguments")
     if orientation is not None and orientation not in EXPORT_ORIENTATION:
+        return _error_dict("export-html", "invalid_arguments")
+    if margin is not None and margin not in EXPORT_MARGIN:
         return _error_dict("export-html", "invalid_arguments")
     if math not in ("raw", "mathml"):
         return _error_dict("export-html", "invalid_option")
@@ -10832,7 +10915,8 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
         + (_CALLOUT_FOLD_CSS
            if '<details class="callout"' in body else "")
         + (_HIGHLIGHT_CSS[theme] if highlight == "syntax" else "")
-        + _page_size_rule(paper, orientation))
+        + _page_size_rule(paper, orientation)
+        + _page_margin_rule(margin))
     rel_out = note
     if rel_out.lower().endswith(".md"):
         rel_out = rel_out[:-3]
@@ -11099,7 +11183,8 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                  copy_attachments=True, math="raw", toc=False,
                  aliases=False, embeds="keep", tag_pages=False,
                  date_pages=False, theme="default", footnotes="raw",
-                 highlight="none", paper=None, orientation=None):
+                 highlight="none", paper=None, orientation=None,
+                 margin=None):
     """Export an entire vault (or a selection) as interlinked static HTML.
 
     One ``X.html`` is written per selected ``X.md`` (same rendering as
@@ -11157,8 +11242,14 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     ``@page`` rule at the very end of its ``<style>`` element, so the
     browser print and the PDF export pick it; the margins stay
     untouched (the ``print`` theme's own ``@page`` margin rule stays
-    and both rules apply).  An unknown word is ``invalid_arguments``;
-    without the values the 0.21.0 bytes stay.
+    and both rules apply).  ``margin`` (``narrow``, ``normal``,
+    ``wide``) names the print margin: when a value is given every page
+    appends one ``@page{margin:Xmm}`` rule (``narrow`` is 10mm,
+    ``normal`` 18mm, ``wide`` 25mm) at the very end of its
+    ``<style>`` element, behind the sheet rule (the order is the size
+    rule, then the margin rule).  An unknown word (``paper``,
+    ``orientation`` or ``margin``) is ``invalid_arguments``; without
+    the values the 0.22.0 bytes stay.
     """
     if on_exists == "alias":
         return _error_dict("export-site", "invalid_arguments")
@@ -11177,6 +11268,8 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     if paper is not None and paper not in EXPORT_PAPER:
         return _error_dict("export-site", "invalid_arguments")
     if orientation is not None and orientation not in EXPORT_ORIENTATION:
+        return _error_dict("export-site", "invalid_arguments")
+    if margin is not None and margin not in EXPORT_MARGIN:
         return _error_dict("export-site", "invalid_arguments")
     if direction not in PACK_DIRECTIONS:
         return _error_dict("export-site", "invalid_option")
@@ -11266,7 +11359,8 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     extra = _THEME_OVERRIDES[theme] + (_FOOTNOTES_CSS
                                        if footnotes == "render" else "")
     extra += _HIGHLIGHT_CSS[theme] if highlight == "syntax" else ""
-    page_rule = _page_size_rule(paper, orientation)
+    page_rule = _page_size_rule(paper, orientation) \
+        + _page_margin_rule(margin)
     fn_totals = {"rendered": 0, "undefined": 0, "unused": 0}
     math_stats = _new_math_stats() if math == "mathml" else None
     hl_stats = _new_highlight_stats() if highlight == "syntax" else None
@@ -11642,9 +11736,10 @@ def _epub_chapter_document(body, title, lang, css_href):
                             _html_escape(css_href, with_quote=True), body)
 
 
-def _epub_nav_document(title, lang, chapters):
+def _epub_nav_document(title, lang, chapters, landmarks=()):
     """The EPUB nav (the toc). The chapter titles are the only note
-    content it carries."""
+    content it carries.  The landmarks nav rides after the toc nav (the
+    cover page adds one ``cover`` landmark there)."""
     esc_lang = _html_escape(lang, with_quote=True)
     lines = ["<!DOCTYPE html>",
              '<html xmlns="http://www.w3.org/1999/xhtml" '
@@ -11660,8 +11755,35 @@ def _epub_nav_document(title, lang, chapters):
     for href, text in chapters:
         lines.append('<li><a href="%s">%s</a></li>' % (
             _html_escape(href, with_quote=True), _html_escape(text)))
-    lines += ["</ol>", "</nav>", "</body>", "</html>"]
+    lines += ["</ol>", "</nav>"]
+    if landmarks:
+        lines += ['<nav epub:type="landmarks">', "<ol>"]
+        for epub_type, href, text in landmarks:
+            lines.append('<li><a epub:type="%s" href="%s">%s</a></li>' % (
+                epub_type, _html_escape(href, with_quote=True),
+                _html_escape(text)))
+        lines += ["</ol>", "</nav>"]
+    lines += ["</body>", "</html>"]
     return "\n".join(lines) + "\n"
+
+
+def _epub_cover_page_document(lang, cover_ext):
+    """The cover page: one XHTML chapter that carries the cover image
+    only (the image rides the page box, no external resource)."""
+    esc_lang = _html_escape(lang, with_quote=True)
+    return ("<!DOCTYPE html>\n"
+            '<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="%s" '
+            'lang="%s">\n'
+            "<head>\n"
+            '<meta charset="utf-8"/>\n'
+            "<title>Cover</title>\n"
+            '<link rel="stylesheet" type="text/css" href="style.css"/>\n'
+            "</head>\n"
+            "<body>\n"
+            '<img src="cover.%s" alt="" '
+            'style="max-width:100%%;max-height:100vh"/>\n'
+            "</body>\n"
+            "</html>\n") % (esc_lang, esc_lang, cover_ext)
 
 
 def _cover_image_bytes_ok(ext, data):
@@ -11679,12 +11801,14 @@ def _cover_image_bytes_ok(ext, data):
 
 
 def _epub_opf(uuid, title, lang, chapter_items, image_items, spine_ids,
-              author=None, description=None, cover_ext=None):
+              author=None, description=None, cover_ext=None,
+              publisher=None, rights=None):
     """The OPF package document of the EPUB (the fixed modified date, no
     note body).  The metadata elements ride the DC order (identifier,
-    title, creator, description, language, modified); the cover rides
-    the manifest item with the `cover-image` property and the legacy
-    `meta name="cover"` form."""
+    title, creator, publisher, description, rights, language, modified);
+    the cover rides the manifest item with the `cover-image` property
+    and the legacy `meta name="cover"` form, and the cover page rides
+    the `cover-page` manifest item at the head of the spine."""
     lines = ['<?xml version="1.0" encoding="UTF-8"?>',
              '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" '
              'unique-identifier="pub-id">',
@@ -11695,9 +11819,15 @@ def _epub_opf(uuid, title, lang, chapter_items, image_items, spine_ids,
     if author is not None:
         lines.append("    <dc:creator>%s</dc:creator>"
                      % _html_escape(author))
+    if publisher is not None:
+        lines.append("    <dc:publisher>%s</dc:publisher>"
+                     % _html_escape(publisher))
     if description is not None:
         lines.append("    <dc:description>%s</dc:description>"
                      % _html_escape(description))
+    if rights is not None:
+        lines.append("    <dc:rights>%s</dc:rights>"
+                     % _html_escape(rights))
     lines.append("    <dc:language>%s</dc:language>" % _html_escape(lang))
     lines.append('    <meta property="dcterms:modified">%s</meta>'
                  % _EPUB_MODIFIED)
@@ -11712,10 +11842,14 @@ def _epub_opf(uuid, title, lang, chapter_items, image_items, spine_ids,
         lines.append('    <item id="cover-image" href="cover.%s" '
                      'media-type="%s" properties="cover-image"/>'
                      % (cover_ext, _EPUB_IMAGE_MEDIA[cover_ext]))
+        lines.append('    <item id="cover-page" href="cover.xhtml" '
+                     'media-type="application/xhtml+xml"/>')
     lines.extend(chapter_items)
     lines.extend(image_items)
     lines.append("  </manifest>")
     lines.append("  <spine>")
+    if cover_ext is not None:
+        lines.append('    <itemref idref="cover-page"/>')
     lines.extend(spine_ids)
     lines.append("  </spine>")
     lines.append("</package>")
@@ -11761,8 +11895,8 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
                 lang="ja", include_frontmatter=False, math="raw",
                 aliases=False, on_exists="error", theme="default",
                 footnotes="raw", highlight="none", paper=None,
-                orientation=None, author=None, description=None,
-                cover=None):
+                orientation=None, margin=None, author=None,
+                description=None, cover=None, publisher=None, rights=None):
     """Export a selection of notes as an EPUB 3 book.
 
     One XHTML chapter per selected note (the same rendering as
@@ -11790,19 +11924,24 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
     forms, the book's stylesheet carries the token colors, and the
     return value carries ``highlight`` (``blocks``, ``languages``,
     ``plain``, summed over every chapter).  An inline ``%%…%%``
-    comment renders away in every chapter.  ``paper`` and
-    ``orientation`` are not taken (a book has no print sheet) and any
-    value for either is ``invalid_arguments``.  ``author`` and
-    ``description`` (non-empty texts; the surrounding spaces are
-    stripped) ride the ``content.opf`` metadata as ``dc:creator`` and
-    ``dc:description`` (the DC order: identifier, title, creator,
-    description, language, modified).  ``cover`` names one image inside
-    the vault (``png``, ``jpg``, ``jpeg``, ``gif``): its bytes ride the
-    book as ``OEBPS/cover.EXT`` (byte-identical, separate from the
-    embedded attachments), the manifest gains the ``cover-image`` item
-    with the property and the legacy ``<meta name="cover">`` form, and
-    the return value carries ``cover`` (``path`` (from the vault root)
-    and ``bytes``).  A missing file, a path outside the vault, a wrong
+    comment renders away in every chapter.  ``paper``, ``orientation``
+    and ``margin`` are not taken (a book has no print sheet) and any
+    value for any of them is ``invalid_arguments``.  ``author``,
+    ``description``, ``publisher`` and ``rights`` (non-empty texts; the
+    surrounding spaces are stripped) ride the ``content.opf`` metadata
+    as ``dc:creator``, ``dc:description``, ``dc:publisher`` and
+    ``dc:rights`` (the DC order: identifier, title, creator, publisher,
+    description, rights, language, modified).  ``cover`` names one
+    image inside the vault (``png``, ``jpg``, ``jpeg``, ``gif``): its
+    bytes ride the book as ``OEBPS/cover.EXT`` (byte-identical,
+    separate from the embedded attachments), one XHTML chapter that
+    carries the cover image only rides the book as ``OEBPS/cover.xhtml``
+    (the manifest item ``cover-page``, the head of the spine, and one
+    ``cover`` landmark in the nav), the manifest gains the
+    ``cover-image`` item with the property and the legacy
+    ``<meta name="cover">`` form, and the return value carries
+    ``cover`` (``path`` (from the vault root), ``bytes``, and ``page``
+    (always true)).  A missing file, a path outside the vault, a wrong
     extension, a content that does not match the extension, an empty
     text, and an image name that would collide with another entry are
     ``invalid_arguments``.
@@ -11813,7 +11952,8 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
         return _error_dict("export-epub", "invalid_arguments")
     if highlight not in EXPORT_HIGHLIGHT:
         return _error_dict("export-epub", "invalid_arguments")
-    if paper is not None or orientation is not None:
+    if paper is not None or orientation is not None or \
+            margin is not None:
         return _error_dict("export-epub", "invalid_arguments")
     if author is not None:
         if not isinstance(author, str) or not author.strip():
@@ -11823,6 +11963,14 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
         if not isinstance(description, str) or not description.strip():
             return _error_dict("export-epub", "invalid_arguments")
         description = description.strip()
+    if publisher is not None:
+        if not isinstance(publisher, str) or not publisher.strip():
+            return _error_dict("export-epub", "invalid_arguments")
+        publisher = publisher.strip()
+    if rights is not None:
+        if not isinstance(rights, str) or not rights.strip():
+            return _error_dict("export-epub", "invalid_arguments")
+        rights = rights.strip()
     cover_ext = None
     if cover is not None:
         if not isinstance(cover, str) or not cover.strip():
@@ -11993,12 +12141,17 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
     for att_rel in sorted(images):
         oebps["OEBPS/" + att_rel] = images[att_rel]
     cover_entry = None
+    cover_page_entry = None
     if cover_bytes is not None:
         cover_entry = ("OEBPS/cover." + cover_ext, cover_bytes)
+        cover_page_entry = ("OEBPS/cover.xhtml",
+                            _epub_cover_page_document(
+                                lang, cover_ext).encode("utf-8"))
     seen_names = {}
     for name in list(oebps) + ["OEBPS/content.opf", "OEBPS/nav.xhtml",
                                "OEBPS/style.css"] + \
-            ([cover_entry[0]] if cover_entry is not None else []):
+            ([cover_entry[0], cover_page_entry[0]]
+             if cover_entry is not None else []):
         folded = name.casefold()
         if folded in seen_names:
             return _error_dict("export-epub", "output_collision")
@@ -12035,8 +12188,12 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
                                _EPUB_IMAGE_MEDIA[ext]))
     opf_doc = _epub_opf(uuid, book_title, lang, chapter_items, image_items,
                         spine_ids, author=author, description=description,
-                        cover_ext=cover_ext)
-    nav_doc = _epub_nav_document(book_title, lang, nav_chapters)
+                        cover_ext=cover_ext, publisher=publisher,
+                        rights=rights)
+    landmarks = []
+    if cover_bytes is not None:
+        landmarks.append(("cover", "cover.xhtml", "Cover"))
+    nav_doc = _epub_nav_document(book_title, lang, nav_chapters, landmarks)
     oebps["OEBPS/content.opf"] = opf_doc.encode("utf-8")
     oebps["OEBPS/nav.xhtml"] = nav_doc.encode("utf-8")
     oebps["OEBPS/style.css"] = (_HTML_STYLE
@@ -12052,13 +12209,15 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
     entries = [("mimetype", _EPUB_MIMETYPE.encode("ascii")),
                ("META-INF/container.xml", _EPUB_CONTAINER.encode("utf-8"))]
     if cover_entry is not None:
-        # the cover rides right after the package document and before
-        # the chapters (the books without one keep the 0.21.0 name
-        # order); the rest keeps the ascending name order
+        # the cover image and the cover page ride right after the
+        # package document and before the chapters (the books without
+        # one keep the 0.21.0 name order); the rest keeps the ascending
+        # name order
         rest = sorted(name for name in oebps
                       if name != "OEBPS/content.opf")
         entries.append(("OEBPS/content.opf", oebps["OEBPS/content.opf"]))
         entries.append(cover_entry)
+        entries.append(cover_page_entry)
         entries.extend((name, oebps[name]) for name in rest)
     else:
         entries.extend(sorted(oebps.items()))
@@ -12094,7 +12253,7 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
         result["highlight"] = _highlight_result(hl_stats)
     if cover_bytes is not None:
         result["cover"] = {"path": posixpath.normpath(cover),
-                           "bytes": len(cover_bytes)}
+                           "bytes": len(cover_bytes), "page": True}
     return result
 
 
@@ -12322,6 +12481,7 @@ def _run_export_site_command(rest, fmt):
     highlight = "none"
     paper = None
     orientation = None
+    margin = None
     vault_path = None
     out_dir = None
     json_flag = False
@@ -12487,6 +12647,14 @@ def _run_export_site_command(rest, fmt):
             orientation = v
             i += 2
             continue
+        if a == "--margin":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            margin = v
+            i += 2
+            continue
         if a.startswith("--"):
             i += 1
             continue
@@ -12523,6 +12691,7 @@ def _run_export_site_command(rest, fmt):
         highlight=highlight,
         paper=paper,
         orientation=orientation,
+        margin=margin,
     )
     _emit_export_site(data, out_fmt)
     return data.get("exit_code", 2)
@@ -12568,6 +12737,8 @@ def _run_export_epub_command(rest, fmt):
     author = None
     description = None
     cover = None
+    publisher = None
+    rights = None
     vault_path = None
     out_file = None
     json_flag = False
@@ -12717,6 +12888,22 @@ def _run_export_epub_command(rest, fmt):
             cover = v
             i += 2
             continue
+        if a == "--publisher":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            publisher = v
+            i += 2
+            continue
+        if a == "--rights":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            rights = v
+            i += 2
+            continue
         if a == "--out":
             v = _need(i)
             if v is None:
@@ -12756,6 +12943,8 @@ def _run_export_epub_command(rest, fmt):
         author=author,
         description=description,
         cover=cover,
+        publisher=publisher,
+        rights=rights,
     )
     _emit_export_epub(data, out_fmt)
     return data.get("exit_code", 2)
@@ -14862,7 +15051,8 @@ def export_slides(vault, path, out_dir, *, split="hr",
                   on_exists="error", lang="ja", copy_attachments=True,
                   math="raw", toc=None, aliases=False, theme="default",
                   speaker_notes="keep", footnotes="raw",
-                  highlight="none", paper=None, orientation=None):
+                  highlight="none", paper=None, orientation=None,
+                  margin=None):
     """Render one note as a slide deck in a single HTML file.
 
     The note body (frontmatter and comments stripped) is split into slides
@@ -14897,11 +15087,15 @@ def export_slides(vault, path, out_dir, *, split="hr",
     return value carries ``highlight`` (``blocks``, ``languages``,
     ``plain``, summed over the slides).  ``paper`` and ``orientation``
     are not taken: the slide paper is fixed (``A4 landscape``) and any
-    value for either is ``invalid_arguments``.
+    value for either is ``invalid_arguments``.  ``margin`` is not
+    taken either (the slide layout carries no print margin) and any
+    value is ``invalid_arguments``.
     """
     if toc is not None:
         return _error_dict("export-slides", "invalid_arguments")
     if paper is not None or orientation is not None:
+        return _error_dict("export-slides", "invalid_arguments")
+    if margin is not None:
         return _error_dict("export-slides", "invalid_arguments")
     if theme not in EXPORT_THEMES:
         return _error_dict("export-slides", "invalid_arguments")

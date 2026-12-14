@@ -1,4 +1,4 @@
-# Sieve Notes v0.22.0
+# Sieve Notes v0.23.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -72,7 +72,7 @@ selection of notes:
     the `[^id]` footnotes (`docs/footnotes.md`), `export-html` reports
     the same `embeds` counts as `export_vault`, and the math notation
     gains the logic and the set symbols. The exports take `--highlight
-    syntax` to wrap the fenced code of the ten listed languages in
+    syntax` to wrap the fenced code of the fourteen listed languages in
     colored token spans (`docs/highlight.md`), and a paragraph that
     begins with `<` renders like every other paragraph (the `<p>`
     fences, the inline formatting, and the escaped `<`). The HTML
@@ -80,7 +80,11 @@ selection of notes:
     `@page` rule at the end of the style), `export-epub` gains
     `--author`, `--description` and `--cover` (the book metadata and
     the cover image), and the highlight list adds `typescript`, `sql`,
-    `html` and `toml`.
+    `html` and `toml`. The HTML exports take `--margin` for the print
+    margin (one `@page{margin}` rule behind the sheet rule),
+    `export-epub` writes a cover page at the head of the book and
+    gains `--publisher` and `--rights` when `--cover` rides along,
+    and the highlight list adds `rust`, `go`, `java` and `c`.
 14. **Alias links and tidy-up observations** — `--aliases` resolves a
     `[[name]]` link that no file name matches through the frontmatter
     `aliases` values of the notes (one owner resolves the link, two or

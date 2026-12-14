@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.22.0: the print paper and the orientation on
+"""Tests for Sieve Notes 0.23.0: the print paper and the orientation on
 the HTML exports, the book's author, description and cover on the EPUB
 export, the four new highlight languages, the byte stability of the
 notes without the new behavior, and the release artifacts that ship
@@ -381,7 +381,8 @@ class TestBookAuthorDescriptionCover(unittest.TestCase):
                            cover="figures/c.png")
         self.assertEqual(data["exit_code"], 0)
         self.assertEqual(data["cover"],
-                         {"path": "figures/c.png", "bytes": 68})
+                         {"path": "figures/c.png", "bytes": 68,
+                          "page": True})
         self.assertNotIn("author", data)
         self.assertNotIn("description", data)
         with zipfile.ZipFile(book) as zf:
@@ -403,6 +404,7 @@ class TestBookAuthorDescriptionCover(unittest.TestCase):
         self.assertEqual(names,
                          ["mimetype", "META-INF/container.xml",
                           "OEBPS/content.opf", "OEBPS/cover.png",
+                          "OEBPS/cover.xhtml",
                           "OEBPS/ch1.xhtml", "OEBPS/ideas/plan.xhtml",
                           "OEBPS/nav.xhtml", "OEBPS/style.css"])
 
@@ -445,6 +447,7 @@ class TestBookAuthorDescriptionCover(unittest.TestCase):
         self.assertEqual(names,
                          ["mimetype", "META-INF/container.xml",
                           "OEBPS/content.opf", "OEBPS/cover.png",
+                          "OEBPS/cover.xhtml",
                           "OEBPS/figures/c.png", "OEBPS/index.xhtml",
                           "OEBPS/nav.xhtml", "OEBPS/style.css"])
         with zipfile.ZipFile(book) as zf:
@@ -489,7 +492,8 @@ class TestBookAuthorDescriptionCover(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         data = json.loads(proc.stdout)
         self.assertEqual(data["cover"],
-                         {"path": "figures/c.png", "bytes": 68})
+                         {"path": "figures/c.png", "bytes": 68,
+                          "page": True})
         self.assertEqual(data["exit_code"], 0)
 
 
@@ -497,14 +501,15 @@ class TestHighlightLanguages(unittest.TestCase):
     """The four new languages: the constant, the design values, the
     roundtrip property and the counts."""
 
-    def test_the_constant_lists_ten_languages(self):
+    def test_the_constant_lists_fourteen_languages(self):
         self.assertEqual(
             sieve_notes.HIGHLIGHT_LANGUAGES,
             {"python": ("py",), "json": (), "javascript": ("js",),
              "shell": ("sh", "bash", "zsh"), "yaml": ("yml",),
              "css": (), "typescript": ("ts",), "sql": (),
-             "html": ("xml", "svg"), "toml": ()})
-        self.assertEqual(len(sieve_notes.HIGHLIGHT_LANGUAGES), 10)
+             "html": ("xml", "svg"), "toml": (),
+             "rust": ("rs",), "go": (), "java": (), "c": ("h",)})
+        self.assertEqual(len(sieve_notes.HIGHLIGHT_LANGUAGES), 14)
         self.assertEqual(sieve_notes.EXPORT_HIGHLIGHT, ("none", "syntax"))
         for word, expected in (("TS", "typescript"), ("ts", "typescript"),
                                ("SQL", "sql"), ("HTML", "html"),
@@ -514,7 +519,7 @@ class TestHighlightLanguages(unittest.TestCase):
                 sieve_notes._highlight_fence_language("```%s\n" % word),
                 expected, word)
         self.assertIsNone(
-            sieve_notes._highlight_fence_language("```rust\n"))
+            sieve_notes._highlight_fence_language("```ruby\n"))
 
     def test_the_design_values_of_the_new_languages(self):
         for lang_word, code, expected in DESIGN_VALUES:
@@ -541,7 +546,7 @@ class TestHighlightLanguages(unittest.TestCase):
     def test_the_unlisted_and_the_unnamed_stay_plain(self):
         stats = {"blocks": 0, "languages": {}, "plain": 0}
         body = render_html_body(
-            "```rust\nfn main() { let x = 1; }\n```\n\n"
+            "```ruby\nputs \"hi\" # 注\n```\n\n"
             "```\nコードの行\n```\n",
             highlight="syntax", highlight_stats=stats)
         for fragment in code_bodies(body):
@@ -571,18 +576,20 @@ class TestHighlightLanguages(unittest.TestCase):
                                highlight="syntax")
             self.assertEqual(data["exit_code"], 0)
             self.assertEqual(data["highlight"],
-                             {"blocks": 5, "languages": {
-                                 "html": 1, "python": 1, "sql": 1,
-                                 "toml": 1, "typescript": 1},
-                              "plain": 1})
+                             {"blocks": 6, "languages": {
+                                 "html": 1, "python": 1, "rust": 1,
+                                 "sql": 1, "toml": 1,
+                                 "typescript": 1},
+                              "plain": 0})
             site = Path(td) / "s"
             data = export_vault(str(v), str(site), highlight="syntax")
             self.assertEqual(data["exit_code"], 0)
             self.assertEqual(data["highlight"],
-                             {"blocks": 5, "languages": {
-                                 "html": 1, "python": 1, "sql": 1,
-                                 "toml": 1, "typescript": 1},
-                              "plain": 1})
+                             {"blocks": 6, "languages": {
+                                 "html": 1, "python": 1, "rust": 1,
+                                 "sql": 1, "toml": 1,
+                                 "typescript": 1},
+                              "plain": 0})
 
 
 class TestByteStabilityAndObservation(unittest.TestCase):
@@ -634,7 +641,7 @@ class TestByteStabilityAndObservation(unittest.TestCase):
 
 
 class TestReleaseArtifacts(unittest.TestCase):
-    """The wheel ships the 0.22.0 surface and the CHANGELOG names the
+    """The wheel ships the 0.23.0 surface and the CHANGELOG names the
     documents the release carries."""
 
     @classmethod
@@ -680,7 +687,7 @@ class TestReleaseArtifacts(unittest.TestCase):
         out.mkdir(exist_ok=True)
         with zipfile.ZipFile(self.wheel) as zf:
             zf.extractall(out)
-        dist_info = list(out.glob("sieve_notes-0.22.0.dist-info"))
+        dist_info = list(out.glob("sieve_notes-0.23.0.dist-info"))
         self.assertEqual(len(dist_info), 1)
         sys.path.insert(0, str(out))
         try:
@@ -689,7 +696,7 @@ class TestReleaseArtifacts(unittest.TestCase):
             sys.modules.pop("sieve_notes_data", None)
             importlib.invalidate_caches()
             shipped = importlib.import_module("sieve_notes")
-            self.assertEqual(shipped.__version__, "0.22.0")
+            self.assertEqual(shipped.__version__, "0.23.0")
             self.assertEqual(shipped.EXPORT_PAPER,
                              ("a4", "a5", "b5", "letter"))
             self.assertEqual(shipped.EXPORT_ORIENTATION,
@@ -706,7 +713,8 @@ class TestReleaseArtifacts(unittest.TestCase):
                 {"python": ("py",), "json": (), "javascript": ("js",),
                  "shell": ("sh", "bash", "zsh"), "yaml": ("yml",),
                  "css": (), "typescript": ("ts",), "sql": (),
-                 "html": ("xml", "svg"), "toml": ()})
+                 "html": ("xml", "svg"), "toml": (),
+                 "rust": ("rs",), "go": (), "java": (), "c": ("h",)})
             self.assertEqual(
                 shipped._highlight_render("SELECT id FROM t -- 注",
                                           "sql"),
