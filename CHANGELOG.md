@@ -1,3 +1,13 @@
+## [0.24.0] - 2026-12-14
+
+### Fixed
+
+- A markdown link or image takes a `title` attribute (`[link](https://example.org "ti tle")`), and an angle destination like `<a b.md>` keeps its blanks (`docs/export-html.md`).
+- Lists split on a change of the marker kind (the bullet markers `-`, `*` and `+`; the `1.` and the `1)` numbers) and an ordered list opens with `start` when the first number is not 1 (`<ol start="3">`).
+- The paragraph right above turns into a Setext heading (`=====` is level 1, `-----` is level 2; a `---` after a blank stays a horizontal rule), and the closing `#` run of a heading goes away (`## C#` keeps its `C#`).
+- A `>` line that carries a second `>` renders as a nested blockquote (also inside callouts), a `\|` in a table row renders as a single `|` without splitting the cell, and a backslash before an ASCII punctuation mark keeps only the punctuation (code spans, fences and math keep their backslashes).
+- An image embed takes a size (`![[figures/c.png|200]]`, `|200x100`), and a run of lines indented with four spaces or a tab after a blank renders as `<pre><code>` (a list continuation keeps the paragraph form).
+
 ## [0.23.0] - 2026-12-14
 
 ### Added
