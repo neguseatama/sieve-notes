@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.22.0: the paragraphs that begin with `<`,
+"""Tests for Sieve Notes 0.23.0: the paragraphs that begin with `<`,
 the code highlighting on the four exports, the byte stability of the
 notes without the new behavior, the unchanged observation, and the
 release artifacts that ship them.
@@ -339,7 +339,7 @@ class TestHighlightDesignValues(unittest.TestCase):
     def test_the_unlisted_and_the_unnamed_stay_plain(self):
         stats = {"blocks": 0, "languages": {}, "plain": 0}
         body = render_html_body(
-            "```rust\nfn main() { let x = 1; }\n```\n\n"
+            "```ruby\nputs 1\n```\n\n"
             "```\nコードの行\n```\n",
             highlight="syntax", highlight_stats=stats)
         for fragment in code_bodies(body):
@@ -347,7 +347,7 @@ class TestHighlightDesignValues(unittest.TestCase):
         self.assertEqual(stats, {"blocks": 0, "languages": {}, "plain": 2})
         plain = [unescape_of(f) for f in code_bodies(body)]
         self.assertEqual(plain,
-                         ["fn main() { let x = 1; }\n", "コードの行\n"])
+                         ["puts 1\n", "コードの行\n"])
 
     def test_the_alias_and_the_case_of_the_language_word(self):
         stats = {"blocks": 0, "languages": {}, "plain": 0}
@@ -361,11 +361,12 @@ class TestHighlightDesignValues(unittest.TestCase):
         self.assertEqual(stats["plain"], 0)
 
     def test_the_counts_of_the_four_exports(self):
-        hl_counts = {"blocks": 6,
+        hl_counts = {"blocks": 7,
                      "languages": {"css": 1, "javascript": 1, "json": 1,
-                                   "python": 1, "shell": 1, "yaml": 1},
-                     "plain": 2}
-        site_counts = dict(hl_counts, plain=3)
+                                   "python": 1, "rust": 1, "shell": 1,
+                                   "yaml": 1},
+                     "plain": 1}
+        site_counts = dict(hl_counts, plain=2)
         with tempfile.TemporaryDirectory() as td:
             v = write_vault(Path(td) / "v", {"hl.md": HL_MD,
                                              "chain.md": CHAIN_MD})
@@ -647,7 +648,7 @@ class TestByteStabilityAndObservation(unittest.TestCase):
 
 
 class TestReleaseArtifacts(unittest.TestCase):
-    """The wheel ships the 0.22.0 surface and the CHANGELOG names the
+    """The wheel ships the 0.23.0 surface and the CHANGELOG names the
     documents the release carries."""
 
     @classmethod
@@ -693,7 +694,7 @@ class TestReleaseArtifacts(unittest.TestCase):
         out.mkdir(exist_ok=True)
         with zipfile.ZipFile(self.wheel) as zf:
             zf.extractall(out)
-        dist_info = list(out.glob("sieve_notes-0.22.0.dist-info"))
+        dist_info = list(out.glob("sieve_notes-0.23.0.dist-info"))
         self.assertEqual(len(dist_info), 1)
         sys.path.insert(0, str(out))
         try:
@@ -702,14 +703,15 @@ class TestReleaseArtifacts(unittest.TestCase):
             sys.modules.pop("sieve_notes_data", None)
             importlib.invalidate_caches()
             shipped = importlib.import_module("sieve_notes")
-            self.assertEqual(shipped.__version__, "0.22.0")
+            self.assertEqual(shipped.__version__, "0.23.0")
             self.assertEqual(shipped.EXPORT_HIGHLIGHT, ("none", "syntax"))
             self.assertEqual(
                 shipped.HIGHLIGHT_LANGUAGES,
                 {"python": ("py",), "json": (), "javascript": ("js",),
                  "shell": ("sh", "bash", "zsh"), "yaml": ("yml",),
                  "css": (), "typescript": ("ts",), "sql": (),
-                 "html": ("xml", "svg"), "toml": ()})
+                 "html": ("xml", "svg"), "toml": (),
+                 "rust": ("rs",), "go": (), "java": (), "c": ("h",)})
             # the fence language reads the first word, case-insensitive
             self.assertEqual(
                 shipped._highlight_fence_language("```Python\n"),
@@ -718,7 +720,7 @@ class TestReleaseArtifacts(unittest.TestCase):
                 shipped._highlight_fence_language("```js title=x\n"),
                 "javascript")
             self.assertIsNone(
-                shipped._highlight_fence_language("```rust\n"))
+                shipped._highlight_fence_language("```ruby\n"))
             self.assertIsNone(shipped._highlight_fence_language("```\n"))
             # the design values on the shipped module
             self.assertEqual(
@@ -750,8 +752,8 @@ class TestReleaseArtifacts(unittest.TestCase):
                      "--format", "json"])
                 self.assertEqual(proc.returncode, 0, proc.stderr)
                 data = json.loads(proc.stdout)
-                self.assertEqual(data["highlight"]["blocks"], 6)
-                self.assertEqual(data["highlight"]["plain"], 2)
+                self.assertEqual(data["highlight"]["blocks"], 7)
+                self.assertEqual(data["highlight"]["plain"], 1)
                 doc = (Path(td) / "o" / "hl.html").read_text(
                     encoding="utf-8")
                 self.assertIn(".tok-k{color:#cf222e}", doc)

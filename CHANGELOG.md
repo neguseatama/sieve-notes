@@ -1,3 +1,12 @@
+## [0.23.0] - 2026-12-14
+
+### Added
+
+- The HTML exports take `margin` (CLI `--margin narrow|normal|wide`; the constant `EXPORT_MARGIN`): when a value is given, one `@page{margin:Xmm}` rule (`narrow` is 10mm, `normal` 18mm, `wide` 25mm) rides the very end of the page's `<style>` element, behind the sheet rule (`@page{size:A4}` first, then the margin rule; the `print` theme's own margin rule stays and the later rule wins), and `export_slides` / `export_epub` refuse the value with `invalid_arguments`.
+- `export_epub` writes a cover page when `cover` is given: `OEBPS/cover.xhtml` carries the cover image only (`max-width:100%`, `max-height:100vh`), rides the manifest as `cover-page`, opens the spine before every chapter, and the nav's landmarks carry one `cover` landmark (the return value's `cover` gains `page`, always true).
+- `export_epub` takes `publisher` and `rights` (CLI `--publisher TEXT` / `--rights TEXT`; non-empty, the surrounding spaces are stripped): the metadata gains `dc:publisher` and `dc:rights` in the DC order (`dc:identifier`, `dc:title`, `dc:creator`, `dc:publisher`, `dc:description`, `dc:rights`, `dc:language`, `dcterms:modified`).
+- The highlight list gains `rust` (`rs`), `go`, `java` and `c` (`h`; fourteen languages; the token classes and the colors stay).
+
 ## [0.22.0] - 2026-12-13
 
 ### Added

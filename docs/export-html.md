@@ -14,6 +14,7 @@ sieve_notes.py export-html PATH NOTE --out DIR
                           [--highlight none|syntax]
                           [--paper a4|a5|b5|letter]
                           [--orientation portrait|landscape]
+                          [--margin narrow|normal|wide]
                           [--format text|json]
 ```
 
@@ -231,6 +232,29 @@ sheet, for example) is refused with `invalid_arguments`, and so are the
 values on `export_slides` (the slide paper is fixed) and `export_epub`
 (a book has no sheet). The return value stays the same (no key is
 added).
+
+## The print margin (`margin`)
+
+`margin` (CLI `--margin narrow|normal|wide`, the constant
+`EXPORT_MARGIN`) names the print margin; it is optional, and the
+default (no value) keeps the 0.22.0 bytes. When a value is given, the
+export appends one `@page{margin:Xmm}` rule at the very end of the
+page's `<style>` element, behind the sheet rule (`narrow` is 10mm,
+`normal` 18mm, `wide` 25mm):
+
+- `margin` only — one `@page{margin:10mm}` (for `narrow`) at the end
+- with a sheet — the size rule first, then the margin rule
+  (`@page{size:A4}`, then `@page{margin:25mm}`)
+- with the `print` theme — the theme's own `@page{margin:18mm}` rule
+  stays where it is, and the margin rule rides the end of the style,
+  so the later rule wins
+
+`export_vault` rides the margin rule on every page, the sitemap and
+the tag and date pages included (the same rule the sheet rides). An
+unknown word (`tight`, for example) is refused with
+`invalid_arguments`, and so is the value on `export_slides` and
+`export_epub` (a book and a slide deck carry no print margin). The
+return value stays the same (no key is added).
 
 ## `aliases=True`
 
