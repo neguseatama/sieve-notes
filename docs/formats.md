@@ -1,6 +1,6 @@
 # Supported formats and sources
 
-The formats that Sieve Notes 0.23.0 covers, with their sources (official
+The formats that Sieve Notes 0.24.0 covers, with their sources (official
 documentation). Formats are described by the name of the format itself. A
 format that could not be confirmed in official documentation is listed under
 "Not covered" and is not implemented in this version.
@@ -9,7 +9,8 @@ format that could not be confirmed in official documentation is listed under
 
 | Format | Source (official documentation) |
 |---|---|
-| Internal links `[[note]]`, aliases `[[note\|alias]]`, headings `[[note#section]]`, block IDs `[[note#^id]]`, embeds `![[file]]`, Markdown-form relative-path links `[text](path)` | Internal links — https://obsidian.md/help/links |
+| Internal links `[[note]]`, aliases `[[note\|alias]]`, headings `[[note#section]]`, block IDs `[[note#^id]]`, embeds `![[file]]` and their image sizes `![[file\|200]]` (`\|200x100`), Markdown-form relative-path links `[text](path)` | Internal links — https://obsidian.md/help/links |
+| The standard Markdown rendering forms: Setext headings (`=====` is level 1, `-----` is level 2), the closing `#` run of an ATX heading, the title of a markdown link and image (`"…"`, `'…'`, `(…)`), the `<a b.md>` destination form, the backslash escapes (`\*`, `\#`, ...), the escaped pipe `\|` of a table cell, the indented code blocks (four spaces or a tab), the ordered `start` attribute and the `*` / `+` bullet markers | CommonMark Spec — https://spec.commonmark.org |
 | Callouts (including folded `> [!faq]-` and default-open `+`) | Callouts — https://obsidian.md/help/callouts |
 | Comments `%%…%%` (inline and block) and HTML comments `<!--…-->` | Comments in Obsidian Flavored Markdown — https://help.obsidian.md/syntax |
 | Math (inline `$…$`, display `$$…$$`) — observed as ranges and counts; the formulas are not interpreted or rendered | Math — https://help.obsidian.md/syntax |
@@ -35,12 +36,7 @@ format that could not be confirmed in official documentation is listed under
    documentation covers frontmatter only. `key:: value` is adopted as
    documented in the official documentation of the outliner form (the
    resolution of `((id))` in `docs/resolution.md` follows the same).
-5. **Setext headings (`===` / `---` underlines).** Only ATX (`#`) headings are
-   covered. Lines made of underline characters are treated as a rule or as text.
-6. **Bullets starting with `+` or `*` inside blocks.** They appear in the
-   official bullet page, but the list marker of this version is limited to
-   `- `. Lines starting with `+` or `*` are treated as text (paragraphs).
-7. **Logseq tags (`#[[several words]]` and `tags:: a, b`).** Only the
+5. **Logseq tags (`#[[several words]]` and `tags:: a, b`).** Only the
    `#tag` form of the official tag documentation and the frontmatter
    `tags` list are observed; the other two spellings of the outliner form
    are not (a `tags::` line carries no `#tag` mark).

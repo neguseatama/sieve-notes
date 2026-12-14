@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.23.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.24.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -104,7 +104,7 @@ import zipfile
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.23.0"
+__version__ = "0.24.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -510,8 +510,18 @@ _HEADING_RE = re.compile(r"^(#{1,6}) (.*)$")
 _FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _MATH_OPEN_RE = re.compile(r"^ {0,3}\$\$(.*)$")
 _RULE_RE = re.compile(r"^ {0,3}(-{3,}|\*{3,}|_{3,})\s*$")
-_BULLET_RE = re.compile(r"^(\s*)-( .*)?$")
+_BULLET_RE = re.compile(r"^(\s*)([-*+])( .*)?$")
 _ORDERED_RE = re.compile(r"^(\s*)(\d{1,9}[.)]) (.*)$")
+# 0.24.0: the Setext underline of the paragraph right above (an `=` run
+# for level 1, a `-` run for level 2; the horizontal rule keeps the blank
+# line before it)
+_SETEXT_RE = re.compile(r"^ {0,3}(={1,}|-{2,})\s*$")
+# 0.24.0: the closing `#` run of an ATX heading (removed only when a
+# blank sits right before it)
+_HEADING_TAIL_HASH_RE = re.compile(r"\s+#+\s*$")
+# 0.24.0: an indented code line (four spaces or one tab; a list marker
+# after the indent never opens a code block)
+_INDENT_CODE_RE = re.compile(r"^( {4,}|\t)(.*)$")
 _BLOCK_ID_TAIL_RE = re.compile(r"\^([A-Za-z0-9][A-Za-z0-9-]*)\s*$")
 # 0.20.0: the export-side block marker.  The written marker rides one
 # or more spaces before the `^` (the observation scan does not require
@@ -561,6 +571,117 @@ def _strip_units(line: str, units: int) -> str:
     if spaces:
         i -= spaces
     return line[i:]
+
+
+# ---------------------------------------------------------------- 0.24.0 helpers
+
+_ASCII_PUNCTUATION = frozenset(
+    "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
+
+
+def _setext_level(line):
+    """The heading level of a Setext underline line, or None.
+
+    A `=` run is level 1, a `-` run (two or more) is level 2. The rule
+    never fires inside frontmatter or after a blank line (the callers
+    check that), so a `---` after a blank stays a horizontal rule."""
+    m = _SETEXT_RE.match(line)
+    if m is None:
+        return None
+    return 1 if m.group(1)[0] == "=" else 2
+
+
+def _strip_heading_tail_hash(text):
+    """Remove the closing `#` run of an ATX heading text.
+
+    The run only counts as the closing mark when a blank sits right
+    before it (`## C#` keeps its `C#`)."""
+    return _HEADING_TAIL_HASH_RE.sub("", text)
+
+
+def _dedent_code_line(line):
+    """Remove one indentation unit (four spaces or one tab) of an
+    indented code line; the extra indent stays."""
+    if line.startswith("\t"):
+        return line[1:]
+    k = 0
+    while k < len(line) and k < 4 and line[k] == " ":
+        k += 1
+    return line[k:]
+
+
+def _split_table_row(row):
+    """Split one table row into its cells.
+
+    A `\\|` (a pipe with an odd number of backslashes right before it)
+    does not split the row and renders as a single `|` in the cell; the
+    plain pipes inside a code span keep splitting the row as before."""
+    cells = []
+    cur = []
+    i = 0
+    n = len(row)
+    while i < n:
+        c = row[i]
+        if c == "\\":
+            j = i
+            while j < n and row[j] == "\\":
+                j += 1
+            run = j - i
+            if j < n and row[j] == "|":
+                cur.append("\\" * (run // 2))
+                if run % 2 == 1:
+                    cur.append("|")
+                else:
+                    cells.append("".join(cur))
+                    cur = []
+                i = j + 1
+                continue
+            cur.append(row[i:j])
+            i = j
+            continue
+        if c == "|":
+            cells.append("".join(cur))
+            cur = []
+            i += 1
+            continue
+        cur.append(c)
+        i += 1
+    cells.append("".join(cur))
+    return cells
+
+
+_LINK_TITLE_RE = re.compile(
+    r'^(.*?)\s+("([^"]*)"|\'([^\']*)\'|\(([^)]*)\))\s*$', re.S)
+
+
+def _title_content(title_text):
+    """The inner text of one title form (`"…"`, `'…'` or `(…)`): the
+    delimiters (one character on each side) go away."""
+    return title_text[1:-1]
+
+
+def _split_link_target(inner):
+    """Split the text between the parentheses of a markdown link or
+    image into ``(url, title)``.
+
+    The `<...>` form keeps its blanks (the angle brackets go away). A
+    title is `"…"`, `'…'` or `(…)` after one blank run, with only
+    blanks after it. When no title form is present the inner text stays
+    verbatim (the 0.23.0 bytes)."""
+    m = re.match(r"^<([^>]*)>(.*)$", inner, re.S)
+    if m is not None:
+        rest = m.group(2)
+        if rest.strip() == "":
+            return m.group(1), None
+        tm = re.match(r'^\s+("([^"]*)"|\'([^\']*)\'|\(([^)]*)\))\s*$',
+                      rest, re.S)
+        if tm is not None:
+            return m.group(1), _title_content(tm.group(1))
+        return inner, None
+    m = _LINK_TITLE_RE.match(inner)
+    if m is not None and not re.search(r"\s", m.group(1)):
+        return m.group(1), _title_content(m.group(2))
+    return inner, None
 
 
 def _normalize_text(text: str) -> str:
@@ -709,6 +830,53 @@ def _parse_document(text: str):
             prev_was_para = False
             para_depth = None
             continue
+        # 0.24.0: an indented code block. The run starts after a blank
+        # line (or at the top of the document) with four spaces or a
+        # tab; a list marker after the indent keeps the list behavior,
+        # and so does a line that continues a list item.
+        if _INDENT_CODE_RE.match(line) is not None and \
+                _BULLET_RE.match(line) is None and \
+                _ORDERED_RE.match(line) is None and \
+                (i == 0 or lines[i - 1].strip() == ""):
+            prev = i - 1
+            while prev >= 0 and lines[prev].strip() == "":
+                prev -= 1
+            after_list = prev >= 0 and (
+                _BULLET_RE.match(lines[prev]) is not None or
+                _ORDERED_RE.match(lines[prev]) is not None)
+            if not after_list:
+                block = [_dedent_code_line(line)]
+                last = i
+                j = i + 1
+                while j < n:
+                    nxt = lines[j]
+                    if _INDENT_CODE_RE.match(nxt) is not None and \
+                            _BULLET_RE.match(nxt) is None and \
+                            _ORDERED_RE.match(nxt) is None:
+                        block.append(_dedent_code_line(nxt))
+                        last = j
+                        j += 1
+                    elif nxt.strip() == "":
+                        k = j + 1
+                        while k < n and lines[k].strip() == "":
+                            k += 1
+                        if k < n and _INDENT_CODE_RE.match(lines[k]) \
+                                is not None and \
+                                _BULLET_RE.match(lines[k]) is None and \
+                                _ORDERED_RE.match(lines[k]) is None:
+                            block.append("")
+                            j += 1
+                        else:
+                            break
+                    else:
+                        break
+                nodes.append(_new_node("code", len(heading_stack),
+                                       i + 1, block))
+                nodes[-1]["indented"] = True
+                i = last + 1
+                prev_was_para = False
+                para_depth = None
+                continue
         if line.startswith("%%"):
             block = [line]
             j = i + 1
@@ -803,10 +971,14 @@ def _parse_document(text: str):
                 indent_raw, marker, content = od.group(1), od.group(2), \
                     od.group(3)
                 ordered = True
+                start_num = int(marker[:-1])
+                marker_sep = marker[-1]
             else:
                 indent_raw = ob.group(1)
-                content = (ob.group(2)[1:] if ob.group(2) else "")
+                content = (ob.group(3)[1:] if ob.group(3) else "")
                 ordered = False
+                start_num = None
+                marker_sep = ob.group(2)
             nesting = _indent_units(indent_raw)
             while item_stack and item_stack[-1][0] >= nesting:
                 item_stack.pop()
@@ -825,20 +997,24 @@ def _parse_document(text: str):
             node["indent_raw"] = indent_raw
             node["after_blank"] = bool(after_blank)
             node["marker_len"] = len(indent_raw) + 1  # "- " or "1. "
+            node["start_num"] = start_num
+            node["marker_sep"] = marker_sep
             nodes.append(node)
             i += 1
             prev_was_para = False
             continue
         # paragraph (up to a blank line or another block). A display-math
         # open that actually closes splits the paragraph like a code fence
-        # does; an unclosed `$$` stays inside the paragraph.
+        # does; an unclosed `$$` stays inside the paragraph. The Setext
+        # underline of the paragraph splits it too.
         block = [line]
         j = i + 1
         while j < n:
             nxt = lines[j]
             if nxt.strip() == "" or _FENCE_OPEN_RE.match(nxt) or \
                     _math_open_splits(lines, j, dollar_after) or \
-                    _HEADING_RE.match(nxt) or nxt.startswith(">") or \
+                    _HEADING_RE.match(nxt) or _SETEXT_RE.match(nxt) or \
+                    nxt.startswith(">") or \
                     nxt.startswith("|") or nxt.startswith("%%") or \
                     nxt.startswith("<!--") or _RULE_RE.match(nxt) or \
                     _is_property(nxt) or _BULLET_RE.match(nxt) or \
@@ -850,6 +1026,28 @@ def _parse_document(text: str):
         depth = len(heading_stack)
         node = _new_node("paragraph", depth, i + 1, block)
         node["prev_was_para"] = True
+        # 0.24.0: the Setext underline right after the paragraph turns
+        # the whole paragraph into the heading (`=` run is level 1, a
+        # `-` run of two or more is level 2; the blank line before a
+        # `---` keeps the horizontal rule)
+        level = _setext_level(lines[j]) if j < n else None
+        if level is not None:
+            node["type"] = "heading"
+            node["level"] = level
+            node["end"] = j + 1
+            node["setext"] = True
+            node["heading_text"] = "%s %s" % (
+                "#" * level, " ".join(l.strip() for l in block))
+            while heading_stack and heading_stack[-1][0] >= level:
+                heading_stack.pop()
+            node["depth"] = len(heading_stack)
+            heading_stack.append((level, node["depth"]))
+            nodes.append(node)
+            i = j + 1
+            item_stack = []
+            prev_was_para = False
+            para_depth = None
+            continue
         nodes.append(node)
         i = j
         prev_was_para = True
@@ -1476,7 +1674,7 @@ def _frontmatter_tag_entries(lines):
             m = _BULLET_RE.match(lines[i])
             if not m:
                 break
-            take(m.group(2) or "")
+            take(m.group(3) or "")
             i += 1
     return names, ignored
 
@@ -1529,7 +1727,7 @@ def _frontmatter_alias_names(lines):
             m = _BULLET_RE.match(lines[i])
             if not m:
                 break
-            raw = _clean_alias_item(m.group(2) or "")
+            raw = _clean_alias_item(m.group(3) or "")
             if raw:
                 names.append(raw)
             i += 1
@@ -1941,7 +2139,9 @@ def _heading_texts(nodes):
             text = node.get("heading_text") or ""
             m = _HEADING_RE.match(text)
             if m:
-                out.append(m.group(2))
+                # 0.24.0: the heading text drops the closing `#` run,
+                # the same form the body renders and the anchors use
+                out.append(_strip_heading_tail_hash(m.group(2)))
     return out
 
 
@@ -8759,6 +8959,21 @@ def _render_embed_export(name, ctx, math="raw", math_stats=None,
         return '<span class="embed">%s</span>' % _html_escape(
             _PERCENT_PAIR_RE.sub("", name))
     att_rel = _resolve_attachment_rel(name, ctx.source_rel, ctx.vault)
+    if att_rel is None and "#" not in name and "|" in name:
+        # 0.24.0: a `|digits` / `|digitsxdigits` suffix of an image embed
+        # is a size, not part of the path - the path before the `|`
+        # resolves (a suffix that is not a size keeps the 0.23.0 form,
+        # and so does a target that does not resolve to an image)
+        path_part, _sep, suffix = name.rpartition("|")
+        if path_part and suffix.strip() and \
+                _parse_image_dim(suffix) is not None:
+            retry_rel = _resolve_attachment_rel(path_part, ctx.source_rel,
+                                                ctx.vault)
+            if retry_rel is not None:
+                ext = retry_rel.rsplit(".", 1)[-1].lower() \
+                    if "." in retry_rel else ""
+                if ext in ctx.image_exts:
+                    att_rel = retry_rel
     if att_rel is None:
         ctx.embed_counts["unresolved"] += 1
         return '<span class="embed" data-state="unresolved">%s</span>' % \
@@ -8982,6 +9197,14 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None,
                                                    with_quote=True) + "</code>")
                 i = j + 1
                 continue
+        if c == "\\" and i + 1 < n and text[i + 1] in _ASCII_PUNCTUATION:
+            # 0.24.0: a backslash before an ASCII punctuation mark keeps
+            # only the punctuation itself (code spans, code blocks and
+            # math keep their backslashes); before any other character
+            # the backslash stays
+            out.append(_html_escape(text[i + 1]))
+            i += 2
+            continue
         if not in_link and (text[i:i + 7] == "http://" or
                             text[i:i + 8] == "https://"):
             # 0.20.0: a bare URL in the prose becomes a link; the URL
@@ -9085,7 +9308,7 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None,
                     k += 1
                 if k < n:
                     alt = text[i + 2:j]
-                    url = text[url_start:k]
+                    url, img_title = _split_link_target(text[url_start:k])
                     # Parse |width or |widthxheight in alt
                     img_width = img_height = None
                     img_alt = alt
@@ -9111,6 +9334,11 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None,
                         if img_height:
                             attrs += ' height="%s"' % _html_escape(
                                 img_height, with_quote=True)
+                        if img_title is not None:
+                            # 0.24.0: the title of the image rides the
+                            # title attribute (after the sizes)
+                            attrs += ' title="%s"' % _html_escape(
+                                img_title, with_quote=True)
                         out.append(attrs + ">")
                     else:
                         out.append(_html_inline(img_alt, ctx, math,
@@ -9135,7 +9363,7 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None,
                     k += 1
                 if k < n:
                     link_text = text[i + 1:j]
-                    url = text[url_start:k]
+                    url, link_title = _split_link_target(text[url_start:k])
                     if _is_href_allowed(url):
                         href = url
                         if ctx is not None:
@@ -9154,10 +9382,20 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None,
                                     href = p[:-3] + ctx.link_ext + frag
                                 else:
                                     href = url
-                        out.append('<a href="%s">%s</a>' % (
-                            _html_escape(href, with_quote=True),
-                            _html_inline(link_text, ctx, math, math_stats,
-                                         allow_div, True)))
+                        if link_title is not None:
+                            # 0.24.0: the title of the link rides the
+                            # title attribute
+                            out.append('<a href="%s" title="%s">%s</a>' % (
+                                _html_escape(href, with_quote=True),
+                                _html_escape(link_title, with_quote=True),
+                                _html_inline(link_text, ctx, math,
+                                             math_stats, allow_div, True)))
+                        else:
+                            out.append('<a href="%s">%s</a>' % (
+                                _html_escape(href, with_quote=True),
+                                _html_inline(link_text, ctx, math,
+                                             math_stats, allow_div,
+                                             True)))
                     else:
                         out.append(_html_inline(link_text, ctx, math,
                                                 math_stats, allow_div,
@@ -9287,21 +9525,45 @@ def _strip_inline_for_id(text):
     return "".join(out)
 
 
+def _list_marker_kind(item):
+    """The marker kind of one list item: the bullet character, or the
+    ordered separator (`.` or `)`). A kind change opens a new list."""
+    if item["ordered"]:
+        return "ordered-" + item.get("marker_sep", ".")
+    return "bullet-" + item.get("marker_sep", "-")
+
+
 def _html_render_list(items, seen, ctx=None, math="raw", math_stats=None):
-    """Render a run of consecutive list_item nodes as HTML lines."""
+    """Render a run of consecutive list_item nodes as HTML lines.
+
+    0.24.0: a change of the marker kind (the bullet character, or the
+    `.` / `)` separator of the numbers) closes the open list and opens a
+    new one, and the first number of an ordered list rides the `start`
+    attribute (no attribute when the list starts at 1)."""
     lines = []
-    stack = []
+    stack = []   # (nesting, kind, is_ordered)
     for idx, item in enumerate(items):
         nesting = item["nesting"]
         ordered = item["ordered"]
+        kind = _list_marker_kind(item)
         while stack and stack[-1][0] > nesting:
-            n, o = stack.pop()
+            _n, _k, o = stack.pop()
             lines.append("</%s>" % ("ol" if o else "ul"))
             if stack:
                 lines.append("</li>")
+        if stack and stack[-1][0] == nesting and stack[-1][1] != kind:
+            # 0.24.0: the marker kind changed at this level - the open
+            # list closes here and a new list opens for the item (the
+            # parent item stays open when one is still above)
+            _n, _k, o = stack.pop()
+            lines.append("</%s>" % ("ol" if o else "ul"))
         if not stack or stack[-1][0] < nesting:
-            stack.append((nesting, ordered))
-            lines.append("<%s>" % ("ol" if ordered else "ul"))
+            stack.append((nesting, kind, ordered))
+            tag = "ol" if ordered else "ul"
+            if ordered and item.get("start_num") not in (None, 1):
+                lines.append('<%s start="%d">' % (tag, item["start_num"]))
+            else:
+                lines.append("<%s>" % tag)
         has_children = (idx + 1 < len(items) and
                         items[idx + 1]["nesting"] > nesting)
         content = item["content"]
@@ -9341,7 +9603,7 @@ def _html_render_list(items, seen, ctx=None, math="raw", math_stats=None):
         else:
             lines.append(li + "</li>")
     while stack:
-        n, o = stack.pop()
+        _n, _k, o = stack.pop()
         lines.append("</%s>" % ("ol" if o else "ul"))
         if stack:
             lines.append("</li>")
@@ -9351,7 +9613,7 @@ def _html_render_list(items, seen, ctx=None, math="raw", math_stats=None):
 def _html_table_align(row):
     """The align attribute values of one table row (None for default)."""
     aligns = []
-    for cell in row.split("|")[1:-1]:
+    for cell in _split_table_row(row)[1:-1]:
         cell = cell.strip()
         left = cell.startswith(":")
         right = cell.endswith(":")
@@ -9371,11 +9633,15 @@ def _html_table_cell(cell, ctx=None, math="raw", math_stats=None):
 
 
 def _html_render_table(node, ctx=None, math="raw", math_stats=None):
-    """Render one table node as HTML lines."""
+    """Render one table node as HTML lines.
+
+    0.24.0: a `\\|` in a row does not split the cell and renders as a
+    single `|` (also inside a code span); the plain pipes of a code
+    span keep splitting the row as before."""
     lines = node["lines"]
     if len(lines) < 2:
         return []
-    header = [c for c in lines[0].split("|")[1:-1]]
+    header = [c for c in _split_table_row(lines[0])[1:-1]]
     aligns = _html_table_align(lines[1])
     out = ["<table>", "<thead>", "<tr>"]
     for i, cell in enumerate(header):
@@ -9389,7 +9655,7 @@ def _html_render_table(node, ctx=None, math="raw", math_stats=None):
     out.append("</thead>")
     out.append("<tbody>")
     for row in lines[2:]:
-        cells = [c for c in row.split("|")[1:-1]]
+        cells = [c for c in _split_table_row(row)[1:-1]]
         out.append("<tr>")
         for i, cell in enumerate(cells):
             align = aligns[i] if i < len(aligns) else None
@@ -9428,14 +9694,48 @@ def _html_render_callout(node, seen, ctx=None, math="raw", math_stats=None):
         if title:
             out.append('<p class="callout-title">%s</p>' % _html_inline(
                 title, ctx, math, math_stats, False))
-    for line in node["lines"][1:]:
+    out.extend(_html_quote_body_lines(node["lines"][1:], ctx, math,
+                                      math_stats))
+    out.append("</details>" if fold else "</div>")
+    return out
+
+
+def _html_quote_body_lines(lines, ctx=None, math="raw", math_stats=None):
+    """The body of one quote (or callout) block as HTML lines.
+
+    Every `>` body line is one paragraph, as before. 0.24.0: a run of
+    body lines that carry a second `>` themselves renders as a nested
+    blockquote (recursively, so deeper runs nest the same way)."""
+    out = []
+    i = 0
+    n = len(lines)
+    while i < n:
+        line = lines[i]
         if not line.startswith(">"):
+            i += 1
             continue
         body = line[1:].lstrip()
+        if body.startswith(">"):
+            group = []
+            j = i
+            while j < n:
+                gl = lines[j]
+                if not gl.startswith(">"):
+                    break
+                gbody = gl[1:].lstrip()
+                if not gbody.startswith(">"):
+                    break
+                group.append(gbody)
+                j += 1
+            out.extend(_html_render_quote(
+                {"type": "quote", "lines": group, "start": 0,
+                 "end": 0}, ctx, math, math_stats))
+            i = j
+            continue
         if body:
             out.append("<p>%s</p>" % _html_inline(body, ctx, math,
                                                  math_stats, False))
-    out.append("</details>" if fold else "</div>")
+        i += 1
     return out
 
 
@@ -9444,19 +9744,14 @@ def _html_render_quote(node, ctx=None, math="raw", math_stats=None):
     # 0.20.0: a marker at the end of the quote's last line names the
     # quote element
     open_tag = "<blockquote>"
-    if ctx is not None and ctx.block_markers:
+    if ctx is not None and ctx.block_markers and node.get("start"):
         bid = ctx.block_markers.get(node["end"])
         if bid is not None:
             open_tag = '<blockquote id="%s">' % _html_escape(
                 _blk_anchor_id(bid, ctx), with_quote=True)
     out = [open_tag]
-    for line in node["lines"]:
-        if not line.startswith(">"):
-            continue
-        body = line[1:].lstrip()
-        if body:
-            out.append("<p>%s</p>" % _html_inline(body, ctx, math,
-                                                  math_stats, False))
+    out.extend(_html_quote_body_lines(node["lines"], ctx, math,
+                                      math_stats))
     out.append("</blockquote>")
     return out
 
@@ -10450,8 +10745,18 @@ def render_html_body(text, ctx=None, *, math="raw", math_stats=None,
                                           math_stats))
             continue
         if ntype == "heading":
+            if node.get("setext"):
+                # 0.24.0: a Setext heading carries the whole paragraph
+                # (the lines joined with one blank)
+                text_part = " ".join(
+                    line.strip() for line in node["lines"])
+            else:
+                level = node["level"]
+                text_part = node["lines"][0][level + 1:]
+                # 0.24.0: the closing `#` run goes away when a blank
+                # sits right before it (`## C#` keeps its `C#`)
+                text_part = _strip_heading_tail_hash(text_part)
             level = node["level"]
-            text_part = node["lines"][0][level + 1:]
             heading_id = _html_heading_id(text_part, seen_ids)
             if ctx is not None and ctx.embed_id_prefix:
                 heading_id = ctx.embed_id_prefix + heading_id
@@ -10486,17 +10791,28 @@ def render_html_body(text, ctx=None, *, math="raw", math_stats=None,
             out.append("%s%s</p>" % (open_tag, _html_inline(
                 body, ctx, math, math_stats, False)))
         elif ntype == "code":
-            hl = None
-            if highlight is not None:
-                hl = _highlight_fence_language(node["lines"][0])
-                if highlight_stats is not None:
-                    if hl is None:
-                        highlight_stats["plain"] += 1
-                    else:
-                        highlight_stats["blocks"] += 1
-                        highlight_stats["languages"][hl] = \
-                            highlight_stats["languages"].get(hl, 0) + 1
-            out.extend(_html_render_code(node, hl))
+            if node.get("indented"):
+                # 0.24.0: an indented code block (no language, no
+                # highlighting)
+                if highlight is not None and highlight_stats is not None:
+                    highlight_stats["plain"] += 1
+                body = "\n".join(_html_escape(line, with_quote=True)
+                                 for line in node["lines"])
+                if body:
+                    body += "\n"
+                out.append("<pre><code>%s</code></pre>" % body)
+            else:
+                hl = None
+                if highlight is not None:
+                    hl = _highlight_fence_language(node["lines"][0])
+                    if highlight_stats is not None:
+                        if hl is None:
+                            highlight_stats["plain"] += 1
+                        else:
+                            highlight_stats["blocks"] += 1
+                            highlight_stats["languages"][hl] = \
+                                highlight_stats["languages"].get(hl, 0) + 1
+                out.extend(_html_render_code(node, hl))
         elif ntype == "math":
             out.extend(_html_render_math(node, math, math_stats))
         elif ntype == "rule":
@@ -15208,9 +15524,14 @@ def export_slides(vault, path, out_dir, *, split="hr",
                     first_head = ""
                     for nd in nodes:
                         if nd["type"] == "heading":
-                            level = nd["level"]
-                            first_head = _strip_inline_for_id(
-                                nd["lines"][0][level + 1:])
+                            if nd.get("setext"):
+                                first_head = _strip_inline_for_id(
+                                    " ".join(l.strip()
+                                             for l in nd["lines"]))
+                            else:
+                                level = nd["level"]
+                                first_head = _strip_inline_for_id(
+                                    nd["lines"][0][level + 1:])
                             break
                     for nd in speakers:
                         rendered_callout = _html_render_callout(

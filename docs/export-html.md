@@ -45,7 +45,13 @@ The pure function the export uses. It returns an HTML fragment (no
   inline formatting stripped to its display text and spaces replaced by
   `-`; duplicates get `-2`, `-3`, ... suffixes. A `^ID` that ends the
   heading line carries away and the heading keeps its own id (no `blk-`
-  id is added to a heading).
+  id is added to a heading). A closing `#` run that follows one or more
+  blanks at the end of the line carries away (`## 末尾 ##` renders
+  `<h2 id="末尾">末尾</h2>`; `## C#` keeps its `C#`). A Setext underline
+  right after a paragraph (`=` run, or a `-` run of two or more) turns
+  the whole paragraph into the heading of level 1 or 2 (the lines join
+  with one blank; a `---` after a blank stays a horizontal rule, and
+  the frontmatter `---` stays frontmatter).
 - Paragraphs: `<p>INLINE</p>`. A `^ID` that follows one or more spaces
   at the end of the paragraph's last line carries away and the
   paragraph carries `id="blk-ID"` (the first occurrence of an ID only;
@@ -54,8 +60,19 @@ The pure function the export uses. It returns an HTML fragment (no
   raw HTML stays escaped and an angle URL becomes a link:
   `<div>生</div>` renders `<p>&lt;div&gt;生&lt;/div&gt;</p>`), and a
   `^ID` on such a paragraph stays as written.
-- Lists: `<ul>` or `<ol>`, nested. A task item (`[ ]`, `[x]`/`[X]` or
-  `[c]` after the marker) is
+- Indented code blocks: a run of lines that starts with four spaces or
+  a tab after a blank line (or at the top of the note) renders as
+  `<pre><code>BODY</code></pre>` (the first four spaces or the tab go
+  away, the deeper indent stays, internal blank lines join the run, the
+  trailing blank lines do not). A line that continues a list item keeps
+  the paragraph form, and a list marker after the indent stays a list.
+- Lists: `<ul>` or `<ol>`, nested. The bullet markers are `-`, `*` and
+  `+`; a change of the marker kind (the bullet character, or the `.`
+  versus `)` separator of the numbers — the `1.` and the `1)` form)
+  closes the open list and opens a new one, and the first number of an
+  ordered list rides a `start` attribute when it is not 1
+  (`<ol start="3">`). A task item (`[ ]`,
+  `[x]`/`[X]` or `[c]` after the marker) is
   `<li class="task" data-done="true|false"><input type="checkbox" disabled> TEXT</li>`
   (done items also carry `checked`). Other items are `<li>INLINE</li>`.
   A `^ID` that follows one or more spaces at the end of the item's line
@@ -69,8 +86,10 @@ The pure function the export uses. It returns an HTML fragment (no
 - Math blocks `$$…$$`: `<pre class="math">ORIGINAL</pre>` (the original
   text, escaped; not rendered).
 - Blockquotes: `<blockquote>...</blockquote>` (one `<p>` per non-empty
-  `>` line). A `^ID` that ends the quote's last line carries away and
-  the quote carries `id="blk-ID"`.
+  `>` line). A run of `>` lines that carry a second `>` themselves
+  renders as a nested `<blockquote>` (recursively, so a `> > >` line
+  nests two levels). A `^ID` that ends the quote's last line carries
+  away and the quote carries `id="blk-ID"`.
 - Callouts (`> [!type] title`):
   `<div class="callout" data-type="type"><p class="callout-title">title</p>...</div>`.
   A callout whose type carries the fold mark (`> [!type]- title` closed,
@@ -79,9 +98,11 @@ The pure function the export uses. It returns an HTML fragment (no
   (the `open` attribute rides the `+` form). The plain callouts keep the
   div form. The fixed `details.callout` CSS rule rides only the output
   of the notes that carry a foldable callout.
-- Tables: `<table><thead>...<tbody>...`. The alignment row drives an
-  `align` attribute (`left`, `center`, `right`) on each `<th>` and `<td>`
-  that has one; the default carries no `align`.
+- Tables: `<table><thead>...<tbody>...`. A `\|` in a row does not
+  split the cell and renders as a single `|` (also inside a code span;
+  the plain pipes of a code span keep splitting the row). The alignment
+  row drives an `align` attribute (`left`, `center`, `right`) on each
+  `<th>` and `<td>` that has one; the default carries no `align`.
 - Horizontal rules: `<hr>`.
 
 Inline formatting (applied inside headings, paragraphs, list items,
@@ -94,7 +115,17 @@ blockquotes and callout titles):
 - `==mark==` → `<mark>mark</mark>`
 - `[text](url)` → `<a href="url">text</a>` only when `url` starts with
   `http://`, `https://`, `mailto:`, `#`, or is a relative path; otherwise
-  the text is emitted as plain text.
+  the text is emitted as plain text. A title after the destination
+  (`"…"`, `'…'` or `(…)`; only blanks may follow it) rides a `title`
+  attribute (`[link](https://example.org "ti tle")` →
+  `<a href="https://example.org" title="ti tle">link</a>`), and an
+  angle destination `<a b.md>` keeps its blanks without the angle
+  brackets (`href="a b.md"`; a size may follow: `[x](<a b.md> "t")`).
+- An image `[alt](src)` → `<img src="alt-src" alt="alt">` (only a
+  relative path without a scheme, without a leading `/` and without
+  `..` is accepted; otherwise the alt text is emitted as plain text).
+  The same title forms ride a `title` attribute after the sizes
+  (`![alt](c.png "t")` → `<img src="c.png" alt="alt" title="t">`).
 - An angle URL with the `http`, `https` or `mailto` scheme
   (`<https://example.org>`) → `<a href="URL">URL</a>` without the angle
   brackets; any other scheme (a `javascript:` URL for example) keeps the
@@ -107,7 +138,15 @@ blockquotes and callout titles):
   that already exists.
 - `[[name|alias]]` → `<span class="wikilink">alias</span>` (or `name`
   when there is no alias).
-- `![[name]]` → `<span class="embed">name</span>`.
+- `![[name]]` → `<span class="embed">name</span>`; with the vault, an
+  image embed renders `<img src="SRC" alt="NAME">` (the name resolves
+  before the `|`, so `![[figures/c.png|200]]` rides `width="200"` and
+  `![[figures/c.png|200x100]]` rides `width="200" height="100"`; a
+  suffix that is not a size keeps the alias behavior).
+- A backslash before an ASCII punctuation mark keeps only the
+  punctuation (`\*no\*` renders `*no*` as text, `\#` is a `#` and no
+  tag); before any other character the backslash stays. Code spans,
+  code fences and math keep their backslashes.
 - `#tag` → `<span class="tag">#tag</span>` (a `#` at the line start or
   right after a blank).
 - Raw HTML such as `<b>` is escaped (`&lt;b&gt;`), never interpreted.
