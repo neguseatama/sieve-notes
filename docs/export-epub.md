@@ -76,9 +76,12 @@ on the zlib version). All XML files (`container.xml`, the chapters,
   their options are given). The manifest lists the nav, the CSS, the
   cover (with `--cover`), the cover page (with `--cover`, after the
   cover image), every chapter (chapters containing MathML carry
-  `properties="mathml"`) and every image; the spine puts the cover
-  page first (with `--cover`, `idref="cover-page"`) and follows the
-  chapter order after it.
+  `properties="mathml"`) and every image; the chapter and the image
+  `href` values of the manifest and the nav ride the URL form (the
+  characters a URL cannot carry are percent-encoded, see
+  `docs/export-html.md`; the entry names keep the written names), and
+  the spine puts the cover page first (with `--cover`,
+  `idref="cover-page"`) and follows the chapter order after it.
 - `style.css` — the same fixed minimal CSS the HTML exports inline.
 - Images — every image attachment (`png`, `jpg`, `jpeg`, `gif`, `svg`,
   `webp`) that an embed of a selected note references is copied

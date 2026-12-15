@@ -54,7 +54,10 @@ five states:
 
 - **resolved** — the target is in the selection. The link becomes
   `<a class="wikilink" href="REL.html">display</a>` where `REL` is the
-  relative path from this page to the target (with `.md` → `.html`).
+  relative path from this page to the target (with `.md` → `.html`);
+  every internal `href` and `src` of the pages, the sitemap, the
+  backlinks and the tag/date pages rides the URL form (the characters a
+  URL cannot carry are percent-encoded, see `docs/export-html.md`).
   - A heading fragment `#heading` (when the heading exists) appends
     `#heading_id` to the href — the same id the target page's `<hN>`
     carries.

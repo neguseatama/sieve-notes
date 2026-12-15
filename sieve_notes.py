@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.24.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.24.1 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -104,7 +104,7 @@ import zipfile
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.24.0"
+__version__ = "0.24.1"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -1793,6 +1793,43 @@ def _url_decode(path: str) -> str:
         except (ValueError, UnicodeDecodeError):
             return m.group(0)
     return re.sub(r"%([0-9A-Fa-f]{2})", repl, path)
+
+
+_URL_ENCODE_CHARS = ' %#?"<>\\^`{|}'
+_URL_HEX_DIGITS = '0123456789ABCDEFabcdef'
+
+
+def _url_encode_path(path: str) -> str:
+    """Percent-encode the characters a URL path cannot carry.
+
+    The encoded set is the blank, the control characters and the ASCII
+    marks ``% # ? " < > ^ `` { | }`` plus the backslash; ``/`` stays the
+    separator and every other character (non-ASCII included) stays as
+    written. A ``%`` that already opens a two-digit hexadecimal escape is
+    kept, so a written ``my%20note`` does not encode twice.
+    """
+    out = []
+    for i, ch in enumerate(path):
+        if ch == "%" and i + 2 < len(path) \
+                and path[i + 1] in _URL_HEX_DIGITS \
+                and path[i + 2] in _URL_HEX_DIGITS:
+            out.append(ch)
+        elif ch in _URL_ENCODE_CHARS or ord(ch) < 0x20 or ord(ch) == 0x7F:
+            out.append("%%%02X" % ord(ch))
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _url_encode_href(target: str) -> str:
+    """The URL form of one link target: the path part before the first
+    ``#`` is percent-encoded, the fragment stays as written, and a target
+    with a URL scheme (an external link) or a bare fragment stays as
+    written."""
+    if target.startswith("#") or _SCHEME_RE.match(target):
+        return target
+    path, sep, fragment = target.partition("#")
+    return _url_encode_path(path) + sep + fragment
 
 
 def _normalize_link_path(path: str, source_rel: str):
@@ -8872,8 +8909,8 @@ def _render_wikilink_export(content, ctx):
                     _fold_key(fragment), "")
                 href = "#" + hid if hid else "#"
         else:
-            rel = _relative_html_path(ctx.source_rel, target_rel,
-                                      ctx.link_ext)
+            rel = _url_encode_path(_relative_html_path(
+                ctx.source_rel, target_rel, ctx.link_ext))
             if fragment and not is_block_ref:
                 hid = ctx.heading_ids.get(target_rel, {}).get(
                     _fold_key(fragment), "")
@@ -9002,7 +9039,7 @@ def _render_embed_export(name, ctx, math="raw", math_stats=None,
         # 0.19.0: the alt text is body text - an inline pair renders away
         alt_text = _PERCENT_PAIR_RE.sub("", alt_text)
         attrs = '<img src="%s" alt="%s"' % (
-            _html_escape(src_rel, with_quote=True),
+            _html_escape(_url_encode_path(src_rel), with_quote=True),
             _html_escape(alt_text, with_quote=True))
         if width:
             attrs += ' width="%s"' % _html_escape(width, with_quote=True)
@@ -9010,7 +9047,8 @@ def _render_embed_export(name, ctx, math="raw", math_stats=None,
             attrs += ' height="%s"' % _html_escape(height, with_quote=True)
         return attrs + ">"
     href_rel = _relative_attachment_path(ctx.source_rel, att_rel)
-    href = href_rel + "#" + fragment if fragment else href_rel
+    href = _url_encode_href(href_rel + "#" + fragment) if fragment \
+        else _url_encode_path(href_rel)
     if ctx.skip_attachments:
         ctx.attachments_skipped += 1
         return '<span class="embed">%s</span>' % _html_escape(
@@ -9326,7 +9364,8 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None,
                                 img_alt = part
                     if _is_image_src_allowed(url):
                         attrs = '<img src="%s" alt="%s"' % (
-                            _html_escape(url, with_quote=True),
+                            _html_escape(_url_encode_href(url),
+                                         with_quote=True),
                             _html_escape(img_alt, with_quote=True))
                         if img_width:
                             attrs += ' width="%s"' % _html_escape(
@@ -9365,7 +9404,7 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None,
                     link_text = text[i + 1:j]
                     url, link_title = _split_link_target(text[url_start:k])
                     if _is_href_allowed(url):
-                        href = url
+                        href = _url_encode_href(url)
                         if ctx is not None:
                             state, target_rel = _resolve_one(
                                 "markdown_link", url, ctx.source_rel,
@@ -9379,9 +9418,10 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None,
                                 else:
                                     p, frag = url, ""
                                 if p.lower().endswith(".md"):
-                                    href = p[:-3] + ctx.link_ext + frag
+                                    href = _url_encode_path(
+                                        p[:-3] + ctx.link_ext) + frag
                                 else:
-                                    href = url
+                                    href = _url_encode_href(url)
                         if link_title is not None:
                             # 0.24.0: the title of the link rides the
                             # title attribute
@@ -11776,7 +11816,7 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
             bl_lines = ['<nav class="backlinks"><p>%s</p><ul>'
                         % _html_escape(backlink_heading)]
             for src in bl_sources:
-                src_href = _relative_html_path(rel, src)
+                src_href = _url_encode_path(_relative_html_path(rel, src))
                 src_title = titles.get(src, _note_name(src))
                 bl_lines.append('<li><a href="%s">%s</a></li>' % (
                     _html_escape(src_href, with_quote=True),
@@ -11805,7 +11845,7 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
             else rel + ".html"
         title = titles.get(rel, _note_name(rel))
         sm_lines.append('<li><a href="%s">%s</a></li>' % (
-            _html_escape(page_path, with_quote=True),
+            _html_escape(_url_encode_path(page_path), with_quote=True),
             _html_escape(title)))
     if tag_pages:
         sm_lines.append('<li><a href="tags/index.html">%s</a></li>' % (
@@ -11878,8 +11918,9 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                     if note_rel.lower().endswith(".md") \
                     else note_rel + ".html"
                 lines.append('<li><a href="%s">%s</a></li>' % (
-                    _html_escape(posixpath.relpath(page_path, folder),
-                                 with_quote=True),
+                    _html_escape(_url_encode_path(
+                        posixpath.relpath(page_path, folder)),
+                        with_quote=True),
                     _html_escape(titles.get(note_rel,
                                             _note_name(note_rel)))))
             lines.append("</ul>")
@@ -11922,8 +11963,9 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                         if note_rel.lower().endswith(".md") \
                         else note_rel + ".html"
                     lines.append('<li><a href="%s">%s</a></li>' % (
-                        _html_escape(posixpath.relpath(page_path, "dates"),
-                                     with_quote=True),
+                        _html_escape(_url_encode_path(
+                            posixpath.relpath(page_path, "dates")),
+                            with_quote=True),
                         _html_escape(titles.get(note_rel,
                                                 _note_name(note_rel)))))
                 lines.append("</ul>")
@@ -12479,7 +12521,7 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
     for rel in selected_list:
         name = rel[:-3] + ".xhtml" if rel.lower().endswith(".md") \
             else rel + ".xhtml"
-        nav_chapters.append((name, titles[rel]))
+        nav_chapters.append((_url_encode_path(name), titles[rel]))
     image_list = [("OEBPS/" + a, b) for a, b in sorted(images.items())]
     uuid = _epub_uuid(book_title, lang, chapter_bytes, image_list)
     chapter_items = []
@@ -12492,7 +12534,9 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
         cid = "chap%d" % i
         chapter_items.append('    <item id="%s" href="%s" '
                              'media-type="application/xhtml+xml"%s/>' % (
-                                 cid, _html_escape(name, with_quote=True),
+                                 cid,
+                                 _html_escape(_url_encode_path(name),
+                                              with_quote=True),
                                  props))
         spine_ids.append('    <itemref idref="%s"/>' % cid)
     image_items = []
@@ -12500,7 +12544,9 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
         ext = att_rel.rsplit(".", 1)[-1].lower()
         image_items.append('    <item id="img%d" href="%s" '
                            'media-type="%s"/>' % (
-                               i, _html_escape(att_rel, with_quote=True),
+                               i,
+                               _html_escape(_url_encode_path(att_rel),
+                                            with_quote=True),
                                _EPUB_IMAGE_MEDIA[ext]))
     opf_doc = _epub_opf(uuid, book_title, lang, chapter_items, image_items,
                         spine_ids, author=author, description=description,
