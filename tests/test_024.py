@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.24.0: the nine rendering fixes (the link and
+"""Tests for Sieve Notes 0.24.1: the nine rendering fixes (the link and
 image title, the list splitting and the start attribute, the Setext
 headings, the closing `#` of a heading, the nested blockquotes, the
 escaped pipe of a table cell, the backslash escapes, the size of an
@@ -118,7 +118,8 @@ def write_vault(root, files):
 
 class TestLinkAndImageTitle(unittest.TestCase):
     """1: the title of a markdown link and image rides the `title`
-    attribute; the `<...>` form of the destination keeps its blanks."""
+    attribute; the `<...>` form of the destination keeps the target
+    without the angle brackets (0.24.1 takes the URL form)."""
 
     def test_link_title_forms(self):
         cases = [
@@ -137,18 +138,18 @@ class TestLinkAndImageTitle(unittest.TestCase):
     def test_link_destination_angle_form(self):
         self.assertEqual(
             render_html_body("[x](<a b.md>)"),
-            '<p><a href="a b.md">x</a></p>\n')
+            '<p><a href="a%20b.md">x</a></p>\n')
         self.assertEqual(
             render_html_body('[x](<a b.md> "t")'),
-            '<p><a href="a b.md" title="t">x</a></p>\n')
+            '<p><a href="a%20b.md" title="t">x</a></p>\n')
 
-    def test_link_without_title_keeps_the_bytes(self):
+    def test_link_without_title_keeps_the_written_target(self):
         self.assertEqual(
             render_html_body("[x](https://example.org/a(b))"),
             '<p><a href="https://example.org/a(b)">x</a></p>\n')
         self.assertEqual(
             render_html_body("[x](a b \"t\")"),
-            '<p><a href="a b &quot;t&quot;">x</a></p>\n')
+            '<p><a href="a%20b%20%22t%22">x</a></p>\n')
 
     def test_image_title(self):
         self.assertEqual(
@@ -695,7 +696,7 @@ class TestByteStability(unittest.TestCase):
 
 
 class TestReleaseArtifacts(unittest.TestCase):
-    """The wheel ships the 0.24.0 surface and the CHANGELOG names the
+    """The wheel ships the 0.24.1 surface and the CHANGELOG names the
     documents the release carries."""
 
     @classmethod
@@ -741,7 +742,7 @@ class TestReleaseArtifacts(unittest.TestCase):
         out.mkdir(exist_ok=True)
         with zipfile.ZipFile(self.wheel) as zf:
             zf.extractall(out)
-        dist_info = list(out.glob("sieve_notes-0.24.0.dist-info"))
+        dist_info = list(out.glob("sieve_notes-0.24.1.dist-info"))
         self.assertEqual(len(dist_info), 1)
         sys.path.insert(0, str(out))
         try:
@@ -750,7 +751,7 @@ class TestReleaseArtifacts(unittest.TestCase):
             sys.modules.pop("sieve_notes_data", None)
             importlib.invalidate_caches()
             shipped = importlib.import_module("sieve_notes")
-            self.assertEqual(shipped.__version__, "0.24.0")
+            self.assertEqual(shipped.__version__, "0.24.1")
             self.assertEqual(shipped._split_link_target(
                 'https://example.org "ti tle"'),
                 ("https://example.org", "ti tle"))

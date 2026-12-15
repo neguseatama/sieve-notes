@@ -1,3 +1,11 @@
+## [0.24.1] - 2026-12-15
+
+### Fixed
+
+- The internal `href` and `src` values percent-encode, per path segment, the characters a URL cannot carry (the blank, the control characters and the marks `%`, `#`, `?`, `"`, `<`, `>`, `\`, `^`, `{`, `|`, `}` plus the backslash and the backtick) in every export: the site pages, the sitemap, the backlinks and the tag/date pages, the slides, the single note, and the book's chapters, manifest and nav. `/` stays the separator, the non-ASCII names stay as written, and a `%` that already opens a two-digit hexadecimal escape is kept.
+- The zip entry names inside the book keep the written names (the entry names are not URLs).
+- A vault whose file names carry blanks writes valid URLs (a written `my%20note.md` keeps its form), and its book passes the EPUB validation.
+
 ## [0.24.0] - 2026-12-14
 
 ### Fixed

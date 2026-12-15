@@ -295,13 +295,13 @@ class TestKeepStaysByteIdentical(unittest.TestCase):
 
 class TestVersion(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(sieve_notes.__version__, "0.24.0")
+        self.assertEqual(sieve_notes.__version__, "0.24.1")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.24.0"', pyproject)
+        self.assertIn('version = "0.24.1"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.24.0]"))
+        self.assertTrue(changelog.startswith("## [0.24.1]"))
         proc = run_cli(["--version"])
-        self.assertEqual(proc.stdout, "sieve-notes 0.24.0\n")
+        self.assertEqual(proc.stdout, "sieve-notes 0.24.1\n")
 
 
 if __name__ == "__main__":

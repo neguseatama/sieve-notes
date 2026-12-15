@@ -119,13 +119,23 @@ blockquotes and callout titles):
   (`"…"`, `'…'` or `(…)`; only blanks may follow it) rides a `title`
   attribute (`[link](https://example.org "ti tle")` →
   `<a href="https://example.org" title="ti tle">link</a>`), and an
-  angle destination `<a b.md>` keeps its blanks without the angle
-  brackets (`href="a b.md"`; a size may follow: `[x](<a b.md> "t")`).
+  angle destination `<a b.md>` keeps the target without the angle
+  brackets (a size may follow: `[x](<a b.md> "t")`).
 - An image `[alt](src)` → `<img src="alt-src" alt="alt">` (only a
   relative path without a scheme, without a leading `/` and without
   `..` is accepted; otherwise the alt text is emitted as plain text).
   The same title forms ride a `title` attribute after the sizes
   (`![alt](c.png "t")` → `<img src="c.png" alt="alt" title="t">`).
+- The URL of an internal target (the `href` of a link or an embed, the
+  `src` of an image, and the same values on the site pages, the sitemap,
+  the backlinks and the book's manifest and nav) percent-encodes, per
+  path segment, the characters a URL cannot carry: the blank, the
+  control characters and the marks `%`, `#`, `?`, `"`, `<`, `>`, `^`,
+  `{`, `|`, `}` plus the backslash and the backtick. `/` stays the
+  separator and every non-ASCII character stays as written; a `%` that
+  already opens a two-digit hexadecimal escape is kept (`<a b.md>` →
+  `a%20b.md`, `my%20note.md` stays `my%20note.xhtml`, `100%.md` →
+  `100%25.xhtml` in the book, `ノート.md` → `ノート.xhtml`).
 - An angle URL with the `http`, `https` or `mailto` scheme
   (`<https://example.org>`) → `<a href="URL">URL</a>` without the angle
   brackets; any other scheme (a `javascript:` URL for example) keeps the
