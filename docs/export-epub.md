@@ -84,10 +84,11 @@ on the zlib version). All XML files (`container.xml`, the chapters,
   `idref="cover-page"`) and follows the chapter order after it.
 - `style.css` — the same fixed minimal CSS the HTML exports inline.
 - Images — every image attachment (`png`, `jpg`, `jpeg`, `gif`, `svg`,
-  `webp`) that an embed of a selected note references is copied
-  byte-identical to `OEBPS/REL`. Any other attachment (a PDF, etc.) is not
-  included, its embed becomes text, and the count is reported as
-  `attachments_skipped`.
+  `webp`) that an embed or a link of a selected note references is
+  copied byte-identical to `OEBPS/REL`, and a link to one rides the
+  copied file. Any other attachment (a PDF, etc.) is not included: its
+  embed becomes text, its link keeps the unresolved display, and the
+  embed count is reported as `attachments_skipped`.
 
 ## The metadata and the cover
 

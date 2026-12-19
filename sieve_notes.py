@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.26.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.26.1 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -104,7 +104,7 @@ import zipfile
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.26.0"
+__version__ = "0.26.1"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -8978,13 +8978,22 @@ def _render_wikilink_export(content, ctx):
         att_rel = _resolve_attachment_rel(path_part, ctx.source_rel,
                                           ctx.vault)
         if att_rel is not None:
-            href_rel = _relative_attachment_path(ctx.source_rel, att_rel)
-            href = _url_encode_href(href_rel + "#" + fragment) \
-                if fragment else _url_encode_path(href_rel)
-            ctx.link_counts["resolved"] += 1
-            return '<a class="wikilink" href="%s">%s</a>' % (
-                _html_escape(href, with_quote=True),
-                _wikilink_display_html(display))
+            att_ext = att_rel.rsplit(".", 1)[-1].lower() \
+                if "." in att_rel else ""
+            # 0.26.1: the epub carries the image attachments only - a
+            # link to the other kinds (a PDF, an audio or a video file)
+            # keeps the unresolved display below, the form 0.25.0
+            # rendered; the other styles keep riding the copied file
+            if not (ctx.skip_attachments
+                    and att_ext not in ctx.image_exts):
+                href_rel = _relative_attachment_path(ctx.source_rel,
+                                                     att_rel)
+                href = _url_encode_href(href_rel + "#" + fragment) \
+                    if fragment else _url_encode_path(href_rel)
+                ctx.link_counts["resolved"] += 1
+                return '<a class="wikilink" href="%s">%s</a>' % (
+                    _html_escape(href, with_quote=True),
+                    _wikilink_display_html(display))
     if state == "resolved" and target_rel in ctx.selection:
         if is_self_fragment:
             if is_block_ref:

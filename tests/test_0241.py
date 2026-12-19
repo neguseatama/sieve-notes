@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.26.0: the URL form of the internal links,
+"""Tests for Sieve Notes 0.26.1: the URL form of the internal links,
 images and attachments (the percent-encoding of the characters a URL
 cannot carry, per path segment) in the site, the slides, the single
 note and the book, the byte stability of the names without those
@@ -495,7 +495,7 @@ class TestDeterminism(unittest.TestCase):
 
 
 class TestReleaseArtifacts(unittest.TestCase):
-    """The wheel ships the 0.26.0 surface and the CHANGELOG names the
+    """The wheel ships the 0.26.1 surface and the CHANGELOG names the
     documents the release carries."""
 
     @classmethod
@@ -541,7 +541,7 @@ class TestReleaseArtifacts(unittest.TestCase):
         out.mkdir(exist_ok=True)
         with zipfile.ZipFile(self.wheel) as zf:
             zf.extractall(out)
-        dist_info = list(out.glob("sieve_notes-0.26.0.dist-info"))
+        dist_info = list(out.glob("sieve_notes-0.26.1.dist-info"))
         self.assertEqual(len(dist_info), 1)
         sys.path.insert(0, str(out))
         try:
@@ -550,7 +550,7 @@ class TestReleaseArtifacts(unittest.TestCase):
             sys.modules.pop("sieve_notes_data", None)
             importlib.invalidate_caches()
             shipped = importlib.import_module("sieve_notes")
-            self.assertEqual(shipped.__version__, "0.26.0")
+            self.assertEqual(shipped.__version__, "0.26.1")
             self.assertEqual(shipped._url_encode_path("my note.xhtml"),
                              "my%20note.xhtml")
             self.assertEqual(shipped._url_encode_path("my%20note.xhtml"),
