@@ -1,3 +1,11 @@
+## [0.26.2] - 2026-12-20
+
+### Fixed
+
+- In the epub export, a link to an attachment keeps the unresolved display again, an image included; an embed of an image keeps displaying the copied file.
+- A book whose note links a PDF and an image passes the EPUB validation with zero findings.
+- The EPUB document names the display every attachment link keeps and the images the book copies (the ones an embed or a link references).
+
 ## [0.26.1] - 2026-12-19
 
 ### Fixed

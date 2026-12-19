@@ -422,7 +422,7 @@ class T07_ExistingCommandsUnchanged(unittest.TestCase):
 
     def test_version_string(self):
         proc = run_cli(["--version"])
-        self.assertEqual(proc.stdout, "sieve-notes 0.26.1\n")
+        self.assertEqual(proc.stdout, "sieve-notes 0.26.2\n")
 
 
 class T08_HtmlFeatures(unittest.TestCase):
@@ -505,11 +505,11 @@ class T09_NewVocabularyAndVersionPins(unittest.TestCase):
     """The 0.18.0 vocabulary and version pins."""
 
     def test_version_pins(self):
-        self.assertEqual(sieve_notes.__version__, "0.26.1")
+        self.assertEqual(sieve_notes.__version__, "0.26.2")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.26.1"', pyproject)
+        self.assertIn('version = "0.26.2"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.26.1]"))
+        self.assertTrue(changelog.startswith("## [0.26.2]"))
 
     def test_new_constants(self):
         self.assertEqual(sieve_notes.DIAGNOSE_CHECKS,
