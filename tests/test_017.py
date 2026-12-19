@@ -148,7 +148,8 @@ class TestEmbedsExpand(unittest.TestCase):
     def test_keep_keeps_the_previous_embeds_dict(self):
         with tempfile.TemporaryDirectory() as td:
             v = make_embed_vault(td)
-            data = export_vault(str(v), str(Path(td) / "o"))
+            data = export_vault(str(v), str(Path(td) / "o"),
+                                embeds="keep")
             self.assertEqual(list(data["embeds"]),
                              ["attached", "unresolved"])
 
@@ -156,11 +157,12 @@ class TestEmbedsExpand(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             v = make_embed_vault(td)
             out_html = Path(td) / "oh"
-            export_html(str(v), "index.md", str(out_html))
+            export_html(str(v), "index.md", str(out_html), embeds="keep")
             self.assertEqual(hashlib.sha256(
                 (out_html / "index.html").read_bytes()).hexdigest(),
                 GOLDEN_EXPORT_HTML_SHA)
-            data = export_vault(str(v), str(Path(td) / "os"))
+            data = export_vault(str(v), str(Path(td) / "os"),
+                                embeds="keep")
             self.assertEqual(data["manifest_sha256"],
                              GOLDEN_EXPORT_SITE_MANIFEST_SHA)
             html = (Path(td) / "os" / "index.html").read_text(
@@ -387,7 +389,7 @@ class TestChapter1Vocabulary(unittest.TestCase):
     def test_target_functions_accept_embeds(self):
         for name in ("export_html", "export_vault"):
             params = getattr(sieve_notes, name).__kwdefaults__ or {}
-            self.assertEqual(params.get("embeds"), "keep", name)
+            self.assertEqual(params.get("embeds"), "expand", name)
         self.assertNotIn("embeds",
                          export_slides.__kwdefaults__ or {})
 

@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.24.1: the paragraphs that begin with `<`,
+"""Tests for Sieve Notes 0.25.0: the paragraphs that begin with `<`,
 the code highlighting on the four exports, the byte stability of the
 notes without the new behavior, the unchanged observation, and the
 release artifacts that ship them.
@@ -139,16 +139,17 @@ GOLDEN_OBS_INDEX_SHA = \
 GOLDEN_OBS_DIAGNOSE_SHA = \
     "bfb01cc6d8635874f6ee2bd3ab5363e730e8de0d8b5cc568a46be21c7b66e00b"
 
-# the 0.20.0 bytes of the highlight and the chain fixtures (measured on
-# the pristine v0.20.0 tree before the edit; the none mode keeps them)
+# the page bytes of the highlight and the chain fixtures (the none
+# mode keeps them; the manifest and the book carry the embed states
+# the release reports)
 GOLDEN_HL_NONE_HTML_SHA = \
     "840d7f63dd34eaaae3f39843ba9055fd59193d717e2f51b8be48b6da69161a3b"
 GOLDEN_HL_NONE_SITE_MANIFEST_SHA = \
-    "4984b4e75a8017fb6a6bbb42177d5bae79bb694fe52273bc17520fb5bf9d2def"
+    "8567535dfde850871cd8af3e3f95d98956b7d1ef3aac29e040f160c208a7b91c"
 GOLDEN_HL_NONE_SLIDES_SHA = \
     "0f9f625403e7bf95e50dc016b8c2d4ec4b6386854a28565e12e3fefcc6c78fb9"
 GOLDEN_HL_NONE_EPUB_SHA = \
-    "036822e956d4e3d924a31463f070087f09363a7f12b97ba6e36b19d0f9569ac8"
+    "d2d1cd13308bf9e985b97cebdf2686aa82d219169397472c3e7bc814d1b97820"
 GOLDEN_CHAIN_DARK_HTML_SHA = \
     "565b7484db7f8dcdd53c41e04bd1173fc160518b48ff9c3013f30e9e19bf5d49"
 GOLDEN_CHAIN_PRINT_SLIDES_SHA = \
@@ -467,7 +468,7 @@ class TestHighlightRoundtrip(unittest.TestCase):
                        if kind is not None]
             self.assertTrue(wrapped, (lang_word, code))
 
-    def test_the_none_mode_keeps_the_0200_bytes(self):
+    def test_the_none_mode_keeps_the_page_bytes(self):
         with tempfile.TemporaryDirectory() as td:
             v = write_vault(Path(td) / "v", {"hl.md": HL_MD,
                                              "chain.md": CHAIN_MD})
@@ -648,7 +649,7 @@ class TestByteStabilityAndObservation(unittest.TestCase):
 
 
 class TestReleaseArtifacts(unittest.TestCase):
-    """The wheel ships the 0.24.1 surface and the CHANGELOG names the
+    """The wheel ships the 0.25.0 surface and the CHANGELOG names the
     documents the release carries."""
 
     @classmethod
@@ -694,7 +695,7 @@ class TestReleaseArtifacts(unittest.TestCase):
         out.mkdir(exist_ok=True)
         with zipfile.ZipFile(self.wheel) as zf:
             zf.extractall(out)
-        dist_info = list(out.glob("sieve_notes-0.24.1.dist-info"))
+        dist_info = list(out.glob("sieve_notes-0.25.0.dist-info"))
         self.assertEqual(len(dist_info), 1)
         sys.path.insert(0, str(out))
         try:
@@ -703,7 +704,7 @@ class TestReleaseArtifacts(unittest.TestCase):
             sys.modules.pop("sieve_notes_data", None)
             importlib.invalidate_caches()
             shipped = importlib.import_module("sieve_notes")
-            self.assertEqual(shipped.__version__, "0.24.1")
+            self.assertEqual(shipped.__version__, "0.25.0")
             self.assertEqual(shipped.EXPORT_HIGHLIGHT, ("none", "syntax"))
             self.assertEqual(
                 shipped.HIGHLIGHT_LANGUAGES,

@@ -187,7 +187,7 @@ class TestUnexpandedEmbedsKeepForm(unittest.TestCase):
             v = make_ve(td)
             out_keep = Path(td) / "keep"
             out_exp = Path(td) / "exp"
-            export_html(str(v), "index.md", str(out_keep))
+            export_html(str(v), "index.md", str(out_keep), embeds="keep")
             export_html(str(v), "index.md", str(out_exp), embeds="expand")
             keep_lines = html_body((out_keep / "index.html").read_text(
                 encoding="utf-8")).split("\n")
@@ -207,7 +207,7 @@ class TestUnexpandedEmbedsKeepForm(unittest.TestCase):
             v = make_vc(td)
             out_keep = Path(td) / "keep"
             out_exp = Path(td) / "exp"
-            export_html(str(v), "A.md", str(out_keep))
+            export_html(str(v), "A.md", str(out_keep), embeds="keep")
             export_html(str(v), "A.md", str(out_exp), embeds="expand")
             keep_lines = html_body((out_keep / "A.html").read_text(
                 encoding="utf-8")).split("\n")
@@ -249,13 +249,13 @@ class TestKeepStaysByteIdentical(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             v = make_ve(td)
             out = Path(td) / "o"
-            export_html(str(v), "index.md", str(out))
+            export_html(str(v), "index.md", str(out), embeds="keep")
             self.assertEqual(hashlib.sha256(
                 (out / "index.html").read_bytes()).hexdigest(),
                 GOLDEN_VE_KEEP_SHA)
             v2 = make_vc(td)
             out2 = Path(td) / "o2"
-            export_html(str(v2), "A.md", str(out2))
+            export_html(str(v2), "A.md", str(out2), embeds="keep")
             self.assertEqual(hashlib.sha256(
                 (out2 / "A.html").read_bytes()).hexdigest(),
                 GOLDEN_VC_KEEP_SHA)
@@ -263,11 +263,13 @@ class TestKeepStaysByteIdentical(unittest.TestCase):
     def test_keep_export_vault_manifests(self):
         with tempfile.TemporaryDirectory() as td:
             v = make_ve(td)
-            data = export_vault(str(v), str(Path(td) / "o"))
+            data = export_vault(str(v), str(Path(td) / "o"),
+                                embeds="keep")
             self.assertEqual(data["manifest_sha256"],
                              GOLDEN_VE_KEEP_MANIFEST)
             v2 = make_vc(td)
-            data2 = export_vault(str(v2), str(Path(td) / "o2"))
+            data2 = export_vault(str(v2), str(Path(td) / "o2"),
+                                 embeds="keep")
             self.assertEqual(data2["manifest_sha256"],
                              GOLDEN_VC_KEEP_MANIFEST)
 
@@ -295,13 +297,13 @@ class TestKeepStaysByteIdentical(unittest.TestCase):
 
 class TestVersion(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(sieve_notes.__version__, "0.24.1")
+        self.assertEqual(sieve_notes.__version__, "0.25.0")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.24.1"', pyproject)
+        self.assertIn('version = "0.25.0"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.24.1]"))
+        self.assertTrue(changelog.startswith("## [0.25.0]"))
         proc = run_cli(["--version"])
-        self.assertEqual(proc.stdout, "sieve-notes 0.24.1\n")
+        self.assertEqual(proc.stdout, "sieve-notes 0.25.0\n")
 
 
 if __name__ == "__main__":

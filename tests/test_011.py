@@ -109,7 +109,10 @@ class T06_FullExport(unittest.TestCase):
             "resolved": 6, "outside": 0, "broken": 1,
             "ambiguous": 0, "fragment_missing": 0,
         })
-        self.assertEqual(r["embeds"], {"attached": 2, "unresolved": 0})
+        self.assertEqual(r["embeds"], {"attached": 2, "unresolved": 0,
+                                        "expanded": 0, "cycle": 0,
+                                        "depth_limit": 0,
+                                        "fragment_missing": 0})
 
     def test_index_links(self):
         r = sieve_notes.export_vault(VAULT, str(self.out))
@@ -120,7 +123,7 @@ class T06_FullExport(unittest.TestCase):
             'きょうの記録</a></li>', html)
         self.assertIn(
             '<li><a class="wikilink" href="ideas/plan.html#進め方">'
-            'ideas/plan#進め方</a></li>', html)
+            'ideas/plan &gt; 進め方</a></li>', html)
         self.assertIn(
             '<li><a class="wikilink" href="ideas/plan.html#blk-step-1">'
             'ideas/plan#^step-1</a></li>', html)
@@ -128,8 +131,8 @@ class T06_FullExport(unittest.TestCase):
             '<li><img src="figures/diagram.png" '
             'alt="diagram.png"></li>', html)
         self.assertIn(
-            '<li><a class="embed" href="figures/report.pdf#page=3">'
-            'figures/report.pdf#page=3</a></li>', html)
+            '<li><embed type="application/pdf" '
+            'src="figures/report.pdf#page=3"></li>', html)
         self.assertIn(
             '<li><a href="ideas/plan.html">資料</a></li>', html)
         self.assertIn(
@@ -253,7 +256,7 @@ class T08_StateWords(unittest.TestCase):
             html = (out / "index.html").read_text(encoding="utf-8")
             self.assertIn(
                 '<span class="wikilink" data-state="fragment_missing">'
-                'ideas/plan#存在しない見出し</span>', html)
+                'ideas/plan &gt; 存在しない見出し</span>', html)
 
     def test_ambiguous(self):
         with tempfile.TemporaryDirectory() as td:
@@ -415,9 +418,9 @@ class T12_VersionAndVocabulary(unittest.TestCase):
     """The 0.18.0 version and vocabulary pins."""
 
     def test_version(self):
-        self.assertEqual(sieve_notes.__version__, "0.24.1")
+        self.assertEqual(sieve_notes.__version__, "0.25.0")
         proc = run_cli(["--version"])
-        self.assertEqual(proc.stdout, "sieve-notes 0.24.1\n")
+        self.assertEqual(proc.stdout, "sieve-notes 0.25.0\n")
 
     def test_vocabulary(self):
         self.assertEqual(sieve_notes.EXPORT_SITE_ON_EXISTS,

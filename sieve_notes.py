@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.24.1 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.25.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -104,7 +104,7 @@ import zipfile
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.24.1"
+__version__ = "0.25.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -255,6 +255,14 @@ _CALLOUT_FOLD_CSS = (
     "details.callout>.callout-title::-webkit-details-marker{display:none}"
     "details.callout>.callout-title::before{content:\"\\25B8\\ \"}"
     "details.callout[open]>.callout-title::before{content:\"\\25BE\\ \"}")
+
+# ---- the media embeds: a PDF embed renders the viewer element, an
+# audio or video embed renders the player element (the extension lists
+# are closed; the other attachments keep the link form, and the book
+# keeps the span form for the attachments it does not carry)
+_EMBED_AUDIO_EXTS = ("mp3", "ogg", "wav", "flac", "m4a", "aac", "opus",
+                     "weba")
+_EMBED_VIDEO_EXTS = ("mp4", "webm", "mkv", "mov", "avi", "ogv")
 
 # ---- 0.21.0: the code highlighting (highlight='syntax'; 'none' keeps
 # the 0.20.0 bytes).  The fence language is the first word of the fence
@@ -7081,9 +7089,9 @@ def _run_export_html_command(rest, fmt):
     math = "raw"
     toc = False
     aliases = False
-    embeds = "keep"
+    embeds = "expand"
     theme = "default"
-    footnotes = "raw"
+    footnotes = "render"
     highlight = "none"
     paper = None
     orientation = None
@@ -8879,13 +8887,30 @@ def _resolve_attachment_rel(raw_target, source_rel, vault):
     return None
 
 
+def _wikilink_display_text(content):
+    """The display text of one wikilink without a written alias.
+
+    A heading link displays `note > heading` (each `#` reads as the
+    separator), a same-note heading link drops the leading separator,
+    and a block reference or a `#` with nothing after it keeps the
+    written form."""
+    if "#" not in content:
+        return content
+    note_part, _sep, fragment = content.partition("#")
+    if fragment == "" or fragment.startswith("^"):
+        return content
+    if note_part == "":
+        return fragment.replace("#", " > ")
+    return note_part + " > " + fragment.replace("#", " > ")
+
+
 def _render_wikilink_export(content, ctx):
     """Render one wikilink content (between ``[[`` and ``]]``) for export."""
     if "|" in content:
         target_part, display = content.split("|", 1)
     else:
         target_part = content
-        display = content
+        display = _wikilink_display_text(content)
     # 0.19.0: the display text is body text - an inline `%%…%%` pair in
     # it renders away, the resolution target stays the written one
     display = _PERCENT_PAIR_RE.sub("", display)
@@ -9054,6 +9079,18 @@ def _render_embed_export(name, ctx, math="raw", math_stats=None,
         return '<span class="embed">%s</span>' % _html_escape(
             _PERCENT_PAIR_RE.sub("", name))
     ctx.embed_counts["attached"] += 1
+    # a PDF embed renders the viewer element, an audio or video embed
+    # renders the player element (the book keeps the span form, the
+    # attachments it does not carry never ride a player)
+    if ext == "pdf":
+        return '<embed type="application/pdf" src="%s">' % _html_escape(
+            href, with_quote=True)
+    if ext in _EMBED_AUDIO_EXTS:
+        return '<audio controls src="%s"></audio>' % _html_escape(
+            href, with_quote=True)
+    if ext in _EMBED_VIDEO_EXTS:
+        return '<video controls src="%s"></video>' % _html_escape(
+            href, with_quote=True)
     return '<a class="embed" href="%s">%s</a>' % (
         _html_escape(href, with_quote=True),
         _html_escape(_PERCENT_PAIR_RE.sub("", name)))
@@ -9228,6 +9265,10 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None,
     n = len(text)
     while i < n:
         c = text[i]
+        if c == _HARD_BREAK_MARK:
+            out.append("<br>")
+            i += 1
+            continue
         if c == "`":
             j = text.find("`", i + 1)
             if j != -1:
@@ -9278,6 +9319,34 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None,
             if m:
                 i = m.end()
                 continue
+        if c == "$" and text[i:i + 2] == "$$":
+            # an inline `$$…$$` pair keeps both delimiters in the math
+            # span, like the block form does
+            close = text.find("$$", i + 2)
+            if close != -1:
+                inner = text[i + 2:close]
+                if math == "mathml":
+                    r = latex_to_mathml(inner)
+                    if r["state"] == "rendered":
+                        if math_stats is not None:
+                            math_stats["rendered"] += 1
+                        out.append(r["mathml"])
+                    else:
+                        if math_stats is not None:
+                            math_stats["not_rendered"] += 1
+                            math_stats["reasons"][r["reason"]] += 1
+                        out.append('<code class="math">' +
+                                   _html_escape(text[i:close + 2]) +
+                                   "</code>")
+                else:
+                    out.append('<code class="math">' +
+                               _html_escape(text[i:close + 2]) +
+                               "</code>")
+                i = close + 2
+                continue
+            out.append(_html_escape("$$"))
+            i += 2
+            continue
         if c == "$":
             j = i + 1
             while j < n and text[j] != "$":
@@ -9324,7 +9393,7 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None,
                     if "|" in content:
                         display = content.split("|", 1)[1]
                     else:
-                        display = content
+                        display = _wikilink_display_text(content)
                     out.append('<span class="wikilink">' +
                                _html_escape(display) + "</span>")
                 i = j + 2
@@ -9617,7 +9686,9 @@ def _html_render_list(items, seen, ctx=None, math="raw", math_stats=None):
         m = _TASK_MARKER_RE.match(content)
         if m:
             char = m.group(1)
-            done = char in ("x", "X")
+            # any character inside the brackets marks the task complete
+            # (the blank bracket stays open)
+            done = char != " "
             text = content[m.end():]
             data_done = "true" if done else "false"
             checkbox = '<input type="checkbox" disabled'
@@ -9767,9 +9838,17 @@ def _html_quote_body_lines(lines, ctx=None, math="raw", math_stats=None):
                     break
                 group.append(gbody)
                 j += 1
-            out.extend(_html_render_quote(
-                {"type": "quote", "lines": group, "start": 0,
-                 "end": 0}, ctx, math, math_stats))
+            # a nested run whose first line carries the callout marker
+            # renders as a nested callout box (the marker no longer
+            # rides the quote text)
+            if _CALLOUT_RE.match(group[0]):
+                out.extend(_html_render_callout(
+                    {"type": "callout", "lines": group, "start": 0,
+                     "end": 0}, set(), ctx, math, math_stats))
+            else:
+                out.extend(_html_render_quote(
+                    {"type": "quote", "lines": group, "start": 0,
+                     "end": 0}, ctx, math, math_stats))
             i = j
             continue
         if body:
@@ -10805,7 +10884,7 @@ def render_html_body(text, ctx=None, *, math="raw", math_stats=None,
                 _html_inline(text_part, ctx, math, math_stats, False),
                 level))
         elif ntype == "paragraph":
-            body = " ".join(line.strip() for line in node["lines"])
+            body = _paragraph_body_join(node["lines"])
             if ctx is not None and ctx.embeds == "expand":
                 solo = _SOLO_EMBED_RE.fullmatch(body)
                 if solo:
@@ -10870,7 +10949,7 @@ def render_html_body(text, ctx=None, *, math="raw", math_stats=None,
             # formatting, and the `<` characters escaped (raw HTML is
             # never interpreted).  0.20.0 kept the lines verbatim and
             # drew only the angle URLs as links.
-            body = " ".join(line.strip() for line in node["lines"])
+            body = _paragraph_body_join(node["lines"])
             out.append("<p>%s</p>" % _html_inline(body, ctx, math,
                                                   math_stats, False))
         elif ntype == "properties":
@@ -10889,6 +10968,41 @@ def _html_title_from(body, note):
     if base.lower().endswith(".md"):
         base = base[:-3]
     return base
+
+
+# the internal mark of one hard line break: the paragraph join leaves
+# it between the lines and the inline renderer turns it into <br> (the
+# mark never reaches the output as text)
+_HARD_BREAK_MARK = "\x00"
+
+
+def _ends_with_hard_break(line):
+    """Whether one paragraph line breaks before the next one: the line
+    ends with two blanks or with an odd run of backslashes (the last
+    backslash is the break marker; an even run is an escaped
+    backslash)."""
+    trimmed = line.rstrip()
+    if len(line) - len(trimmed) >= 2:
+        return True
+    run = len(trimmed) - len(trimmed.rstrip("\\"))
+    return run % 2 == 1
+
+
+def _paragraph_body_join(lines):
+    """The body of one paragraph: the lines join with one blank, and a
+    line that ends with two blanks or one backslash breaks before the
+    next line (the hard line break; the marker itself renders away)."""
+    out = []
+    for k, line in enumerate(lines):
+        if k > 0:
+            out.append(_HARD_BREAK_MARK
+                       if _ends_with_hard_break(lines[k - 1]) else " ")
+        text = line.strip()
+        if text.endswith("\\") \
+                and (len(text) - len(text.rstrip("\\"))) % 2 == 1:
+            text = text[:-1]
+        out.append(text)
+    return "".join(out)
 
 
 def _html_build_document(body, title, lang, extra_style=""):
@@ -10988,6 +11102,58 @@ def _footnote_def_split(text):
         else:
             in_def = False
         out.append(line)
+    return "\n".join(out)
+
+
+_INLINE_FOOTNOTE_RE = re.compile(r"\^\[([^\]\n]+)\]")
+
+
+def _inline_footnote_split(text):
+    """The `footnotes='render'` source pass for the inline footnotes: a
+    `^[content]` marker becomes an anonymous `[^auto-N]` reference and
+    its content joins the definitions at the end of the note.  The
+    auto numbers skip the ids the note already carries, the content
+    stays verbatim, and the verbatim ranges (frontmatter, code, math,
+    comment, html) keep their text.  A `^` that does not open a
+    one-line `[…]` pair stays as written."""
+    used = set(_FOOTNOTE_REF_RE.findall(text))
+    used.update(m.group(1) for m in
+                (_FOOTNOTE_DEF_SRC_RE.match(line)
+                 for line in text.split("\n")) if m is not None)
+    protected = set()
+    nodes, _lines = _parse_document(text)
+    for node in nodes:
+        if node["type"] in ("frontmatter", "code", "math", "comment",
+                            "html"):
+            protected.update(range(node["start"] - 1, node["end"]))
+    lines = text.split("\n")
+    defs = []
+    counter = 0
+    out = []
+    for idx, line in enumerate(lines):
+        if idx in protected:
+            out.append(line)
+            continue
+        pieces = []
+        pos = 0
+        while True:
+            m = _INLINE_FOOTNOTE_RE.search(line, pos)
+            if m is None:
+                break
+            pieces.append(line[pos:m.start()])
+            counter += 1
+            while ("auto-%d" % counter) in used:
+                counter += 1
+            auto = "auto-%d" % counter
+            used.add(auto)
+            pieces.append("[^%s]" % auto)
+            defs.append("[^%s]: %s" % (auto, m.group(1)))
+            pos = m.end()
+        pieces.append(line[pos:])
+        out.append("".join(pieces))
+    if defs:
+        out.append("")
+        out.extend(defs)
     return "\n".join(out)
 
 
@@ -11113,8 +11279,8 @@ def _page_margin_rule(margin):
 
 def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
                 include_frontmatter=False, math="raw", toc=False,
-                aliases=False, embeds="keep", theme="default",
-                footnotes="raw", highlight="none", paper=None,
+                aliases=False, embeds="expand", theme="default",
+                footnotes="render", highlight="none", paper=None,
                 orientation=None, margin=None):
     """Render one note to a self-contained HTML file.
 
@@ -11241,6 +11407,7 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
     ctx.embed_chain = [note]
     math_stats = _new_math_stats() if math == "mathml" else None
     if footnotes == "render":
+        body_text = _inline_footnote_split(body_text)
         body_text = _footnote_def_split(body_text)
     # 0.20.0: the block markers carry away and name their elements
     # (the scan doubles as the anchor map of this page)
@@ -11267,7 +11434,8 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
     document = _html_build_document(
         body, title, lang,
         _THEME_OVERRIDES[theme]
-        + (_FOOTNOTES_CSS if footnotes == "render" else "")
+        + (_FOOTNOTES_CSS
+           if '<section class="footnotes">' in body else "")
         + (_CALLOUT_FOLD_CSS
            if '<details class="callout"' in body else "")
         + (_HIGHLIGHT_CSS[theme] if highlight == "syntax" else "")
@@ -11537,8 +11705,8 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                  component=False, where=None, exclude=None,
                  on_exists="error", lang="ja", include_frontmatter=False,
                  copy_attachments=True, math="raw", toc=False,
-                 aliases=False, embeds="keep", tag_pages=False,
-                 date_pages=False, theme="default", footnotes="raw",
+                 aliases=False, embeds="expand", tag_pages=False,
+                 date_pages=False, theme="default", footnotes="render",
                  highlight="none", paper=None, orientation=None,
                  margin=None):
     """Export an entire vault (or a selection) as interlinked static HTML.
@@ -11712,8 +11880,7 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         _t, _m, _a = _block_marker_strip(
             "\n".join(notes_by_rel[rel]["lines"]))
         ctx.block_anchors[rel] = _a
-    extra = _THEME_OVERRIDES[theme] + (_FOOTNOTES_CSS
-                                       if footnotes == "render" else "")
+    extra = _THEME_OVERRIDES[theme]
     extra += _HIGHLIGHT_CSS[theme] if highlight == "syntax" else ""
     page_rule = _page_size_rule(paper, orientation) \
         + _page_margin_rule(margin)
@@ -11750,6 +11917,7 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         ctx.embed_depth = 0
         ctx.embed_counter = 0
         if footnotes == "render":
+            body_text = _inline_footnote_split(body_text)
             body_text = _footnote_def_split(body_text)
         # 0.20.0: the block markers of this body carry away before the
         # render and name their elements
@@ -11826,9 +11994,11 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         # 0.20.0: the foldable-callout CSS rides only the pages that
         # carry one (the other pages keep the 0.19.1 style bytes); the
         # 0.22.0 `@page` sheet rule rides the very end of the style
-        page_extra = extra + (_CALLOUT_FOLD_CSS
-                              if '<details class="callout"' in body
-                              else "") + page_rule
+        page_extra = extra + (_FOOTNOTES_CSS
+                              if '<section class="footnotes">' in body
+                              else "") + (_CALLOUT_FOLD_CSS
+                                          if '<details class="callout"'
+                                          in body else "") + page_rule
         document = _html_build_document(body, title, lang, page_extra)
         rel_out = rel
         if rel_out.lower().endswith(".md"):
@@ -12252,7 +12422,7 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
                 component=False, where=None, exclude=None, title=None,
                 lang="ja", include_frontmatter=False, math="raw",
                 aliases=False, on_exists="error", theme="default",
-                footnotes="raw", highlight="none", paper=None,
+                footnotes="render", highlight="none", paper=None,
                 orientation=None, margin=None, author=None,
                 description=None, cover=None, publisher=None, rights=None):
     """Export a selection of notes as an EPUB 3 book.
@@ -12398,7 +12568,10 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
             notes_by_rel[rel]["headings"])
     ctx = _HtmlInlineCtx(loaded["index"], selected, heading_ids,
                          EXPORT_SITE_IMAGE_EXTS, aliases=aliases,
-                         link_ext=".xhtml", skip_attachments=True)
+                         link_ext=".xhtml", skip_attachments=True,
+                         embeds="expand",
+                         note_text={n["rel"]: "\n".join(n["lines"])
+                                    for n in loaded["notes"]})
     # 0.20.0: the `blk-` anchor map of every chapter (the fragment
     # links of the book point at the anchors the chapters carry)
     for rel in selected_list:
@@ -12413,6 +12586,7 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
     titles = {}
     chapter_bytes = []
     book_has_fold = False
+    book_has_footnotes = False
     for rel in selected_list:
         p = root.joinpath(*rel.split("/"))
         data, reason = _read_note_bytes(p, DEFAULT_MAX_FILE_BYTES)
@@ -12439,6 +12613,7 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
         ctx.embed_depth = 0
         ctx.embed_counter = 0
         if footnotes == "render":
+            body_text = _inline_footnote_split(body_text)
             body_text = _footnote_def_split(body_text)
         # 0.20.0: the block markers of this chapter carry away before
         # the render and name their elements
@@ -12460,6 +12635,8 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
         titles[rel] = page_title
         if '<details class="callout"' in body:
             book_has_fold = True
+        if '<section class="footnotes">' in body:
+            book_has_footnotes = True
         name = rel[:-3] + ".xhtml" if rel.lower().endswith(".md") \
             else rel + ".xhtml"
         css_href = posixpath.relpath("style.css",
@@ -12560,8 +12737,7 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
     oebps["OEBPS/nav.xhtml"] = nav_doc.encode("utf-8")
     oebps["OEBPS/style.css"] = (_HTML_STYLE
                                 + (_FOOTNOTES_CSS
-                                   if footnotes == "render"
-                                   else "")
+                                   if book_has_footnotes else "")
                                 + (_CALLOUT_FOLD_CSS
                                    if book_has_fold else "")
                                 + (_HIGHLIGHT_CSS["default"]
@@ -12835,11 +13011,11 @@ def _run_export_site_command(rest, fmt):
     math = "raw"
     toc = False
     aliases = False
-    embeds = "keep"
+    embeds = "expand"
     tag_pages = False
     date_pages = False
     theme = "default"
-    footnotes = "raw"
+    footnotes = "render"
     highlight = "none"
     paper = None
     orientation = None
@@ -13094,7 +13270,7 @@ def _run_export_epub_command(rest, fmt):
     math = "raw"
     aliases = False
     title = None
-    footnotes = "raw"
+    footnotes = "render"
     highlight = "none"
     author = None
     description = None
@@ -15412,7 +15588,7 @@ def _node_lines(text, nodes):
 def export_slides(vault, path, out_dir, *, split="hr",
                   on_exists="error", lang="ja", copy_attachments=True,
                   math="raw", toc=None, aliases=False, theme="default",
-                  speaker_notes="keep", footnotes="raw",
+                  speaker_notes="keep", footnotes="render",
                   highlight="none", paper=None, orientation=None,
                   margin=None):
     """Render one note as a slide deck in a single HTML file.
@@ -15526,8 +15702,12 @@ def export_slides(vault, path, out_dir, *, split="hr",
                 heading_ids[path] = _compute_heading_id_map(n["headings"])
                 break
     ctx = _HtmlInlineCtx(loaded["index"], selected, heading_ids,
-                         EXPORT_SITE_IMAGE_EXTS, aliases=aliases)
+                         EXPORT_SITE_IMAGE_EXTS, aliases=aliases,
+                         embeds="expand",
+                         note_text={n["rel"]: "\n".join(n["lines"])
+                                    for n in loaded["notes"]})
     ctx.source_rel = path
+    ctx.embed_chain = [path]
     # 0.20.0: the `blk-` anchors of the deck (the self block refs point
     # at the anchors the slides carry)
     _t, _m, _a = _block_marker_strip(body_text)
@@ -15540,8 +15720,12 @@ def export_slides(vault, path, out_dir, *, split="hr",
     hl_stats = _new_highlight_stats() if highlight == "syntax" else None
     notes_math = _new_math_stats() if math == "mathml" else None
     notes_ctx = _HtmlInlineCtx(loaded["index"], selected, heading_ids,
-                               EXPORT_SITE_IMAGE_EXTS, aliases=aliases)
+                               EXPORT_SITE_IMAGE_EXTS, aliases=aliases,
+                               embeds="expand",
+                               note_text={n["rel"]: "\n".join(n["lines"])
+                                          for n in loaded["notes"]})
     notes_ctx.source_rel = path
+    notes_ctx.embed_chain = [path]
     speaker_sections = []
     slides_with_notes = 0
     note_count = 0
@@ -15585,6 +15769,7 @@ def export_slides(vault, path, out_dir, *, split="hr",
                         inner_lines.extend(rendered_callout[1:-1])
                     speaker_sections.append((i, first_head, inner_lines))
         if footnotes == "render":
+            reduced = _inline_footnote_split(reduced)
             reduced = _footnote_def_split(reduced)
         # 0.20.0: the block markers of this slide carry away before the
         # render and name their elements
@@ -15620,7 +15805,9 @@ def export_slides(vault, path, out_dir, *, split="hr",
     main_html = '<main class="slides">\n%s\n</main>\n' % "\n".join(sections)
 
     slides_style = _HTML_STYLE + _THEME_OVERRIDES_SLIDES[theme] + \
-        (_FOOTNOTES_CSS if footnotes == "render" else "") + \
+        (_FOOTNOTES_CSS
+         if any('<section class="footnotes">' in b for b in slide_bodies)
+         else "") + \
         (_CALLOUT_FOLD_CSS
          if any('<details class="callout"' in b for b in slide_bodies)
          else "") + \
@@ -15763,7 +15950,7 @@ def _run_export_slides_command(rest, fmt):
     aliases = False
     theme = "default"
     speaker_notes = "keep"
-    footnotes = "raw"
+    footnotes = "render"
     highlight = "none"
     missing_value = False
     i = 0

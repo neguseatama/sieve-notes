@@ -8,4 +8,5 @@ recursive-include examples *.py *.md
 recursive-include sieve_notes_data *.md
 recursive-include tools *.py
 recursive-include tests *.py *.json
+recursive-include tests/fixtures *.md *.json *.png *.mp3 *.mp4 *.pdf
 global-exclude __pycache__ *.py[cod]

@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.24.1: the nine rendering fixes (the link and
+"""Tests for Sieve Notes 0.25.0: the nine rendering fixes (the link and
 image title, the list splitting and the start attribute, the Setext
 headings, the closing `#` of a heading, the nested blockquotes, the
 escaped pipe of a table cell, the backslash escapes, the size of an
@@ -469,7 +469,9 @@ class TestImageEmbedSize(unittest.TestCase):
         data = export_html(str(self.vault), "notes/main.md", str(out),
                            on_exists="overwrite")
         self.assertEqual(data["embeds"],
-                         {"attached": 4, "unresolved": 1})
+                         {"attached": 4, "unresolved": 1, "expanded": 0,
+                          "cycle": 0, "depth_limit": 0,
+                          "fragment_missing": 0})
 
     def test_the_site_and_the_book_take_the_same_attachments(self):
         data = export_vault(str(self.vault),
@@ -696,7 +698,7 @@ class TestByteStability(unittest.TestCase):
 
 
 class TestReleaseArtifacts(unittest.TestCase):
-    """The wheel ships the 0.24.1 surface and the CHANGELOG names the
+    """The wheel ships the 0.25.0 surface and the CHANGELOG names the
     documents the release carries."""
 
     @classmethod
@@ -742,7 +744,7 @@ class TestReleaseArtifacts(unittest.TestCase):
         out.mkdir(exist_ok=True)
         with zipfile.ZipFile(self.wheel) as zf:
             zf.extractall(out)
-        dist_info = list(out.glob("sieve_notes-0.24.1.dist-info"))
+        dist_info = list(out.glob("sieve_notes-0.25.0.dist-info"))
         self.assertEqual(len(dist_info), 1)
         sys.path.insert(0, str(out))
         try:
@@ -751,7 +753,7 @@ class TestReleaseArtifacts(unittest.TestCase):
             sys.modules.pop("sieve_notes_data", None)
             importlib.invalidate_caches()
             shipped = importlib.import_module("sieve_notes")
-            self.assertEqual(shipped.__version__, "0.24.1")
+            self.assertEqual(shipped.__version__, "0.25.0")
             self.assertEqual(shipped._split_link_target(
                 'https://example.org "ti tle"'),
                 ("https://example.org", "ti tle"))

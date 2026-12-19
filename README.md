@@ -1,4 +1,4 @@
-# Sieve Notes v0.24.1
+# Sieve Notes v0.25.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -604,7 +604,9 @@ list, and a stable `manifest_sha256`.
 `docs/editor.md`, `docs/pack.md`, `docs/reply-check.md`,
 `docs/rename.md`, `docs/markdown-checks.md`, `docs/export-html.md` and
 `docs/export-site.md` document the contracts; `docs/tokens.md` documents
-the token estimate, the body measurement and the diet.
+the token estimate, the body measurement and the diet. The notation
+forms the exports render are listed in `docs/notation.md` (one minimal
+input per form).
 
 ## Supported formats
 

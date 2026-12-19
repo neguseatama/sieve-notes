@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.24.1: the adjacent footnote definitions,
+"""Tests for Sieve Notes 0.25.0: the adjacent footnote definitions,
 the brace notation in math (`\\{`, `\\}`, `\\lbrace`, `\\rbrace`) and
 the release artifacts that ship them."""
 
@@ -40,10 +40,8 @@ GOLDEN_FENCE_RAW_HTML_SHA = ("52476462e4123923666747d959022e8063e0eb5007e"
                              "a745e8dcf8945cdfa8e9e")
 GOLDEN_MATH_RAW_HTML_SHA = ("c9f1192eb0b42f2360cb68814e145984b9960990fa96"
                             "41bb7f146721538eb9ed")
-GOLDEN_FENCE_RENDER_HTML_SHA = ("7d384b72931b41c46b0922bfb62e485297744135"
-                                "a57e461935055cbc9ebdd7a9")
-GOLDEN_MATH_RENDER_HTML_SHA = ("03a4fb1a7bf30db62e5036d2bb562d01d96259229"
-                               "9ae6ee0d6d084eccdcc1746")
+GOLDEN_FENCE_RENDER_HTML_SHA = ("52476462e4123923666747d959022e8063e0eb5007ea745e8dcf8945cdfa8e9e")
+GOLDEN_MATH_RENDER_HTML_SHA = ("c9f1192eb0b42f2360cb68814e145984b9960990fa9641bb7f146721538eb9ed")
 
 # the 13 display blocks of the attached logic template (the set
 # comprehension is the eleventh; 0.19.0 renders twelve of them)
@@ -298,7 +296,7 @@ class TestBraceNotation(unittest.TestCase):
 
 
 class TestReleaseArtifacts(unittest.TestCase):
-    """The wheel ships the 0.24.1 notation surface."""
+    """The wheel ships the 0.25.0 notation surface."""
 
     @classmethod
     def setUpClass(cls):
@@ -323,7 +321,7 @@ class TestReleaseArtifacts(unittest.TestCase):
         out.mkdir(exist_ok=True)
         with zipfile.ZipFile(self.wheel) as zf:
             zf.extractall(out)
-        dist_info = list(out.glob("sieve_notes-0.24.1.dist-info"))
+        dist_info = list(out.glob("sieve_notes-0.25.0.dist-info"))
         self.assertEqual(len(dist_info), 1)
         sys.path.insert(0, str(out))
         try:

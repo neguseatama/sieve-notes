@@ -1,0 +1,1 @@
+[テキスト](https://example.org)

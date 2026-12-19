@@ -1,4 +1,4 @@
-# Sieve Notes v0.24.1
+# Sieve Notes v0.25.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -494,6 +494,7 @@ Python からは `index_vault` / `diagnose_vault` / `find_vault` /
 `rename_vault` もライブラリ関数です: `reply_check` は引用・数式・リンクと合計を返し（引用と数式の文字列は出ません。ハッシュと文字数・行の範囲・一致したパスだけが出ます）、`rename_vault` は計画を返すか、`execute=True` で名前を変えたファイルと書き直したノートのバイトと、`undo_apply_log` と互換の undo ログを書きます。0.10.0 の `tasks_vault` / `render_html_body` / `export_html` もライブラリ関数です: `tasks_vault` は合計とノートごとの件数・行番号を返し（タスクの本文は出ません）、`render_html_body` は HTML の断片を返し、`export_html` は相対出力パスか誤りの語を返します。0.11.0 の `export_vault` もライブラリ関数です: ページ数・添付数・リンクと埋め込みの状態の件数・並べたファイル一覧・安定した `manifest_sha256` を返します。
 契約の詳細は `docs/editor.md`・`docs/pack.md`・`docs/reply-check.md`・
 `docs/rename.md`・`docs/markdown-checks.md`・`docs/export-html.md`・`docs/export-site.md` に、トークンの見積もりと本文の測定と diet は `docs/tokens.md` にあります。
+書き出しが描く記法の一覧は `docs/notation.md` にあります（1 記法 1 つの最小の入力です）。
 
 ## 対応する書式
 
