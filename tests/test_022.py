@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.26.1: the print paper and the orientation on
+"""Tests for Sieve Notes 0.26.2: the print paper and the orientation on
 the HTML exports, the book's author, description and cover on the EPUB
 export, the four new highlight languages, the byte stability of the
 notes without the new behavior, and the release artifacts that ship
@@ -641,7 +641,7 @@ class TestByteStabilityAndObservation(unittest.TestCase):
 
 
 class TestReleaseArtifacts(unittest.TestCase):
-    """The wheel ships the 0.26.1 surface and the CHANGELOG names the
+    """The wheel ships the 0.26.2 surface and the CHANGELOG names the
     documents the release carries."""
 
     @classmethod
@@ -687,7 +687,7 @@ class TestReleaseArtifacts(unittest.TestCase):
         out.mkdir(exist_ok=True)
         with zipfile.ZipFile(self.wheel) as zf:
             zf.extractall(out)
-        dist_info = list(out.glob("sieve_notes-0.26.1.dist-info"))
+        dist_info = list(out.glob("sieve_notes-0.26.2.dist-info"))
         self.assertEqual(len(dist_info), 1)
         sys.path.insert(0, str(out))
         try:
@@ -696,7 +696,7 @@ class TestReleaseArtifacts(unittest.TestCase):
             sys.modules.pop("sieve_notes_data", None)
             importlib.invalidate_caches()
             shipped = importlib.import_module("sieve_notes")
-            self.assertEqual(shipped.__version__, "0.26.1")
+            self.assertEqual(shipped.__version__, "0.26.2")
             self.assertEqual(shipped.EXPORT_PAPER,
                              ("a4", "a5", "b5", "letter"))
             self.assertEqual(shipped.EXPORT_ORIENTATION,

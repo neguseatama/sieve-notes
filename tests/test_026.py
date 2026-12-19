@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.26.1: the notation forms the extended
+"""Tests for Sieve Notes 0.26.2: the notation forms the extended
 fixture set carries - the block reference display form (the export
 styles and the untouched outline conversion), the shortest-path name
 resolution, the attachment links, the nested heading anchor, the
