@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.24.1: the hidden inline comments, the
+"""Tests for Sieve Notes 0.25.0: the hidden inline comments, the
 footnote rendering, the `export_html` embeds counts and the new math
 notation - plus the release artifacts that ship them."""
 
@@ -41,12 +41,10 @@ VE_INDEX = ("![[ideas/plan]]\n\n![[ideas/plan#進め方]]\n\n"
 VE_PLAN = ("# 計画\n\n導入の本文。\n\n## 進め方\n\nこの工程を踏む。 ^blk1\n\n"
            "完了の本文。\n")
 
-# the 0.18.0 bytes: the default exports and the raw footnotes reproduce
-# them (the 0.18.0 tree measured them)
-GOLDEN_CLEAN_HTML_SHA = ("396953843846b39ed504a5121ab2d705e69a2e565f7cb2"
-                         "207b1ce243dbeffa6a")
-GOLDEN_CLEAN_SLIDES_SHA = ("857d882e59b850edaea5833ecb14567cf4e7187d777c"
-                           "f685bf1f8caccd63db5d")
+# the pins of this release for the input (the inline `$$…$$` math
+# keeps both delimiters now, so the bytes moved from the 0.24.1 ones)
+GOLDEN_CLEAN_HTML_SHA = ("f90127b3f22a1975610134b82d5d3687fb3b4dd3cf052a0b18c96b200d8bba10")
+GOLDEN_CLEAN_SLIDES_SHA = ("5a091b39d23d25a76b03eb0137eb57571bad198c0b044c1716af54f5c20b055d")
 GOLDEN_FOOT_RAW_HTML_SHA = ("01b75f11f4e9a9b6146003a6060591676ad797235"
                             "702c17769fbc0eb25fa3e46")
 GOLDEN_FOOT_RAW_EPUB_SHA = ("9b86dcd52f7e6a002eb5ede30dae4307bebfcf07fa"
@@ -198,7 +196,7 @@ class TestInlineComments(unittest.TestCase):
                 encoding="utf-8"))
             self.assertEqual(body2, "<p>前 %%だけ 後</p>")
 
-    def test_the_notes_without_marks_keep_the_0180_bytes(self):
+    def test_the_notes_without_marks_keep_their_bytes(self):
         with tempfile.TemporaryDirectory() as td:
             v = write_vault(Path(td) / "v", {"clean.md": CLEAN_MD})
             out = Path(td) / "o"
@@ -364,7 +362,8 @@ class TestFootnotes(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             v = write_vault(Path(td) / "v", {"f1/n.md": FOOT_MD})
             out = Path(td) / "o"
-            data = export_html(str(v), "f1/n.md", str(out))
+            data = export_html(str(v), "f1/n.md", str(out),
+                               footnotes="raw")
             self.assertEqual(data["exit_code"], 0)
             self.assertNotIn("footnotes", data)
             self.assertEqual(hashlib.sha256(
@@ -377,11 +376,11 @@ class TestFootnotes(unittest.TestCase):
             self.assertEqual((out2 / "f1" / "n.html").read_bytes(),
                              (out / "f1" / "n.html").read_bytes())
             epub = Path(td) / "book.epub"
-            export_epub(str(v), str(epub))
+            export_epub(str(v), str(epub), footnotes="raw")
             self.assertEqual(hashlib.sha256(epub.read_bytes()).hexdigest(),
                              GOLDEN_FOOT_RAW_EPUB_SHA)
             self.assertNotIn("footnotes", export_epub(str(v),
-                            Path(td) / "b2.epub"))
+                            Path(td) / "b2.epub", footnotes="raw"))
 
     def test_the_render_mode_is_deterministic(self):
         with tempfile.TemporaryDirectory() as td:
@@ -486,13 +485,14 @@ class TestEmbeds(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             v = make_ve_vault(td)
             site = Path(td) / "site"
-            data = export_vault(str(v), str(site))
+            data = export_vault(str(v), str(site), embeds="keep")
             self.assertEqual(data["embeds"], {"attached": 3,
                                               "unresolved": 0})
             self.assertEqual(data["manifest_sha256"],
                              GOLDEN_VE_KEEP_MANIFEST_SHA)
             out = Path(td) / "one"
-            page = export_html(str(v), "index.md", str(out))
+            page = export_html(str(v), "index.md", str(out),
+                               embeds="keep", footnotes="raw")
             self.assertEqual(page["embeds"], data["embeds"])
             self.assertNotIn("footnotes", page)
 
@@ -627,7 +627,7 @@ class TestReleaseArtifacts(unittest.TestCase):
         for word in ('EXPORT_FOOTNOTES = ("raw", "render")',
                      "_FOOTNOTES_CSS",
                      '"land": "\\u2227"', '"implies": "\\u27f9"',
-                     '"operatorname"', "footnotes=\"raw\""):
+                     '"operatorname"', "footnotes=\"render\""):
             self.assertIn(word, text, word)
         for mod in (wheel_dir, sdist_root):
             sys.path.insert(0, str(mod))
@@ -684,10 +684,10 @@ class TestReleaseArtifacts(unittest.TestCase):
 
     def test_the_wheel_metadata_keeps_the_two_version_words(self):
         wheel_dir, _sdist_root = self._unpacked()
-        dist_info = list(wheel_dir.glob("sieve_notes-0.24.1.dist-info"))
+        dist_info = list(wheel_dir.glob("sieve_notes-0.25.0.dist-info"))
         self.assertEqual(len(dist_info), 1)
         meta = (dist_info[0] / "METADATA").read_text(encoding="utf-8")
-        self.assertIn("Version: 0.24.1", meta)
+        self.assertIn("Version: 0.25.0", meta)
 
 
 if __name__ == "__main__":

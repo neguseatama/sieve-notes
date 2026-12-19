@@ -71,11 +71,11 @@ GOLDEN_DIAGNOSE_COUNTS = {
     "skipped_file": 0,
 }
 GOLDEN_EXPORT_HTML_SHA256 = \
-    "4cca7bd588a85f14fd40592ddca695aa8a245d809bf43283a8e09b9a1b3e7dfe"
+    "42600da08cfefab9acf5f400d3838f38689a7257d1641b52db787d6684695c16"
 GOLDEN_EXPORT_SITE_MANIFEST_SHA256 = \
-    "6c76c7fa091eb1c21e332c248f5f366727facb403da3d95c8d4a04dbc72291b5"
+    "a89e246e615807240e4f8342fedd4b52d9fd404931722cacccc32a65d995ea63"
 GOLDEN_EXPORT_SLIDES_SHA256 = \
-    "42d3133718311117c670124c2b5a2e9843804d979b1100c8c71e220273c38e33"
+    "9d4321bb25eec321bd476db555b6aeea884d3bc81a86d5cd6226aa7a71f81bef"
 GOLDEN_PACK_FILE_SHA256 = \
     "7fd3e5ff72168a924a8f9ffff2bf0c2d16952a932c04f973e9ac3111deb19831"
 GOLDEN_PACK_STDOUT = (
@@ -335,7 +335,7 @@ class TestAliasDisplayAndExport(unittest.TestCase):
             self.assertIn('<a class="wikilink" href="ideas/plan.html">'
                           "計画書</a>", page)
             self.assertIn('<span class="wikilink" '
-                          'data-state="fragment_missing">プラン#先頭</span>',
+                          'data-state="fragment_missing">プラン &gt; 先頭</span>',
                           page)
             plan_page = (out / "ideas" / "plan.html").read_text(
                 encoding="utf-8")
@@ -735,7 +735,7 @@ class TestVocabularyAndDistribution(unittest.TestCase):
                         capture_output=True, encoding="utf-8")
 
                 self.assertEqual(in_wheel_cli(
-                    ["--version"]).stdout, "sieve-notes 0.24.1\n")
+                    ["--version"]).stdout, "sieve-notes 0.25.0\n")
                 self.assertEqual(in_wheel_cli(["--self-check"]).stdout,
                                  "self-check ok\n")
                 sig = subprocess.run(
@@ -807,13 +807,13 @@ class TestVocabularyAndDistribution(unittest.TestCase):
 
 class TestVersion(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(sieve_notes.__version__, "0.24.1")
+        self.assertEqual(sieve_notes.__version__, "0.25.0")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.24.1"', pyproject)
+        self.assertIn('version = "0.25.0"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.24.1]"))
+        self.assertTrue(changelog.startswith("## [0.25.0]"))
         proc = run_cli(["--version"])
-        self.assertEqual(proc.stdout, "sieve-notes 0.24.1\n")
+        self.assertEqual(proc.stdout, "sieve-notes 0.25.0\n")
 
 
 if __name__ == "__main__":
