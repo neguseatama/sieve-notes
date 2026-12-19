@@ -1,3 +1,29 @@
+## [0.26.0] - 2026-12-19
+
+### Added
+
+- `docs/notation.md` lists 105 rendered forms now (front matter, the
+  blocks inside list items and callouts, the callout type list, the
+  math escapes, the table cells, and the footnote forms ride the same
+  fixture set).
+
+### Changed
+
+- A block reference displays `note > ^id`, a name-only link picks the
+  shortest vault path, and a link to an attachment or to a nested
+  heading resolves (the attachment file rides the export).
+- A note embed with an alias transcludes the target, the alias
+  renders its `==…==` pairs, and the indented block after a list
+  item or a footnote definition rides the same element.
+- A callout without a title names its type, a callout renders the
+  list and the code block it carries, and currency dollar amounts
+  stay text.
+
+### Fixed
+
+- The code form rows of `docs/notation.md` carry the fence runs again
+  (the rendered page shows the written form).
+
 ## [0.25.0] - 2026-12-19
 
 ### Added

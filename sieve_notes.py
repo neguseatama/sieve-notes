@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.25.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.26.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -104,7 +104,7 @@ import zipfile
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.25.0"
+__version__ = "0.26.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -537,6 +537,20 @@ _BLOCK_ID_TAIL_RE = re.compile(r"\^([A-Za-z0-9][A-Za-z0-9-]*)\s*$")
 # carried away with the marker and the text before it stays verbatim.
 _BLOCK_MARK_RE = re.compile(r"\s+\^([A-Za-z0-9][A-Za-z0-9-]*)\s*$")
 _CALLOUT_RE = re.compile(r"^>\s*\[!([A-Za-z][A-Za-z0-9-]*)\]([+-]?)")
+# 0.26.0: the default title of a callout without a written one is the
+# name of the type (the alias of a type names the same title); a type
+# outside the table capitalizes the written type
+_CALLOUT_DEFAULT_TITLES = {
+    "note": "Note", "abstract": "Abstract", "summary": "Abstract",
+    "tldr": "Abstract", "info": "Info", "todo": "Todo", "hint": "Hint",
+    "important": "Hint", "success": "Success", "check": "Success",
+    "done": "Success", "question": "Question", "help": "Question",
+    "faq": "Question", "warning": "Warning", "caution": "Warning",
+    "attention": "Warning", "failure": "Failure", "fail": "Failure",
+    "missing": "Failure", "danger": "Danger", "error": "Danger",
+    "bug": "Bug", "example": "Example", "quote": "Quote",
+    "cite": "Quote",
+}
 _SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*:")
 _TASK_MARKER_RE = re.compile(r"^\[(.)\] ")
 
@@ -2097,6 +2111,14 @@ def _resolve_detailed(link_type, raw_target, source_rel, vault: _VaultIndex,
         elif owners:
             return "ambiguous", None, "several_notes", \
                 tuple(sorted(owners))
+    if len(hits) > 1 and "/" not in joined:
+        # 0.26.0: a name-only match with several file hits picks the
+        # note of the shortest vault path (a depth tie keeps the
+        # ambiguous state, as before)
+        depth = min(h["rel"].count("/") for h in hits)
+        shortest = [h for h in hits if h["rel"].count("/") == depth]
+        if len(shortest) == 1:
+            hits = shortest
     if len(hits) == 1:
         note = hits[0]
         if fragment:
@@ -8892,16 +8914,46 @@ def _wikilink_display_text(content):
 
     A heading link displays `note > heading` (each `#` reads as the
     separator), a same-note heading link drops the leading separator,
-    and a block reference or a `#` with nothing after it keeps the
-    written form."""
+    and a block reference displays `note > ^id` (the written alias
+    wins before this helper runs; a same-note block reference drops
+    the leading separator and displays `^id`)."""
     if "#" not in content:
         return content
     note_part, _sep, fragment = content.partition("#")
-    if fragment == "" or fragment.startswith("^"):
+    if fragment == "":
         return content
+    if fragment.startswith("^"):
+        if note_part == "":
+            return fragment
+        return note_part + " > " + fragment
     if note_part == "":
         return fragment.replace("#", " > ")
     return note_part + " > " + fragment.replace("#", " > ")
+
+
+def _wikilink_display_html(display):
+    """The display text of one wikilink as HTML: the escaped text whose
+    `==…==` pairs render as `<mark>` (the highlight the help
+    documents describe).  The other inline forms stay as written
+    text."""
+    out = []
+    pos = 0
+    while True:
+        start = display.find("==", pos)
+        if start == -1:
+            break
+        end = display.find("==", start + 2)
+        if end == -1:
+            break
+        inner = display[start + 2:end]
+        if not inner:
+            pos = end + 1
+            continue
+        out.append(_html_escape(display[pos:start]))
+        out.append("<mark>%s</mark>" % _html_escape(inner))
+        pos = end + 2
+    out.append(_html_escape(display[pos:]))
+    return "".join(out)
 
 
 def _render_wikilink_export(content, ctx):
@@ -8920,6 +8972,19 @@ def _render_wikilink_export(content, ctx):
     _kind, path_part, fragment = _classify_link_target(target_part)
     is_self_fragment = (path_part.strip() == "" and fragment != "")
     is_block_ref = fragment.startswith("^")
+    if _kind == "attach" and state == "resolved":
+        # 0.26.0: a link to an attachment rides the copied file (the
+        # fragment keeps riding the href, as the embed form does)
+        att_rel = _resolve_attachment_rel(path_part, ctx.source_rel,
+                                          ctx.vault)
+        if att_rel is not None:
+            href_rel = _relative_attachment_path(ctx.source_rel, att_rel)
+            href = _url_encode_href(href_rel + "#" + fragment) \
+                if fragment else _url_encode_path(href_rel)
+            ctx.link_counts["resolved"] += 1
+            return '<a class="wikilink" href="%s">%s</a>' % (
+                _html_escape(href, with_quote=True),
+                _wikilink_display_html(display))
     if state == "resolved" and target_rel in ctx.selection:
         if is_self_fragment:
             if is_block_ref:
@@ -8937,8 +9002,11 @@ def _render_wikilink_export(content, ctx):
             rel = _url_encode_path(_relative_html_path(
                 ctx.source_rel, target_rel, ctx.link_ext))
             if fragment and not is_block_ref:
+                # 0.26.0: a nested heading fragment anchors the last
+                # heading of the chain (`note#大#小` anchors 小)
+                last_heading = fragment.rsplit("#", 1)[-1]
                 hid = ctx.heading_ids.get(target_rel, {}).get(
-                    _fold_key(fragment), "")
+                    _fold_key(last_heading), "")
                 href = rel + "#" + hid if hid else rel
             elif is_block_ref:
                 # 0.20.0: the anchor the target page carries (the
@@ -8954,22 +9022,22 @@ def _render_wikilink_export(content, ctx):
         ctx.link_counts["resolved"] += 1
         return '<a class="wikilink" href="%s">%s</a>' % (
             _html_escape(href, with_quote=True),
-            _html_escape(display))
+            _wikilink_display_html(display))
     if state == "resolved" and target_rel not in ctx.selection:
         ctx.link_counts["outside"] += 1
         return '<span class="wikilink" data-state="outside">%s</span>' % \
-            _html_escape(display)
+            _wikilink_display_html(display)
     if state == "ambiguous":
         ctx.link_counts["ambiguous"] += 1
         return '<span class="wikilink" data-state="ambiguous">%s</span>' % \
-            _html_escape(display)
+            _wikilink_display_html(display)
     if state == "fragment_missing":
         ctx.link_counts["fragment_missing"] += 1
         return '<span class="wikilink" data-state="fragment_missing">%s</span>' \
-            % _html_escape(display)
+            % _wikilink_display_html(display)
     ctx.link_counts["broken"] += 1
     return '<span class="wikilink" data-state="broken">%s</span>' % \
-        _html_escape(display)
+        _wikilink_display_html(display)
 
 
 def _parse_image_dim(text):
@@ -8998,11 +9066,11 @@ def _render_embed_export(name, ctx, math="raw", math_stats=None,
     """Render one embed content (between ``![[`` and ``]]``) for export.
 
     With ``ctx.embeds == 'expand'``, a note embed (``![[note]]``,
-    ``![[note#heading]]``, ``![[note#^block]]``, no ``|`` alias) whose
-    expansion is allowed at this position is inlined as
-    ``<div class="embed-note">``; a cycle, a depth beyond
-    ``_EMBED_EXPAND_DEPTH`` and a missing fragment keep the
-    ``<span class="embed">`` form and are counted in
+    ``![[note#heading]]``, ``![[note#^block]]``, with or without a
+    ``|`` alias, which the expansion drops) whose expansion is allowed
+    at this position is inlined as ``<div class="embed-note">``; a
+    cycle, a depth beyond ``_EMBED_EXPAND_DEPTH`` and a missing
+    fragment keep the ``<span class="embed">`` form and are counted in
     ``ctx.embed_expand_counts``. With ``ctx.skip_attachments``, embeds of
     attachments outside ``ctx.image_exts`` keep the span form and are
     counted in ``ctx.attachments_skipped``.
@@ -9013,7 +9081,7 @@ def _render_embed_export(name, ctx, math="raw", math_stats=None,
             _html_escape(name)
     kind, _path_part, fragment = _classify_link_target(name)
     if kind == "note":
-        if ctx.embeds == "expand" and "|" not in name:
+        if ctx.embeds == "expand":
             expanded = _expand_note_embed(name, ctx, math, math_stats,
                                           allow_div)
             if expanded is not None:
@@ -9351,7 +9419,15 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None,
             j = i + 1
             while j < n and text[j] != "$":
                 j += 1
-            if j < n and j > i + 1:
+            # 0.26.0: the pair needs the Obsidian boundary rules - the
+            # content carries no blank right after the opening `$` or
+            # right before the closing one, and a digit right after the
+            # closing `$` (a currency amount such as `$5 と $10`) keeps
+            # the dollars as text
+            if j < n and j > i + 1 \
+                    and text[i + 1] not in " \t" \
+                    and text[j - 1] not in " \t" \
+                    and (j + 1 >= n or not text[j + 1].isdigit()):
                 inner = text[i + 1:j]
                 if math == "mathml":
                     r = latex_to_mathml(inner)
@@ -9642,7 +9718,8 @@ def _list_marker_kind(item):
     return "bullet-" + item.get("marker_sep", "-")
 
 
-def _html_render_list(items, seen, ctx=None, math="raw", math_stats=None):
+def _html_render_list(items, seen, ctx=None, math="raw", math_stats=None,
+                      all_lines=None):
     """Render a run of consecutive list_item nodes as HTML lines.
 
     0.24.0: a change of the marker kind (the bullet character, or the
@@ -9709,7 +9786,21 @@ def _html_render_list(items, seen, ctx=None, math="raw", math_stats=None):
         else:
             li = "%s%s" % (item_open,
                            _html_inline(content, ctx, math, math_stats))
-        if has_children:
+        extra = item.get("extra_lines")
+        if extra is not None:
+            # 0.26.0: the continuation block renders inside the item
+            stripped = [ln for ln in extra if ln.strip()]
+            base = min(len(ln) - len(ln.lstrip()) for ln in stripped)
+            dedented = "\n".join(
+                (ln[base:] if ln.strip() else "") for ln in extra)
+            extra_html = render_html_body(dedented, ctx=ctx, math=math,
+                                          math_stats=math_stats)
+            lines.append(li)
+            lines.extend(
+                ln for ln in extra_html.split("\n") if ln)
+            if not has_children:
+                lines.append("</li>")
+        elif has_children:
             lines.append(li)
         else:
             lines.append(li + "</li>")
@@ -9740,7 +9831,11 @@ def _html_table_align(row):
 
 
 def _html_table_cell(cell, ctx=None, math="raw", math_stats=None):
-    return _html_inline(cell.strip(), ctx, math, math_stats)
+    html = _html_inline(cell.strip(), ctx, math, math_stats)
+    # 0.26.0: a `<br>` inside a cell breaks the cell text (only the
+    # break tag rides through; the other angle brackets stay escaped)
+    return html.replace("&lt;br&gt;", "<br>").replace(
+        "&lt;br/&gt;", "<br>")
 
 
 def _html_render_table(node, ctx=None, math="raw", math_stats=None):
@@ -9792,6 +9887,10 @@ def _html_render_callout(node, seen, ctx=None, math="raw", math_stats=None):
     # turns the box into a details element with the title in a summary;
     # the plain callouts keep the div form
     fold = m.group(2) if m else ""
+    default_title = _CALLOUT_DEFAULT_TITLES.get(callout_type.lower())
+    if default_title is None:
+        default_title = callout_type[:1].upper() + callout_type[1:] \
+            if callout_type else callout_type
     if fold:
         open_attr = " open" if fold == "+" else ""
         out = ['<details class="callout" data-type="%s"%s>' % (
@@ -9799,12 +9898,18 @@ def _html_render_callout(node, seen, ctx=None, math="raw", math_stats=None):
         if title:
             out.append('<summary class="callout-title">%s</summary>' %
                        _html_inline(title, ctx, math, math_stats, False))
+        else:
+            out.append('<summary class="callout-title">%s</summary>' %
+                       _html_escape(default_title))
     else:
         out = ['<div class="callout" data-type="%s">' % _html_escape(
             callout_type, with_quote=True)]
         if title:
             out.append('<p class="callout-title">%s</p>' % _html_inline(
                 title, ctx, math, math_stats, False))
+        else:
+            out.append('<p class="callout-title">%s</p>' %
+                       _html_escape(default_title))
     out.extend(_html_quote_body_lines(node["lines"][1:], ctx, math,
                                       math_stats))
     out.append("</details>" if fold else "</div>")
@@ -9851,6 +9956,34 @@ def _html_quote_body_lines(lines, ctx=None, math="raw", math_stats=None):
                      "end": 0}, ctx, math, math_stats))
             i = j
             continue
+        if body and (_QUOTE_LIST_RUN_RE.match(body)
+                     or _FENCE_OPEN_RE.match(body)):
+            # 0.26.0: a run of body lines that opens with a list marker
+            # renders as a list, and a fenced code run renders as the
+            # code block form (the other body lines keep the paragraph
+            # form)
+            group = [body]
+            j = i + 1
+            while j < n:
+                gl = lines[j]
+                if not gl.startswith(">"):
+                    break
+                gb = gl[1:].lstrip()
+                if not gb or gb.startswith(">"):
+                    break
+                group.append(gb)
+                j += 1
+            run_nodes, _run_lines = _parse_document("\n".join(group))
+            rendered = None
+            if run_nodes and run_nodes[0]["type"] == "list_item":
+                rendered = _html_render_list(run_nodes, set(), ctx, math,
+                                             math_stats)
+            elif run_nodes and run_nodes[0]["type"] == "code":
+                rendered = _html_render_code(run_nodes[0], None)
+            if rendered is not None:
+                out.extend(rendered)
+                i = j
+                continue
         if body:
             out.append("<p>%s</p>" % _html_inline(body, ctx, math,
                                                  math_stats, False))
@@ -10808,6 +10941,59 @@ def _block_marker_strip(text):
     return "\n".join(out), markers, anchors
 
 
+def _attach_list_continuations(nodes, lines):
+    """Mark the continuation block of one list item (the blank line and
+    the more-indented lines after it) as the item's own content.
+
+    The item node gains `extra_lines` and the block nodes the plain
+    parse made from those lines gain `hidden`, because the exports
+    render that block inside the item.  The other readers of the parse
+    ride the plain nodes unchanged."""
+    for pos, node in enumerate(nodes):
+        if node["type"] != "list_item":
+            continue
+        bound = len(lines)
+        nesting = node["nesting"]
+        extra = []
+        first = True
+        taken = set()
+        j = node["start"]
+        while j < bound:
+            if lines[j].strip() != "":
+                break
+            k = j + 1
+            while k < bound and lines[k].strip() == "":
+                k += 1
+            if k >= bound:
+                break
+            nxt = lines[k]
+            # one content indent rides the item; a deeper block (an
+            # indented code line, as 0.24.0 shaped it) stays out
+            if _indent_units(nxt[:len(nxt) - len(nxt.lstrip())]) \
+                    != nesting + 1:
+                break
+            if _BULLET_RE.match(nxt) is not None or \
+                    _ORDERED_RE.match(nxt) is not None:
+                break
+            if not first:
+                extra.append("")
+            first = False
+            while k < bound and lines[k].strip() != "":
+                extra.append(lines[k])
+                taken.add(k)
+                k += 1
+            j = k
+        if not extra:
+            continue
+        node["extra_lines"] = extra
+        for other in nodes:
+            if other is node:
+                continue
+            span = range(other["start"] - 1, other["end"])
+            if span and all(r in taken for r in span):
+                other["hidden"] = True
+
+
 def render_html_body(text, ctx=None, *, math="raw", math_stats=None,
                      highlight=None, highlight_stats=None):
     """Render a note body to a self-contained HTML fragment.
@@ -10837,7 +11023,8 @@ def render_html_body(text, ctx=None, *, math="raw", math_stats=None,
     value keeps the plain escaped body (``None`` is the default).
     """
     norm = _normalize_text(text)
-    nodes, _ = _parse_document(norm)
+    nodes, norm_lines = _parse_document(norm)
+    _attach_list_continuations(nodes, norm_lines)
     out = []
     seen_ids = set()
     if ctx is not None and highlight is not None:
@@ -10855,13 +11042,18 @@ def render_html_body(text, ctx=None, *, math="raw", math_stats=None,
         if ntype in ("frontmatter", "comment"):
             i += 1
             continue
+        if node.get("hidden"):
+            # 0.26.0: a continuation block that rides its list item
+            # renders inside the item, so the block nodes stay out
+            i += 1
+            continue
         if ntype == "list_item":
             group = []
             while i < len(nodes) and nodes[i]["type"] == "list_item":
                 group.append(nodes[i])
                 i += 1
             out.extend(_html_render_list(group, seen_ids, ctx, math,
-                                          math_stats))
+                                          math_stats, all_lines=norm_lines))
             continue
         if ntype == "heading":
             if node.get("setext"):
@@ -11066,6 +11258,8 @@ _FOOTNOTE_CODE_SPLIT_RE = re.compile(
     re.S)
 _FOOTNOTE_BACK_ARROW = "\u21a9"
 _FOOTNOTE_DEF_SRC_RE = re.compile(r"^ {0,3}\[\^([A-Za-z0-9_-]+)\]:")
+_QUOTE_LIST_RUN_RE = re.compile(r"^(?:[-+*]|\d{1,9}[.)])\s")
+_QUOTE_LIST_RUN_RE = re.compile(r"^(?:[-+*]|\d{1,9}[.)])\s")
 
 
 def _footnote_def_split(text):
@@ -11073,11 +11267,16 @@ def _footnote_def_split(text):
     that follows a definition block opens its own paragraph - the
     renderer would otherwise fold the adjacent definitions into one
     `<p>` and the later ones would ride the first footnote's body.  An
-    indented line keeps riding the previous definition as before.  The
-    fences, the math blocks and the other verbatim ranges keep their
-    lines (the block spans ride the same parser the renderer rides).
-    Inserting an empty line only ever separates two definitions, so the
-    blank-separated source and the adjacent one render the same."""
+    indented line keeps riding the previous definition as before.
+    0.26.0: an indented block that follows a blank line after a
+    footnote definition rides the same footnote as its own paragraph
+    (the lines become further definition rows of the same id); a line
+    that follows the definition directly keeps riding the first
+    paragraph.  The fences, the math blocks and the other verbatim
+    ranges keep their lines (the block spans ride the same parser the
+    renderer rides).  Inserting an empty line only ever separates two
+    definitions, so the blank-separated source and the adjacent one
+    render the same."""
     lines = text.split("\n")
     protected = set()
     nodes, _lines = _parse_document(text)
@@ -11085,22 +11284,59 @@ def _footnote_def_split(text):
         if node["type"] in ("frontmatter", "code", "math", "comment",
                             "html"):
             protected.update(range(node["start"] - 1, node["end"]))
+    # 0.26.0: the indented-code rows that a footnote definition owns
+    # leave the protection (they become the footnote's paragraphs)
+    cont_rows = set()
+    scan_open = False
+    scan_blank = False
+    for idx, line in enumerate(lines):
+        if _FOOTNOTE_DEF_SRC_RE.match(line):
+            scan_open = True
+            scan_blank = False
+        elif line.strip() == "" and scan_open:
+            scan_blank = True
+        elif line[:1] in (" ", "\t") and scan_open and line.strip():
+            if scan_blank:
+                cont_rows.add(idx)
+        else:
+            scan_open = False
+    for node in nodes:
+        if node["type"] == "code" and node.get("indented"):
+            for idx in range(node["start"] - 1, node["end"]):
+                if idx in cont_rows:
+                    protected.discard(idx)
     out = []
     in_def = False
+    current_id = None
+    pending_cont = False
     for idx, line in enumerate(lines):
         if idx in protected:
             out.append(line)
             in_def = False
+            pending_cont = False
             continue
         m = _FOOTNOTE_DEF_SRC_RE.match(line)
         if m is not None:
             if in_def:
                 out.append("")
             in_def = True
-        elif line[:1] in (" ", "\t"):
-            pass  # an indented line keeps riding the definition block
+            current_id = m.group(1)
+            pending_cont = False
+        elif line.strip() == "" and in_def:
+            pending_cont = True
+        elif line[:1] in (" ", "\t") and in_def and line.strip() \
+                and pending_cont:
+            # 0.26.0: the indented block after a blank line rides the
+            # same footnote as its own paragraph (a second definition
+            # row of the same id)
+            out.append("")
+            out.append("[^%s]: %s" % (current_id, line.strip()))
+            continue
+        elif line[:1] in (" ", "\t") and in_def:
+            pass  # a direct continuation keeps riding (0.19.1)
         else:
             in_def = False
+            pending_cont = False
         out.append(line)
     return "\n".join(out)
 
@@ -11213,15 +11449,22 @@ def _footnote_render_pass(body):
     rendered MathML never lose a marker."""
     run = _FootnoteRun()
     kept = []
+    last_def_id = None
     for line in body.split("\n"):
         m = _FOOTNOTE_DEF_LINE_RE.match(line)
         if m is None:
             kept.append(line)
+            last_def_id = None
             continue
         if m.group(1) not in run.defs:
-            run.defs[m.group(1)] = m.group(2)
+            run.defs[m.group(1)] = [m.group(2)]
+        elif last_def_id == m.group(1):
+            # 0.26.0: the adjacent definition rows of one footnote
+            # gather as its further paragraphs
+            run.defs[m.group(1)].append(m.group(2))
         else:
             kept.append(line)  # a repeated definition stays a paragraph
+        last_def_id = m.group(1)
     body = "\n".join(kept)
     chunks = _FOOTNOTE_CODE_SPLIT_RE.split(body)
     for idx in range(0, len(chunks), 2):
@@ -11238,13 +11481,21 @@ def _footnote_render_pass(body):
             break
         for fid in pending:
             done.add(fid)
-            run.defs[fid] = _footnote_refs_html(run.defs[fid], run)
+            run.defs[fid] = [
+                _footnote_refs_html(p, run) for p in run.defs[fid]]
     if run.numbers:
         items = []
         for fid in run.numbers:
-            items.append('<li id="fn-%s">%s <a href="#fnref-%s">%s</a></li>'
-                         % (fid, run.defs[fid], fid,
-                            _FOOTNOTE_BACK_ARROW))
+            paras = run.defs[fid]
+            if len(paras) == 1:
+                items.append('<li id="fn-%s">%s <a href="#fnref-%s">%s</a></li>'
+                             % (fid, paras[0], fid,
+                                _FOOTNOTE_BACK_ARROW))
+            else:
+                items.append('<li id="fn-%s">%s <a href="#fnref-%s">%s</a></li>'
+                             % (fid,
+                                "".join("<p>%s</p>" % p for p in paras),
+                                fid, _FOOTNOTE_BACK_ARROW))
         body = body + ('<section class="footnotes"><ol>%s</ol></section>'
                        % "".join(items)) + "\n"
     counts = {"rendered": len(run.numbers),
@@ -12036,7 +12287,9 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         if src not in selected:
             continue
         for _line_no, link_type, raw_target in note["links"]:
-            if link_type != "embed":
+            # 0.26.0: the attachments a wikilink rides copy as well as
+            # the ones an embed rides
+            if link_type not in ("embed", "wikilink"):
                 continue
             if ".." in raw_target:
                 continue
@@ -12653,7 +12906,9 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
         if src not in selected:
             continue
         for _line_no, link_type, raw_target in note["links"]:
-            if link_type != "embed":
+            # 0.26.0: the attachments a wikilink rides copy as well as
+            # the ones an embed rides
+            if link_type not in ("embed", "wikilink"):
                 continue
             if ".." in raw_target:
                 continue

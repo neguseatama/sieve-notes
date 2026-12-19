@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.25.0: the export themes, the slide speaker
+"""Tests for Sieve Notes 0.26.0: the export themes, the slide speaker
 notes and the date pages."""
 
 import hashlib
@@ -62,7 +62,7 @@ VD_FILES = {
 }
 
 GOLDEN_DECK_KEEP_SHA = \
-    "17b7db646e12056a921475caa1c84950f411edfa24d63d2ed68eeef3758aaf4c"
+    "520e40085bfbd0f0ae2f33cc2fe7acdea53d5b3f3fbb4dbaa25fe8c063120980"
 GOLDEN_VD_MANIFEST = \
     "fd0e929c48f178aeecc7866d38addd9e5949ed5bf9339c6346446469d537d91e"
 GOLDEN_TEST_HTML_SHA = \
@@ -274,7 +274,9 @@ class TestSpeakerNotes(unittest.TestCase):
                              '<p class="callout-title">話すこと</p>\n'
                              '<p>最初に挨拶する。</p>\n</section>\n'
                              '<section class="slide-notes" id="notes-2">\n'
-                             '<h2>2 / 3 背景</h2>\n<p>二つ目の枚の注。</p>\n'
+                             '<h2>2 / 3 背景</h2>\n'
+                             '<p class="callout-title">Speaker</p>\n'
+                             '<p>二つ目の枚の注。</p>\n'
                              '</section>')
             self.assertEqual(style_of(notes), sieve_notes._HTML_STYLE)
 
@@ -584,7 +586,7 @@ class TestVocabularyAndDistribution(unittest.TestCase):
                         capture_output=True, encoding="utf-8")
 
                 self.assertEqual(in_wheel_cli(
-                    ["--version"]).stdout, "sieve-notes 0.25.0\n")
+                    ["--version"]).stdout, "sieve-notes 0.26.0\n")
                 with tempfile.TemporaryDirectory() as td:
                     v = make_deck(td)
                     proc = in_wheel_cli(
@@ -611,13 +613,13 @@ class TestVocabularyAndDistribution(unittest.TestCase):
 
 class TestVersion(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(sieve_notes.__version__, "0.25.0")
+        self.assertEqual(sieve_notes.__version__, "0.26.0")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.25.0"', pyproject)
+        self.assertIn('version = "0.26.0"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.25.0]"))
+        self.assertTrue(changelog.startswith("## [0.26.0]"))
         proc = run_cli(["--version"])
-        self.assertEqual(proc.stdout, "sieve-notes 0.25.0\n")
+        self.assertEqual(proc.stdout, "sieve-notes 0.26.0\n")
 
 
 if __name__ == "__main__":

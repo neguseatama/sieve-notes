@@ -67,14 +67,85 @@ ROWS = [
     ("emoji", "Emoji"),
     ("br-2space", "Hard line break (two trailing blanks)"),
     ("br-backslash", "Hard line break (trailing backslash)"),
+    ("wl-folder", "Link to a note in a folder"),
+    ("wl-extension", "Link to a note with the extension"),
+    ("wl-case", "Link to a note (a different letter case)"),
+    ("wl-non-md", "Link to an attachment"),
+    ("wl-nested-heading", "Link to a nested heading"),
+    ("wl-alias-highlight", "Link alias with a highlight"),
+    ("wl-heading-link", "Link inside a heading"),
+    ("em-alias-note", "Note embed with an alias"),
+    ("em-image-alt", "Image embed with an alt text"),
+    ("em-image-alt-size", "Image embed with an alt text and a size"),
+    ("em-nest", "Note embed inside an embed"),
+    ("list-star", "Bullet list with asterisks"),
+    ("list-plus", "Bullet list with plus signs"),
+    ("list-start3", "Numbered list starting at 3"),
+    ("list-item-code", "Code block inside a list item"),
+    ("list-item-quote", "Quote inside a list item"),
+    ("list-loose", "Loose list item (a paragraph continues)"),
+    ("task-nested", "Nested tasks"),
+    ("task-link", "Link inside a task"),
+    ("co-no-title", "Callout without a title"),
+    ("co-list", "Callout with a list"),
+    ("co-code", "Callout with a code block"),
+    ("co-type-list", "Callout types"),
+    ("co-type-alias", "Callout type aliases"),
+    ("hd-setext-eq", "Setext heading (equals)"),
+    ("hd-setext-dash", "Setext heading (dashes)"),
+    ("hd-inline", "Formatting inside a heading"),
+    ("hd-jump", "Heading level jump"),
+    ("code-tilde", "Code block with tildes"),
+    ("code-indent", "Indented code block"),
+    ("code-fence-inner", "Notation inside a code block"),
+    ("html-comment", "HTML comment (renders away)"),
+    ("math-escape", "Escaped dollar sign"),
+    ("math-currency", "Dollar amounts (not math)"),
+    ("math-multiline", "Display math with several lines"),
+    ("tb-code", "Code inside a table cell"),
+    ("tb-emph", "Formatting inside a table cell"),
+    ("tb-image", "Image inside a table cell"),
+    ("tb-br", "Line break inside a table cell"),
+    ("tb-header-only", "Table with a header only"),
+    ("fn-multi", "Footnote with several paragraphs"),
+    ("fn-twice", "Footnote referenced twice"),
+    ("fn-def-only", "Footnote definition without a reference"),
+    ("fn-ref-only", "Footnote reference without a definition"),
+    ("fm-basic", "Front matter (stays out of the body)"),
+    ("fm-nested", "Front matter with a nested value"),
+    ("fm-types", "Front matter with typed values"),
+    ("fm-unclosed", "Unclosed front matter (renders as a rule and text)"),
+    ("meta-dash-later", "Dashes later in the note"),
+    ("ch-fullwidth", "Full-width space"),
+    ("ch-zero-width", "Zero-width characters"),
+    ("ch-bare-url", "Bare URL (links)"),
+    ("ch-blank-line", "Blank line with spaces"),
 ]
 
 
 def written_form(stem):
-    """One fixture's minimal input as a table cell."""
+    """One fixture's minimal input as a table cell.
+
+    The cell wraps the written form in backticks; a form whose text
+    carries a backtick run wraps in a run one longer than the longest
+    one the text carries, so the code fences and the inline code of
+    the written form stay visible in the rendered page."""
     text = (FIXTURES / (stem + ".md")).read_text(encoding="utf-8")
     text = text.replace("|", "\\|").rstrip("\n")
-    return "<br>".join(text.split("\n"))
+    longest = 0
+    run = 0
+    for ch in text:
+        if ch == "`":
+            run += 1
+            longest = max(longest, run)
+        else:
+            run = 0
+    wrap = "`" * (longest + 1)
+    body = "<br>".join(text.split("\n"))
+    if text.startswith("`") or text.endswith("`"):
+        # the wrap run and a backtick run of the text must not fuse
+        return wrap + " " + body + " " + wrap
+    return wrap + body + wrap
 
 
 def build_page():
@@ -91,7 +162,7 @@ def build_page():
         "| --- | --- |",
     ]
     for stem, label in ROWS:
-        lines.append("| %s | `%s` |" % (label, written_form(stem)))
+        lines.append("| %s | %s |" % (label, written_form(stem)))
     lines.append("")
     return "\n".join(lines)
 

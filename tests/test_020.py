@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.25.0: the block markers, the automatic
+"""Tests for Sieve Notes 0.26.0: the block markers, the automatic
 links and the foldable callouts on the four exports, the byte
 stability of the notes without the notations, the unchanged
 observation, and the release artifacts that ship them.
@@ -123,16 +123,16 @@ class TestBlockMarkers(unittest.TestCase):
             self.assertEqual(a.split("\n"), [
                 "<h1 id=\"a\">a</h1>",
                 "<p><a class=\"wikilink\" "
-                "href=\"../ideas/plan.html#blk-blk1\">ideas/plan#^blk1</a> と "
+                "href=\"../ideas/plan.html#blk-blk1\">ideas/plan &gt; ^blk1</a> と "
                 "<span class=\"wikilink\" data-state=\"fragment_missing\">"
-                "ideas/plan#^nope</span> と <a class=\"wikilink\" "
+                "ideas/plan &gt; ^nope</span> と <a class=\"wikilink\" "
                 "href=\"../ideas/plan.html#進め方\">ideas/plan &gt; 進め方</a></p>",
                 "<p id=\"blk-blk2\">段落一</p>",
                 "<ul>",
                 "<li id=\"blk-blk3\">項目</li>",
                 "</ul>",
                 "<p><a class=\"wikilink\" href=\"a.html#blk-blk2\">"
-                "a#^blk2</a></p>",
+                "a &gt; ^blk2</a></p>",
             ])
             plan = html_body((out / "ideas" / "plan.html").read_text(
                 encoding="utf-8"))
@@ -150,8 +150,8 @@ class TestBlockMarkers(unittest.TestCase):
                 encoding="utf-8"))
             self.assertIn('<p id="blk-p1">一の段落</p>', body)
             self.assertIn('<li id="blk-i1">項目</li>', body)
-            self.assertIn('href="deck.html#blk-p1">deck#^p1</a>', body)
-            self.assertIn('href="#blk-i1">#^i1</a>', body)
+            self.assertIn('href="deck.html#blk-p1">deck &gt; ^p1</a>', body)
+            self.assertIn('href="#blk-i1">^i1</a>', body)
             slides = Path(td) / "s"
             data = export_slides(str(v), "deck.md", str(slides))
             html = (slides / "deck.slides.html").read_text(
@@ -218,7 +218,7 @@ class TestBlockMarkers(unittest.TestCase):
             # the heading carries no blk- anchor: the link keeps the
             # 0.19.1 form (the page, no fragment) and the display text
             # stays as written
-            self.assertIn('<a class="wikilink" href="d.html">d#^sec</a>',
+            self.assertIn('<a class="wikilink" href="d.html">d &gt; ^sec</a>',
                           body)
 
     def test_the_quote_marker_names_the_quote(self):
@@ -463,7 +463,7 @@ class TestByteStabilityAndObservation(unittest.TestCase):
 
 
 class TestReleaseArtifacts(unittest.TestCase):
-    """The wheel ships the 0.25.0 surface and the CHANGELOG names the
+    """The wheel ships the 0.26.0 surface and the CHANGELOG names the
     documents and the words the release carries."""
 
     @classmethod
@@ -512,7 +512,7 @@ class TestReleaseArtifacts(unittest.TestCase):
         out.mkdir(exist_ok=True)
         with zipfile.ZipFile(self.wheel) as zf:
             zf.extractall(out)
-        dist_info = list(out.glob("sieve_notes-0.25.0.dist-info"))
+        dist_info = list(out.glob("sieve_notes-0.26.0.dist-info"))
         self.assertEqual(len(dist_info), 1)
         sys.path.insert(0, str(out))
         try:
@@ -521,7 +521,7 @@ class TestReleaseArtifacts(unittest.TestCase):
             sys.modules.pop("sieve_notes_data", None)
             importlib.invalidate_caches()
             shipped = importlib.import_module("sieve_notes")
-            self.assertEqual(shipped.__version__, "0.25.0")
+            self.assertEqual(shipped.__version__, "0.26.0")
             self.assertEqual(shipped.EXPORT_FOOTNOTES, ("raw", "render"))
             # the block marker pass and the anchors
             text, markers, anchors = shipped._block_marker_strip(
