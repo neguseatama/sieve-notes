@@ -226,15 +226,19 @@ class TestEmbedsExpand(unittest.TestCase):
             html = (Path(td) / "o" / "i.html").read_text(encoding="utf-8")
             self.assertIn("<p>前 <span class=\"embed\">c</span> 後</p>", html)
 
-    def test_heading_and_alias_embeds_keep_the_span_form(self):
+    def test_heading_embed_keeps_the_span_form(self):
         with tempfile.TemporaryDirectory() as td:
             v = Path(td) / "v"
             write_vault(v, {"i.md": "# i\n\n# ![[c]]\n\n![[c|表示]]\n",
                             "c.md": "# c\n\n中身\n"})
             data = export_vault(str(v), str(Path(td) / "o"), embeds="expand")
-            self.assertEqual(data["embeds"]["expanded"], 0)
+            # 0.26.0: the alias embed transcludes the target (one
+            # expansion); the embed inside the heading line keeps the
+            # span form
+            self.assertEqual(data["embeds"]["expanded"], 1)
             html = (Path(td) / "o" / "i.html").read_text(encoding="utf-8")
             self.assertIn('<span class="embed">c</span>', html)
+            self.assertIn("中身", html)
 
     def test_aliases_follow_embed_targets(self):
         with tempfile.TemporaryDirectory() as td:

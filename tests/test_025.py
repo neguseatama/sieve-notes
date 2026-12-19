@@ -170,8 +170,11 @@ def chapter_body(book_path, stem):
 def build_fixture_vault(root):
     """The survey vault: every fixture note plus the support files."""
     root.mkdir(parents=True, exist_ok=True)
-    for support in sorted((FIXTURE_DIR / "_support").iterdir()):
-        target = root / support.name
+    for support in sorted((FIXTURE_DIR / "_support").rglob("*")):
+        if not support.is_file():
+            continue
+        target = root / support.relative_to(FIXTURE_DIR / "_support")
+        target.parent.mkdir(parents=True, exist_ok=True)
         if support.name.endswith(".md"):
             target.write_text(support.read_text(encoding="utf-8"),
                               encoding="utf-8")
@@ -248,7 +251,7 @@ class TestHeadingLinkDisplay(unittest.TestCase):
             page = (site / "a.html").read_text(encoding="utf-8")
             self.assertIn('>ノート &gt; 見出し</a>', page)
 
-    def test_the_block_reference_display_stays_as_written(self):
+    def test_the_block_reference_displays_the_note_and_the_id(self):
         with tempfile.TemporaryDirectory() as td:
             vault = Path(td) / "v"
             write_vault(vault, {"ノート.md": NOTE_MD,
@@ -258,7 +261,7 @@ class TestHeadingLinkDisplay(unittest.TestCase):
                                on_exists="overwrite")
             self.assertEqual(data["exit_code"], 0, data)
             page = (out / "a.html").read_text(encoding="utf-8")
-            self.assertIn('ノート#^abc</span>', page)
+            self.assertIn('ノート &gt; ^abc</span>', page)
 
 
 class TestNoteEmbedsTransclude(unittest.TestCase):

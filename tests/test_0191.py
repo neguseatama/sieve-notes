@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.25.0: the adjacent footnote definitions,
+"""Tests for Sieve Notes 0.26.0: the adjacent footnote definitions,
 the brace notation in math (`\\{`, `\\}`, `\\lbrace`, `\\rbrace`) and
 the release artifacts that ship them."""
 
@@ -296,7 +296,7 @@ class TestBraceNotation(unittest.TestCase):
 
 
 class TestReleaseArtifacts(unittest.TestCase):
-    """The wheel ships the 0.25.0 notation surface."""
+    """The wheel ships the 0.26.0 notation surface."""
 
     @classmethod
     def setUpClass(cls):
@@ -321,7 +321,7 @@ class TestReleaseArtifacts(unittest.TestCase):
         out.mkdir(exist_ok=True)
         with zipfile.ZipFile(self.wheel) as zf:
             zf.extractall(out)
-        dist_info = list(out.glob("sieve_notes-0.25.0.dist-info"))
+        dist_info = list(out.glob("sieve_notes-0.26.0.dist-info"))
         self.assertEqual(len(dist_info), 1)
         sys.path.insert(0, str(out))
         try:
