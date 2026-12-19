@@ -141,7 +141,7 @@ class TestSlidesCss(unittest.TestCase):
 
 class TestVersion(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(sieve_notes.__version__, "0.26.0")
+        self.assertEqual(sieve_notes.__version__, "0.26.1")
 
 
 if __name__ == "__main__":

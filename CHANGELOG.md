@@ -1,3 +1,11 @@
+## [0.26.1] - 2026-12-19
+
+### Fixed
+
+- In the epub export, a link to an attachment the book does not carry (a PDF, an audio or a video file) keeps the unresolved display again; a link to an image keeps riding the copied file.
+- A book whose note links such an attachment passes the EPUB validation with zero findings.
+- The EPUB document names the attachments the book copies (the images an embed or a link references) and the display the other attachments keep.
+
 ## [0.26.0] - 2026-12-19
 
 ### Added

@@ -232,7 +232,7 @@ class TestEmbedsExpand(unittest.TestCase):
             write_vault(v, {"i.md": "# i\n\n# ![[c]]\n\n![[c|表示]]\n",
                             "c.md": "# c\n\n中身\n"})
             data = export_vault(str(v), str(Path(td) / "o"), embeds="expand")
-            # 0.26.0: the alias embed transcludes the target (one
+            # 0.26.1: the alias embed transcludes the target (one
             # expansion); the embed inside the heading line keeps the
             # span form
             self.assertEqual(data["embeds"]["expanded"], 1)
