@@ -85,10 +85,11 @@ on the zlib version). All XML files (`container.xml`, the chapters,
 - `style.css` — the same fixed minimal CSS the HTML exports inline.
 - Images — every image attachment (`png`, `jpg`, `jpeg`, `gif`, `svg`,
   `webp`) that an embed or a link of a selected note references is
-  copied byte-identical to `OEBPS/REL`, and a link to one rides the
-  copied file. Any other attachment (a PDF, etc.) is not included: its
-  embed becomes text, its link keeps the unresolved display, and the
-  embed count is reported as `attachments_skipped`.
+  copied byte-identical to `OEBPS/REL`, and an embed of one displays
+  the copied file. A link to an attachment (an image included) keeps
+  the unresolved display. Any other attachment (a PDF, etc.) is not
+  included: its embed becomes text, and the count is reported as
+  `attachments_skipped`.
 
 ## The metadata and the cover
 

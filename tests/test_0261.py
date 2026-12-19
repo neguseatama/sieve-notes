@@ -1,8 +1,8 @@
-"""Tests for Sieve Notes 0.26.1: the book keeps the unresolved display
-for the links to the attachments it does not carry (a PDF, an audio or
-a video file), the image links keep riding the copied files, the
-single-note and the site exports keep the link form of the previous
-release, and the book of the repro vault passes epubcheck.
+"""Tests for Sieve Notes 0.26.1 and 0.26.2: the book keeps the
+unresolved display for the links to the attachments (an image
+included since 0.26.2), the embeds of the images keep displaying the
+copied files, the single-note and the site exports keep the link
+form, and the book of the repro vault passes epubcheck.
 
 Conventions:
     - One vault per test, written under a temporary directory.
@@ -59,9 +59,9 @@ class TempVaultTest(unittest.TestCase):
 
 
 class TestBookAttachmentLinkStates(TempVaultTest):
-    """The book renders a link to an attachment it does not carry as
-    the unresolved span, and a link to an image rides the copied file
-    (the image itself is in the book)."""
+    """The book renders a link to an attachment as the unresolved span
+    (an image included), and the image itself still rides the book
+    when a link or an embed references it."""
 
     def test_the_files_out_of_the_book_keep_the_span_form(self):
         vault = self.make_vault({
@@ -86,7 +86,9 @@ class TestBookAttachmentLinkStates(TempVaultTest):
         self.assertNotIn('href="doc.pdf"', chap)
         self.assertNotIn('href="tone.mp3"', chap)
         self.assertNotIn('href="clip.mp4"', chap)
-        self.assertIn('<a class="wikilink" href="a.png">a.png</a>', chap)
+        self.assertIn('<span class="wikilink" data-state="outside">'
+                      'a.png</span>', chap)
+        self.assertNotIn('href="a.png"', chap)
         with zipfile.ZipFile(book) as zf:
             names = zf.namelist()
         self.assertIn("OEBPS/a.png", names)
@@ -94,7 +96,7 @@ class TestBookAttachmentLinkStates(TempVaultTest):
         self.assertNotIn("OEBPS/tone.mp3", names)
         self.assertNotIn("OEBPS/clip.mp4", names)
 
-    def test_the_image_link_keeps_the_0260_form(self):
+    def test_the_image_link_keeps_the_span_form(self):
         vault = self.make_vault({
             "probe.md": "[[a.png]]\n",
         }, attachments={"a.png": make_png()})
@@ -102,7 +104,23 @@ class TestBookAttachmentLinkStates(TempVaultTest):
         r = export_epub(str(vault), str(book), on_exists="overwrite")
         self.assertEqual(r["exit_code"], 0, r)
         chap = chapter_body(book, "probe")
-        self.assertIn('<a class="wikilink" href="a.png">a.png</a>', chap)
+        self.assertIn('<span class="wikilink" data-state="outside">'
+                      'a.png</span>', chap)
+        self.assertNotIn('href="a.png"', chap)
+        with zipfile.ZipFile(book) as zf:
+            self.assertIn("OEBPS/a.png", zf.namelist())
+
+    def test_the_image_embed_keeps_the_0260_form(self):
+        vault = self.make_vault({
+            "probe.md": "![[a.png]]\n",
+        }, attachments={"a.png": make_png()})
+        book = Path(tempfile.mkdtemp(prefix="nt0261-b3-")) / "book.epub"
+        r = export_epub(str(vault), str(book), on_exists="overwrite")
+        self.assertEqual(r["exit_code"], 0, r)
+        chap = chapter_body(book, "probe")
+        self.assertIn('<img src="a.png" alt="a.png"/>', chap)
+        with zipfile.ZipFile(book) as zf:
+            self.assertIn("OEBPS/a.png", zf.namelist())
 
 
 class TestOtherStylesKeepTheRide(TempVaultTest):
@@ -143,8 +161,8 @@ class TestOtherStylesKeepTheRide(TempVaultTest):
 
 
 class TestBookPassesEpubcheck(TempVaultTest):
-    """The repro book (a PDF, an audio and a video link in one note)
-    passes epubcheck with zero findings."""
+    """The repro book (the links to a PDF, an audio, a video and an
+    image in one note) passes epubcheck with zero findings."""
 
     def test_the_repro_book_passes_epubcheck(self):
         try:
@@ -155,11 +173,13 @@ class TestBookPassesEpubcheck(TempVaultTest):
             self.skipTest("java not available")
         from epubcheck import EpubCheck
         vault = self.make_vault({
-            "probe.md": "[[doc.pdf]] と [[tone.mp3]] と [[clip.mp4]]\n",
+            "probe.md": "[[doc.pdf]] と [[tone.mp3]] と [[clip.mp4]] と "
+                        "[[a.png]]\n",
         }, attachments={
             "doc.pdf": b"%PDF-1.4\n%%EOF\n",
             "tone.mp3": b"ID3",
             "clip.mp4": b"\x00\x00\x00\x18ftypmp42",
+            "a.png": make_png(),
         })
         book = Path(tempfile.mkdtemp(prefix="nt0261-ec-")) / "book.epub"
         r = export_epub(str(vault), str(book), on_exists="overwrite")
