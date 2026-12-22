@@ -422,7 +422,7 @@ class T07_ExistingCommandsUnchanged(unittest.TestCase):
 
     def test_version_string(self):
         proc = run_cli(["--version"])
-        self.assertEqual(proc.stdout, "sieve-notes 0.26.2\n")
+        self.assertEqual(proc.stdout, "sieve-notes 0.27.0\n")
 
 
 class T08_HtmlFeatures(unittest.TestCase):
@@ -505,11 +505,11 @@ class T09_NewVocabularyAndVersionPins(unittest.TestCase):
     """The 0.18.0 vocabulary and version pins."""
 
     def test_version_pins(self):
-        self.assertEqual(sieve_notes.__version__, "0.26.2")
+        self.assertEqual(sieve_notes.__version__, "0.27.0")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.26.2"', pyproject)
+        self.assertIn('version = "0.27.0"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.26.2]"))
+        self.assertTrue(changelog.startswith("## [0.27.0]"))
 
     def test_new_constants(self):
         self.assertEqual(sieve_notes.DIAGNOSE_CHECKS,
@@ -528,7 +528,11 @@ class T09_NewVocabularyAndVersionPins(unittest.TestCase):
                           "orphan_note", "duplicate_name", "empty_note",
                           "skipped_file", "heading_jump", "fence_no_language",
                           "missing_front_key", "unreferenced_attachment",
-                          "duplicate_note_content"))
+                          "duplicate_note_content",
+                          "property_missing_required",
+                          "property_type_mismatch",
+                          "property_value_not_allowed",
+                          "property_key_variant"))
 
     def test_public_api(self):
         for name in ("tasks_vault", "render_html_body", "export_html"):
