@@ -61,7 +61,10 @@ def make_vault(root, files):
         if isinstance(body, bytes):
             target.write_bytes(body)
         else:
-            target.write_text(body, encoding="utf-8")
+            # write_bytes, not write_text: the Windows text mode would
+            # turn the \n of the body into \r\n, and the byte rules of
+            # these tests compare read_bytes with the text above
+            target.write_bytes(body.encode("utf-8"))
     return root
 
 
@@ -131,7 +134,10 @@ class TempVaultTest(unittest.TestCase):
         if isinstance(body, bytes):
             p.write_bytes(body)
         else:
-            p.write_text(body, encoding="utf-8")
+            # write_bytes, not write_text: the Windows text mode would
+            # turn the \n of the body into \r\n, and the byte rules of
+            # these tests compare read_bytes with the text above
+            p.write_bytes(body.encode("utf-8"))
         return p
 
 
