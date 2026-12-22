@@ -7,8 +7,13 @@ deletes a file and it never writes one.
 ```
 sieve_notes.py diagnose PATH [--format text|json] [--strict] [--no-names]
                              [--include-hidden-dirs] [--max-file-bytes N]
-                             [--max-files N]
+                             [--max-files N] [--properties] [--schema FILE]
 ```
+
+`--properties` adds the four property findings against the definition
+file (`.sieve-notes/properties.json` or `--schema FILE`); the kinds and
+the shapes are listed in `docs/properties.md`. The findings observe
+only: nothing is written and no save is refused.
 
 ## The seven finding kinds
 

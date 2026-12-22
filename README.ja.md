@@ -1,4 +1,4 @@
-# Sieve Notes v0.26.2
+# Sieve Notes v0.27.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -249,6 +249,42 @@ rewrite tagged/index.md:8 markdown_link rewritten from=../hub/plan.md to=ideas/p
 ```
 
 同梱の例の vault（`examples/vault_tags`）のタグ:
+
+ノートの先頭のメタデータ（プロパティ領域）を読むコマンドがあります。
+`props` は領域の形式と、キーごとの型と書き換えの可否を報告します。
+`--values` を付けると値の本文が出ます。例のノートは YAML の領域です:
+
+```console
+$ sieve-notes props examples/vault_props/note.md --values
+format yaml
+title string editable Trip plan
+status string editable draft
+tags list editable [japan, 2027]
+draft boolean editable true
+due date editable 2027-04-02
+```
+
+`props-inventory` は Vault 全体のキーを集計し（ノート数・型・値の上位・
+表記ゆれ）、`props-apply` はキーを安全に書き換えます。触るのは対象の
+キーの行だけで、コメントと本文はそのまま、実行は `undo` で元に戻せます。
+既定は予定の表示で、`--execute` は書き込みを行い `--undo-log FILE`
+（Vault の外）が必須です:
+
+```console
+$ sieve-notes props-apply examples/vault_props --ops ops.json --note note.md
+props-apply dry_run
+notes 1
+changed 1
+rejected 0
+note.md
+  - status: draft
+  + status: published
+```
+
+`diagnose --properties` は定義ファイル（`.sieve-notes/properties.json`）
+に対する所見を報告します（required のキーの欠落・型の不一致・許す値の
+外の値・キーの表記ゆれ）。型の一覧・操作・バイトの規則は
+`docs/properties.md` にあります。
 
 ```console
 $ sieve-notes tags examples/vault_tags
@@ -512,7 +548,7 @@ Python からは `index_vault` / `diagnose_vault` / `find_vault` /
 
 書式ごとの出所と、この版の扱いは docs の下にあります:
 `docs/formats.md`（対応する書式と公式の文書の出所）・
-`docs/vocabulary.md`（閉じた語彙と出力の契約）・
+`docs/properties.md`（ノートのプロパティ）、`docs/vocabulary.md`（閉じた語彙と出力の契約）・
 `docs/resolution.md`（リンクの解決の規則とリンクの理由）・
 `docs/convert.md`（変換の規則と性質と往復の点検）・
 `docs/graph.md`（リンク関係の図と連結成分）・
