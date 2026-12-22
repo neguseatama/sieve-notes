@@ -1,4 +1,4 @@
-# Sieve Notes v0.27.0
+# Sieve Notes v0.28.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -287,6 +287,23 @@ note.md
 外の値・キーの表記ゆれ）。型の一覧・操作・バイトの規則は
 `docs/properties.md` にあります。
 
+ノートの ` ```mermaid ` の囲みは、決定的なインライン SVG として描けます。
+閉じたフローチャートの記法は 5 つのノードの形・ラベルつきの 6 つの線・
+連鎖・`&` の束ね・5 つの向きを担い、同じ入力は常に同じバイトに描かれ、
+囲みのコード自身は変わりません。`diagram note.md` が 1 つのブロックを
+標準出力に描き、`--diagrams` が 3 つの書き出しの囲みを
+`<figure class="diagram">` に置き換え（描けない囲みは従来どおりのコード
+のまま）、`diagnose --checks mermaid` が飛ばした行の閉じた語を報告します。
+`docs/diagrams.md` の例の図:
+
+```mermaid
+flowchart LR
+A[Start] --> B{Ok?}
+B -->|yes| C(Done)
+B -->|no| D[Retry]
+D --> A
+```
+
 ```console
 $ sieve-notes tags examples/vault_tags
 notes 4
@@ -562,6 +579,7 @@ Python からは `index_vault` / `diagnose_vault` / `find_vault` /
 `docs/graph.md`（リンク関係の図と連結成分）・
 `docs/plan.md`（置き場所と並び順の計画）・
 `docs/tags.md`（タグと `tag:` 述語）・
+`docs/diagrams.md`（mermaid の囲みから SVG へ: 記法の表と語と書き出し）・
 `docs/diagnose.md`（vault の所見）・`docs/markdown-checks.md`（`diagnose --checks markdown` と `--require-key` の所見）・`docs/diagnose-checks.md`（添付と重複の所見）・`docs/aliases.md`（別名でのリンク解決）・`docs/find.md`（述語での一覧）・
 `docs/diff.md`（vault の比較）・`docs/editor.md`（エディタのための
 エンジン: 安全な読み書きと復旧と増分観測）・`docs/tokens.md`

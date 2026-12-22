@@ -1,4 +1,4 @@
-# Sieve Notes v0.27.0
+# Sieve Notes v0.28.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -364,6 +364,24 @@ file at `.sieve-notes/properties.json` (a missing required key, a wrong
 type, a value outside the allowed ones and a variant spelling).
 `docs/properties.md` documents the type list, the ops and the byte rules.
 
+The ` ```mermaid ` fence of a note draws as a deterministic inline SVG.
+The closed flowchart subset carries the five node shapes, the six link
+forms with their labels, the chains, the `&` groups and the five
+directions; the same input always renders to the same bytes, and the
+fence itself never changes. `diagram note.md` shows one block on the
+standard output, `--diagrams` replaces the fences of the three exports
+with `<figure class="diagram">` (a fence the subset cannot draw keeps
+the plain code form), and `diagnose --checks mermaid` reports the closed
+words of the lines it skips. The example figure of `docs/diagrams.md`:
+
+```mermaid
+flowchart LR
+A[Start] --> B{Ok?}
+B -->|yes| C(Done)
+B -->|no| D[Retry]
+D --> A
+```
+
 The tags of the bundled example vault (`examples/vault_tags`):
 
 ```console
@@ -679,7 +697,8 @@ check), `docs/graph.md` (the link graph and its components),
 `docs/plan.md` (the placement and order plans),
 `docs/tags.md` (the tags and the `tag:` predicate),
 `docs/properties.md` (the properties of a note: the type list, the ops
-and the byte rules), `docs/diagnose.md` (the health findings), `docs/markdown-checks.md` (the
+and the byte rules), `docs/diagrams.md` (the mermaid fence as an SVG:
+the notation table, the words and the exports), `docs/diagnose.md` (the health findings), `docs/markdown-checks.md` (the
 `diagnose --checks markdown` and `--require-key` findings),
 `docs/diagnose-checks.md` (the attachment and duplicate findings),
 `docs/aliases.md` (the alias link resolution), `docs/find.md` (the
