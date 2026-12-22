@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.27.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.28.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -128,7 +128,7 @@ import zipfile
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.27.0"
+__version__ = "0.28.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -151,7 +151,8 @@ FINDING_KINDS = ("broken_link", "ambiguous_link", "fragment_missing",
                  "missing_front_key", "unreferenced_attachment",
                  "duplicate_note_content", "property_missing_required",
                  "property_type_mismatch", "property_value_not_allowed",
-                 "property_key_variant")
+                 "property_key_variant", "mermaid_syntax_error",
+                 "mermaid_unsupported")
 LINK_REASONS = ("no_such_note", "no_such_attachment", "empty_target",
                 "no_such_block_id", "heading_missing", "block_id_missing",
                 "several_notes", "several_attachments",
@@ -209,7 +210,7 @@ RECOVERY_REJECTS = ("recovery_inside_vault",)
 RENAME_ERROR_WORDS = ("not_found", "case_only", "target_exists")
 
 # ---- 0.10.0: the markdown-checks, tasks and export-html vocabulary
-DIAGNOSE_CHECKS = ("markdown", "attachments", "duplicates")
+DIAGNOSE_CHECKS = ("markdown", "attachments", "duplicates", "mermaid")
 TASK_KINDS = ("open", "done", "other")
 EXPORT_HTML_ON_EXISTS = ("error", "overwrite", "alias")
 EXPORT_HTML_ERROR_WORDS = ("input_not_found", "not_a_directory",
@@ -2995,7 +2996,7 @@ def _self_check():
             if again_back["output_text"].encode("utf-8") != \
                     back["output_text"].encode("utf-8"):
                 return 1, "P2 fixed point mismatch"
-            for words, expected in ((FINDING_KINDS, 16), (LINK_REASONS, 9),
+            for words, expected in ((FINDING_KINDS, 18), (LINK_REASONS, 9),
                                     (NOTE_DIFF_STATES, 4),
                                     (ROUND_TRIP_RESULTS, 2),
                                     (ACTION_WORDS, 5),
@@ -3268,7 +3269,7 @@ def _self_check():
                 return 1, f"reply quote types {qtypes}"
             # ---- 0.10.0: the markdown-checks, tasks and export-html
             # vocabulary counts, plus one tasks count and one html render
-            for words, expected in ((DIAGNOSE_CHECKS, 3),
+            for words, expected in ((DIAGNOSE_CHECKS, 4),
                                     (TASK_KINDS, 3),
                                     (EXPORT_HTML_ON_EXISTS, 3),
                                     (EXPORT_HTML_ERROR_WORDS, 5)):
@@ -3330,6 +3331,92 @@ def _self_check():
                     return 1, "export_vault"
                 if "manifest_sha256" not in ev or ev["pages"] < 1:
                     return 1, "export_vault shape"
+            # ---- 0.28.0: the mermaid subset (the closed words, the
+            # deterministic SVG and the export switch)
+            for words, expected in (
+                    (MERMAID_DIRECTIONS, 5),
+                    (MERMAID_NODE_SHAPES, 5),
+                    (MERMAID_LINK_STYLES, 3),
+                    (MERMAID_ERROR_WORDS, 7),
+                    (MERMAID_NOTICE_WORDS, 8),
+                    (MERMAID_FINDING_KINDS, 2),
+                    (DIAGRAM_INPUT_WORDS, 8),
+                    (MERMAID_LANGS, 2)):
+                if len(words) != expected or len(set(words)) != expected:
+                    return 1, f"vocabulary {words[0]}"
+            for word_key, words in MERMAID_WORDS.items():
+                if sorted(words) != ["en", "ja"] or \
+                        not all(words.values()):
+                    return 1, f"mermaid words {word_key}"
+            figure_code = ("flowchart LR\n"
+                           "A[Start] --> B{Ok?}\n"
+                           "B -->|yes| C(Done)\n"
+                           "B -->|no| D[Retry]\n"
+                           "D --> A\n")
+            first = render_mermaid(figure_code)
+            second = render_mermaid(figure_code)
+            if first["errors"] or first["notices"] or \
+                    first["nodes"] != 4 or first["edges"] != 4 or \
+                    first["svg"] != second["svg"]:
+                return 1, "mermaid figure"
+            svg = first["svg"]
+            if svg.count('class="node"') != 4 or \
+                    svg.count('class="edge"') != 4 or \
+                    svg.count('class="edge-label"') != 2 or \
+                    svg.count("<polygon") != 1:
+                return 1, "mermaid svg classes"
+            english = render_mermaid(figure_code, lang="en")
+            if 'aria-label="diagram with 4 nodes and 4 edges"' \
+                    not in english["svg"]:
+                return 1, "mermaid aria"
+            flat = render_mermaid("graph TD\nA --> B\nsubgraph S\n"
+                                  "B --> C\nend\nstyle A fill:#f00\n")
+            if flat["errors"] or flat["nodes"] != 3 or \
+                    flat["edges"] != 2 or \
+                    [(n["kind"], n["line"]) for n in flat["notices"]] != \
+                    [("unsupported_subgraph", 3),
+                     ("unsupported_style", 6)]:
+                return 1, "mermaid notices"
+            for broken_code, word in (
+                    ("flowchart LR\nA -->\n", "bad_edge"),
+                    ("A --> B\n", "missing_header"),
+                    ("sequenceDiagram\nA->>B: hi\n",
+                     "unsupported_diagram_type"),
+                    ("flowchart LR\nA[開く\n", "unclosed_label")):
+                failed = render_mermaid(broken_code)
+                if failed["svg"] is not None or \
+                        failed["errors"][0]["word"] != word:
+                    return 1, f"mermaid {word}"
+            note_text = ("# page\n\n```mermaid\nflowchart TD\n"
+                         "A --> B\n```\n\nmore\n\n~~~mermaid\n"
+                         "graph TD\nX --> Y\n~~~\n")
+            blocks = find_mermaid_blocks(note_text)
+            if [b["index"] for b in blocks] != [1, 2] or \
+                    blocks[0]["start"] != 3 or blocks[1]["start"] != 10:
+                return 1, "mermaid blocks"
+            write_vault_files(root, {
+                "diagram-check.md": ("```mermaid\nflowchart TD\n"
+                                     "A --> B\n```\n"),
+            })
+            with tempfile.TemporaryDirectory() as hd:
+                out_root = Path(hd)
+                exp = export_html(str(root), "diagram-check.md",
+                                  str(out_root), diagrams=True)
+                if exp.get("error"):
+                    return 1, "export diagrams"
+                page = (out_root / "diagram-check.html").read_bytes()
+                if b'<figure class="diagram">' not in page or \
+                        b"<svg" not in page:
+                    return 1, "export diagrams figure"
+                plain_root = Path(str(out_root) + "-plain")
+                exp2 = export_html(str(root), "diagram-check.md",
+                                   str(plain_root))
+                if exp2.get("error"):
+                    return 1, "export diagrams plain"
+                plain = (plain_root / "diagram-check.html").read_bytes()
+                if b'<figure class="diagram">' in plain or \
+                        b'language-mermaid' not in plain:
+                    return 1, "export diagrams off"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -4619,6 +4706,1093 @@ def graph_vault(path, *, view="links", fmt="svg", scope=None, depth=None,
     return out
 
 
+# ---------------------------------------------- 0.28.0: the mermaid subset
+#
+# The ` ```mermaid ` fence of a note (or a bare text of mermaid code)
+# carries a closed subset of the flowchart grammar: one header line, the
+# five node shapes, the six link forms with their labels, chains, `&`
+# groups, `%%` comment lines and `;` separators.  The subset renders to a
+# deterministic inline SVG: no script, no foreignObject, no external
+# reference, no timestamp, no randomness, and every coordinate carries
+# one decimal.  A form outside the subset is a closed word: the error
+# words stop the render (no SVG), the notice words skip one line (or
+# fall back to a plainer form) and the render continues.  See
+# docs/diagrams.md.
+
+MERMAID_DIRECTIONS = ("td", "tb", "bt", "lr", "rl")
+MERMAID_NODE_SHAPES = ("square", "round", "stadium", "diamond", "circle")
+MERMAID_LINK_STYLES = ("solid", "dotted", "thick")
+# the diagram type words the subset does not carry (the header check)
+MERMAID_DIAGRAM_TYPE_WORDS = (
+    "sequenceDiagram", "classDiagram", "stateDiagram", "stateDiagram-v2",
+    "erDiagram", "journey", "gantt", "pie", "mindmap", "timeline",
+    "zenuml", "sankey", "xychart", "quadrantChart", "requirementDiagram",
+    "gitGraph", "block-beta", "flowchart-v2", "C4Context", "C4Container",
+)
+MERMAID_ERROR_WORDS = ("missing_header", "bad_direction", "unclosed_label",
+                       "bad_edge", "bad_node", "too_large",
+                       "unsupported_diagram_type")
+MERMAID_NOTICE_WORDS = ("unsupported_subgraph", "unsupported_style",
+                        "unsupported_click", "unsupported_shape",
+                        "unsupported_link_type", "unsupported_directive",
+                        "unsupported_label_markup", "self_loop_skipped")
+MERMAID_LIMIT_NODES = 200
+MERMAID_LIMIT_EDGES = 400
+MERMAID_LIMIT_TEXT = 200
+MERMAID_TEXT_HALF = 8        # the width of one halfwidth character
+MERMAID_TEXT_FULL = 14       # the width of one fullwidth character
+MERMAID_TEXT_LINE = 20       # the height of one label line
+MERMAID_BOX_PAD_X = 16       # one side of a box
+MERMAID_BOX_PAD_Y = 12       # one side of a box
+MERMAID_LAYER_GAP = 72       # the room between two layers
+MERMAID_NODE_GAP = 40        # the room between the boxes of one layer
+MERMAID_CANVAS_MARGIN = 8    # the free border of the SVG canvas
+MERMAID_FINDING_KINDS = ("mermaid_syntax_error", "mermaid_unsupported")
+# the fixed human words (the `--lang` vocabulary, closed)
+MERMAID_WORDS = {
+    "aria": {"ja": "ノード %d、線 %d の図", "en": "diagram with %d nodes "
+             "and %d edges"},
+    "note": {"ja": "%d 行は描いていません", "en": "%d line(s) are not drawn"},
+}
+MERMAID_LANGS = ("ja", "en")
+
+# the fullwidth ranges of the fixed width table (the table does not read
+# `unicodedata`, so the widths never move with the Python build)
+_MERMAID_FULLWIDTH_RANGES = (
+    (0x1100, 0x115F), (0x2E80, 0x303E), (0x3041, 0x33FF), (0x3400, 0x4DBF),
+    (0x4E00, 0x9FFF), (0xA000, 0xA4CF), (0xAC00, 0xD7A3), (0xF900, 0xFAFF),
+    (0xFE30, 0xFE4F), (0xFF00, 0xFF60), (0xFFE0, 0xFFE6),
+    (0x1B000, 0x1B2FF), (0x20000, 0x2FFFD),
+)
+
+_MERMAID_HEADER_RE = re.compile(r"^(flowchart|graph)(?:\s+(\S+))?\s*$")
+_MERMAID_ID_RE = re.compile(r"[A-Za-z0-9_]+")
+_MERMAID_OPENERS = {"[": "]", "(": ")", "{": "}",
+                    "[[": "]]", "([": "])", "((": "))", "{{": "}}",
+                    "[/": "/]", "[\\": "\\]", "[(": ")]", ">": "]"}
+_MERMAID_UNSUPPORTED_OPENERS = {"[[", "{{", "[/", "[\\", "[("}
+_MERMAID_OPENER_CHARS = "[({>"
+
+_MERMAID_BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
+_MERMAID_TAG_RE = re.compile(r"<[^<>]*>")
+
+
+def _mermaid_char_width(ch):
+    """The fixed width of one character: 14 for the fullwidth table, 8
+    for everything else."""
+    point = ord(ch)
+    for low, high in _MERMAID_FULLWIDTH_RANGES:
+        if low <= point <= high:
+            return MERMAID_TEXT_FULL
+    return MERMAID_TEXT_HALF
+
+
+def _mermaid_text_width(lines):
+    """The widest label line in pixels (the fixed table, never a font)."""
+    width = 0
+    for line in lines:
+        width = max(width, sum(_mermaid_char_width(ch) for ch in line))
+    return width
+
+
+def find_mermaid_blocks(text):
+    """The ` ```mermaid ` fenced blocks of one note (the `~~~` fences
+    ride the same rule through the block parser).
+
+    Returns one dict per block in order: `index` (1-based), `start` and
+    `end` (the 1-based note lines of the opening and the closing fence)
+    and `body` (the lines between the fences).  The line numbers of the
+    notices and the errors are 1-based inside `body`; the note line of
+    one code line is `start + line`."""
+    out = []
+    nodes, _ = _parse_document(_normalize_text(text))
+    for node in nodes:
+        if node["type"] != "code" or node.get("indented"):
+            continue
+        m = _FENCE_OPEN_RE.match(node["lines"][0])
+        if not m:
+            continue
+        info = m.group(2).strip().split()
+        if not info or info[0] != "mermaid":
+            continue
+        body = "\n".join(node["lines"][1:-1])
+        out.append({"index": len(out) + 1, "start": node["start"],
+                    "end": node["end"], "body": body})
+    return out
+
+
+class _MermaidParse:
+    """The mutable state of one mermaid parse."""
+
+    def __init__(self):
+        self.node_order = []          # the ids in the order they appear
+        self.nodes = {}               # id -> {"lines", "shape"}
+        self.edges = []               # {"src", "dst", "style", "arrow",
+                                      #  "label"}
+        self.notices = []             # {"kind", "line"}
+        self.errors = []              # {"word", "line"}
+        self.noticed = set()          # (kind, line) already carried
+        self.direction = "td"
+
+    def notice(self, kind, line):
+        if (kind, line) not in self.noticed:
+            self.noticed.add((kind, line))
+            self.notices.append({"kind": kind, "line": line})
+
+    def error(self, word, line):
+        if not self.errors:
+            self.errors.append({"word": word, "line": line})
+
+    def node(self, node_id, lines, shape, line):
+        """Define (or redefine) one node; the later explicit definition
+        wins, a bare reappearance keeps the old one."""
+        if node_id not in self.nodes:
+            self.node_order.append(node_id)
+            self.nodes[node_id] = {"lines": lines, "shape": shape}
+            if len(self.nodes) > MERMAID_LIMIT_NODES:
+                self.error("too_large", line)
+                return False
+        elif lines is not None:
+            self.nodes[node_id] = {"lines": lines, "shape": shape}
+        return True
+
+    def edge(self, src, dst, style, arrow, label, line):
+        if src == dst:
+            self.notice("self_loop_skipped", line)
+            return True
+        if len(self.edges) >= MERMAID_LIMIT_EDGES:
+            self.error("too_large", line)
+            return False
+        self.edges.append({"src": src, "dst": dst, "style": style,
+                           "arrow": arrow, "label": label})
+        return True
+
+
+def _mermaid_label_lines(text, st, line):
+    """The label lines of one text: `<br>` splits, the other markup
+    stays as characters (one `unsupported_label_markup` notice per
+    line).  None when the text is over the limit."""
+    if len(text) > MERMAID_LIMIT_TEXT:
+        st.error("too_large", line)
+        return None
+    for m in _MERMAID_TAG_RE.finditer(text):
+        if _MERMAID_BR_RE.fullmatch(m.group(0)):
+            continue
+        st.notice("unsupported_label_markup", line)
+        break
+    if "`" in text:
+        st.notice("unsupported_label_markup", line)
+    # the split carries the text between the `<br>` forms; the other
+    # markup stays as characters
+    return _MERMAID_BR_RE.split(text)
+
+
+def _mermaid_scan_text(s, pos, closer, quoted):
+    """Scan one label text to its closer.  Returns (text, end, error):
+    the error word is set when the label never closes."""
+    n = len(s)
+    if quoted:
+        end = s.find('"', pos)
+        if end == -1:
+            return None, n, "unclosed_label"
+        return s[pos:end], end + 1, None
+    end = s.find(closer, pos)
+    if end == -1:
+        return None, n, "unclosed_label"
+    return s[pos:end], end + len(closer), None
+
+
+def _mermaid_node_spec(s, pos, st, line):
+    """Parse one node specification at `pos`.
+
+    Returns (node_id, end, error).  The shape opens carry the closed
+    forms; any other opener is `unsupported_shape` and the node draws
+    as a square.  A `bad_node` result only names the defect: the caller
+    records it (an id where a link belongs is `bad_edge`)."""
+    n = len(s)
+    m = _MERMAID_ID_RE.match(s, pos)
+    if m is None or m.start() != pos:
+        return None, pos, "bad_node"
+    node_id = m.group(0)
+    pos = m.end()
+    if pos >= n or s[pos] not in _MERMAID_OPENER_CHARS:
+        # a bare id: the reappearance keeps the existing definition
+        if not st.node(node_id, None, None, line):
+            return None, pos, "too_large"
+        if s.startswith(":::", pos):
+            # the inline class assignment rides the style words
+            st.notice("unsupported_style", line)
+            m2 = re.match(r"[A-Za-z0-9_-]+", s[pos + 3:])
+            pos += 3 + (m2.end() if m2 else 0)
+        return node_id, pos, None
+    ch = s[pos]
+    two = s[pos:pos + 2]
+    if ch == ">":
+        # the arrow shape `>text]` draws as a square
+        st.notice("unsupported_shape", line)
+        closer, shape, step = "]", "square", 1
+    elif two in _MERMAID_UNSUPPORTED_OPENERS:
+        st.notice("unsupported_shape", line)
+        closer, shape, step = _MERMAID_OPENERS[two], "square", 2
+    elif two in ("([", "(("):
+        closer = _MERMAID_OPENERS[two]
+        shape = "stadium" if two == "([" else "circle"
+        step = 2
+    else:
+        closer = _MERMAID_OPENERS[ch]
+        shape = {"[": "square", "(": "round", "{": "diamond"}[ch]
+        step = 1
+    pos += step
+    quoted = pos < n and s[pos] == '"'
+    if quoted:
+        pos += 1
+    text, pos, err = _mermaid_scan_text(s, pos, closer, quoted)
+    if err is not None:
+        st.error(err, line)
+        return None, pos, err
+    if quoted:
+        if s[pos:pos + len(closer)] != closer:
+            st.error("bad_node", line)
+            return None, pos, "bad_node"
+        pos += len(closer)
+    lines = _mermaid_label_lines(text, st, line)
+    if lines is None:
+        return None, pos, "too_large"
+    if not st.node(node_id, lines, shape, line):
+        return None, pos, "too_large"
+    if s.startswith(":::", pos):
+        # the inline class assignment rides the style words
+        st.notice("unsupported_style", line)
+        m2 = re.match(r"[A-Za-z0-9_-]+", s[pos + 3:])
+        pos += 3 + (m2.end() if m2 else 0)
+    return node_id, pos, None
+
+
+_MERMAID_LINK_CHARS = "->=~|"
+
+
+def _mermaid_link_token(s, pos, st, line):
+    """Parse one link form at `pos`.
+
+    Returns (link, end, error) where the link carries `style`, `arrow`
+    and `label` (the label lines or None).  The four forms outside the
+    subset (`<-->`, `o--o`, `x--x`, `~~~`) draw as the solid arrow and
+    carry `unsupported_link_type`."""
+    n = len(s)
+    if s.startswith("<-->", pos):
+        st.notice("unsupported_link_type", line)
+        return {"style": "solid", "arrow": True, "label": None}, pos + 4, None
+    if s.startswith("o--o", pos) or s.startswith("x--x", pos) or \
+            s.startswith("~~~", pos):
+        st.notice("unsupported_link_type", line)
+        end = pos + (4 if s[pos] in "ox" else 3)
+        return {"style": "solid", "arrow": True, "label": None}, end, None
+    if s.startswith("-.->", pos):
+        return {"style": "dotted", "arrow": True, "label": None}, pos + 4, None
+    if s.startswith("-.-", pos):
+        return {"style": "dotted", "arrow": False, "label": None}, pos + 3, None
+    if s.startswith("-.", pos):
+        idx = s.find(".->", pos + 2)
+        if idx == -1:
+            st.error("bad_edge", line)
+            return None, pos, "bad_edge"
+        lines = _mermaid_label_lines(s[pos + 2:idx].strip(), st, line)
+        if lines is None:
+            return None, idx + 3, "too_large"
+        return {"style": "dotted", "arrow": True, "label": lines}, \
+            idx + 3, None
+    m = re.match(r"={2,}>", s[pos:])
+    if m:
+        return {"style": "thick", "arrow": True, "label": None}, \
+            pos + m.end(), None
+    if s.startswith("==", pos) and pos + 2 < n and s[pos + 2] not in "=>":
+        idx = s.find("==>", pos + 2)
+        if idx == -1:
+            st.error("bad_edge", line)
+            return None, pos, "bad_edge"
+        lines = _mermaid_label_lines(s[pos + 2:idx].strip(), st, line)
+        if lines is None:
+            return None, idx + 3, "too_large"
+        return {"style": "thick", "arrow": True, "label": lines}, \
+            idx + 3, None
+    m = re.match(r"={2,}", s[pos:])
+    if m:
+        return {"style": "thick", "arrow": False, "label": None}, \
+            pos + m.end(), None
+    m = re.match(r"-{2,}>", s[pos:])
+    if m:
+        return {"style": "solid", "arrow": True, "label": None}, \
+            pos + m.end(), None
+    if s.startswith("--", pos) and pos + 2 < n and s[pos + 2] not in "->":
+        idx = s.find("-->", pos + 2)
+        if idx == -1:
+            st.error("bad_edge", line)
+            return None, pos, "bad_edge"
+        lines = _mermaid_label_lines(s[pos + 2:idx].strip(), st, line)
+        if lines is None:
+            return None, idx + 3, "too_large"
+        return {"style": "solid", "arrow": True, "label": lines}, \
+            idx + 3, None
+    m = re.match(r"-{2,}", s[pos:])
+    if m:
+        return {"style": "solid", "arrow": False, "label": None}, \
+            pos + m.end(), None
+    st.error("bad_edge", line)
+    return None, pos, "bad_edge"
+
+
+def _mermaid_pipe_label(s, pos, st, line):
+    """The `|text|` label after one link token.  Returns (lines, end,
+    error)."""
+    if pos < len(s) and s[pos] == '"':
+        end = s.find('"', pos + 1)
+        if end == -1:
+            st.error("unclosed_label", line)
+            return None, len(s), "unclosed_label"
+        text = s[pos + 1:end]
+        pos = end + 1
+        if pos >= len(s) or s[pos] != "|":
+            st.error("unclosed_label", line)
+            return None, pos, "unclosed_label"
+        pos += 1
+        lines = _mermaid_label_lines(text, st, line)
+    else:
+        end = s.find("|", pos)
+        if end == -1:
+            st.error("unclosed_label", line)
+            return None, len(s), "unclosed_label"
+        lines = _mermaid_label_lines(s[pos:end].strip(), st, line)
+        pos = end + 1
+    if lines is None:
+        return None, pos, "too_large"
+    return lines, pos, None
+
+
+def _mermaid_chain(s, pos, st, line):
+    """Parse one statement as a chain: node groups joined by links.
+
+    Returns (error, end): the error word or None.  The `&` joins the
+    node group on one side of a link, so `A & B --> C & D` carries four
+    edges."""
+    n = len(s)
+    left = None
+    link = None
+    while True:
+        ids = []
+        while True:
+            while pos < n and s[pos] in " \t":
+                pos += 1
+            if link is not None and pos >= n:
+                st.error("bad_edge", line)
+                return "bad_edge", pos
+            node_id, pos, err = _mermaid_node_spec(s, pos, st, line)
+            if err is not None:
+                if err == "bad_node" and pos < n and \
+                        s[pos] in _MERMAID_LINK_CHARS:
+                    err = "bad_edge"
+                st.error(err, line)
+                return err, pos
+            ids.append(node_id)
+            while pos < n and s[pos] in " \t":
+                pos += 1
+            if pos < n and s[pos] == "&":
+                pos += 1
+                continue
+            break
+        if link is not None and left is not None:
+            for a in left:
+                for b in ids:
+                    if not st.edge(a, b, link["style"], link["arrow"],
+                                   link["label"], line):
+                        return "too_large", pos
+        left = ids
+        while pos < n and s[pos] in " \t":
+            pos += 1
+        if pos >= n:
+            return None, pos
+        link, pos, err = _mermaid_link_token(s, pos, st, line)
+        if err is not None:
+            return err, pos
+        while pos < n and s[pos] in " \t":
+            pos += 1
+        if pos < n and s[pos] == "|":
+            lines, pos, err = _mermaid_pipe_label(s, pos + 1, st, line)
+            if err is not None:
+                return err, pos
+            link = dict(link)
+            link["label"] = lines
+
+
+def _mermaid_statement(stmt, st, line):
+    """Parse one statement (the piece between two `;`).  Returns the
+    error word or None; the unsupported lines carry their notice and
+    ride on."""
+    s = stmt.strip()
+    if not s:
+        return None
+    head = s.split(None, 1)[0]
+    if head == "end":
+        return None
+    if head == "subgraph":
+        st.notice("unsupported_subgraph", line)
+        return None
+    if head in ("style", "classDef", "class", "linkStyle"):
+        st.notice("unsupported_style", line)
+        return None
+    if head == "click":
+        st.notice("unsupported_click", line)
+        return None
+    if head == "direction":
+        # a direction line only means something inside a subgraph, and
+        # the flatten keeps nothing of it
+        return None
+    err, _pos = _mermaid_chain(s, 0, st, line)
+    return err
+
+
+def _mermaid_split_statements(line):
+    """Split one code line on `;` (the `;` inside quotes or a shape
+    stays in the text)."""
+    parts = []
+    buf = []
+    depth = 0
+    quoted = False
+    for ch in line:
+        if quoted:
+            buf.append(ch)
+            if ch == '"':
+                quoted = False
+            continue
+        if ch == '"':
+            quoted = True
+            buf.append(ch)
+            continue
+        if ch in "[({":
+            depth += 1
+        elif ch in "])}":
+            depth = max(0, depth - 1)
+        elif ch == ";" and depth == 0:
+            parts.append("".join(buf))
+            buf = []
+            continue
+        buf.append(ch)
+    parts.append("".join(buf))
+    return parts
+
+
+def _mermaid_parse(text):
+    """Parse one mermaid code text under the closed subset.
+
+    Returns the state: `nodes` (id -> {"lines", "shape"}), `node_order`
+    (the ids in the order they appear), `edges`, `notices`, `errors`
+    (the first fatal error only) and `direction`.  The fatal error stops
+    the walk; the notices ride."""
+    st = _MermaidParse()
+    lines = _normalize_text(text).split("\n")
+    started = False
+    for idx, raw in enumerate(lines, 1):
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("%%"):
+            if line.startswith("%%{"):
+                st.notice("unsupported_directive", idx)
+            continue
+        if not started:
+            m = _MERMAID_HEADER_RE.match(line)
+            if m is None:
+                head = line.split(None, 1)[0]
+                if head in MERMAID_DIAGRAM_TYPE_WORDS:
+                    st.error("unsupported_diagram_type", idx)
+                else:
+                    st.error("missing_header", idx)
+                return st
+            direction = (m.group(2) or "td").lower()
+            if direction == "tb":
+                direction = "td"
+            if direction not in MERMAID_DIRECTIONS:
+                st.error("bad_direction", idx)
+                return st
+            st.direction = direction
+            started = True
+            continue
+        for stmt in _mermaid_split_statements(line):
+            err = _mermaid_statement(stmt, st, idx)
+            if err is not None:
+                return st
+    if not started:
+        st.error("missing_header", 1)
+    return st
+
+
+def render_mermaid(text, lang="ja"):
+    """Render one mermaid code text under the closed subset.
+
+    Returns {"svg", "notices", "errors", "nodes", "edges"}: the `svg`
+    is None when an error word stopped the render, `notices` and
+    `errors` carry the closed words with the 1-based line inside the
+    code, and `nodes`/`edges` are the counts.  `lang` is `ja` or `en`
+    and picks the fixed words of the SVG label."""
+    if lang not in MERMAID_LANGS:
+        raise ValueError("unknown language")
+    st = _mermaid_parse(text)
+    result = {"svg": None, "notices": st.notices, "errors": st.errors,
+              "nodes": len(st.nodes), "edges": len(st.edges)}
+    if st.errors:
+        return result
+    result["svg"] = _mermaid_svg(st, lang)
+    return result
+
+
+def _mermaid_back_edges(st):
+    """The edges the layering runs against: the depth-first back edges.
+
+    The walk starts at the nodes without an incoming edge (in the order
+    they appear) and then visits every unvisited node in that order; an
+    edge that runs back into the current walk is a back edge, and the
+    layering runs it the other way (the SVG still draws the original
+    direction)."""
+    outgoing = {nid: [] for nid in st.node_order}
+    for i, edge in enumerate(st.edges):
+        outgoing[edge["src"]].append(i)
+    color = {}
+    back = set()
+
+    def walk(nid):
+        color[nid] = 1
+        for i in outgoing[nid]:
+            dst = st.edges[i]["dst"]
+            state = color.get(dst)
+            if state == 1:
+                back.add(i)
+            elif state is None:
+                walk(dst)
+        color[nid] = 2
+
+    roots = [nid for nid in st.node_order
+             if not any(e["dst"] == nid for e in st.edges)]
+    for nid in roots + [nid for nid in st.node_order if nid not in color]:
+        if nid not in color:
+            walk(nid)
+    return back
+
+
+def _mermaid_layers(st, back):
+    """The layer of every node: the sources sit in layer 0 and a node
+    sits one under the deepest of its incoming non-back edges."""
+    preds = {nid: [] for nid in st.node_order}
+    for i, edge in enumerate(st.edges):
+        if i not in back:
+            preds[edge["dst"]].append(edge["src"])
+    memo = {}
+
+    def lay(nid):
+        if nid not in memo:
+            best = 0
+            for src in preds[nid]:
+                best = max(best, lay(src) + 1)
+            memo[nid] = best
+        return memo[nid]
+
+    for nid in st.node_order:
+        lay(nid)
+    return memo
+
+
+def _mermaid_order(st, back, layer, max_layer):
+    """The order of the nodes inside one layer: the appearance order is
+    the starting value, and four round trips of the top-down and the
+    bottom-up barycenter method reorder it (ties stay in the appearance
+    order)."""
+    from fractions import Fraction
+    appearance = {nid: i for i, nid in enumerate(st.node_order)}
+    rows = [[nid for nid in st.node_order if layer[nid] == l]
+            for l in range(max_layer + 1)]
+    neighbours = {nid: [] for nid in st.node_order}
+    for i, edge in enumerate(st.edges):
+        neighbours[edge["src"]].append(edge["dst"])
+        neighbours[edge["dst"]].append(edge["src"])
+
+    def sweep(rows, order, offset):
+        """One pass over the layers in `order`, ordering every layer
+        against the positions of its neighbours in the layer `offset`
+        steps away."""
+        for l in order:
+            positions = {nid: i for i, nid in enumerate(rows[l + offset])}
+            keyed = []
+            for i, nid in enumerate(rows[l]):
+                spots = [positions[n] for n in neighbours[nid]
+                         if n in positions]
+                if spots:
+                    bary = Fraction(sum(spots), len(spots))
+                else:
+                    bary = Fraction(i)
+                keyed.append((bary, appearance[nid], nid))
+            keyed.sort()
+            rows[l] = [nid for _b, _a, nid in keyed]
+        return rows
+
+    for _round in range(4):
+        rows = sweep(rows, range(1, max_layer + 1), -1)
+        rows = sweep(rows, range(max_layer - 1, -1, -1), 1)
+    return rows
+
+
+def _mermaid_free_channels(boxes, extent):
+    """The centers of the horizontal gaps the boxes of one layer leave
+    free (inside the layer, left of the first box and right of the
+    last)."""
+    spans = sorted((b[0], b[0] + b[2]) for b in boxes)
+    spots = []
+    if not spans:
+        return [extent / 2.0]
+    if spans[0][0] > 0:
+        spots.append(spans[0][0] / 2.0)
+    for prev, nxt in zip(spans, spans[1:]):
+        spots.append((prev[1] + nxt[0]) / 2.0)
+    if spans[-1][1] < extent:
+        spots.append((spans[-1][1] + extent) / 2.0)
+    return spots
+
+
+def _mermaid_route(edge, boxes_by_id, layer_of, band_bottom, mid, rows,
+                   extent):
+    """The polyline of one edge in the TD space (before the transform).
+
+    Adjacent layers run through the gap between the two bands; the
+    layers farther apart cross every band between at a free channel, so
+    no run goes over a box.  An edge inside one layer runs through the
+    gap under the band (under the last band the canvas grows)."""
+    src = boxes_by_id[edge["src"]]
+    dst = boxes_by_id[edge["dst"]]
+    ls = layer_of[src[4]]
+    ld = layer_of[dst[4]]
+    scx = src[0] + src[2] / 2.0
+    dcx = dst[0] + dst[2] / 2.0
+    if ls == ld:
+        run_y = band_bottom[ls] + MERMAID_LAYER_GAP / 2.0
+        return [(scx, src[1] + src[3]), (scx, run_y),
+                (dcx, run_y), (dcx, dst[1] + dst[3])], run_y
+    if ld > ls:
+        points = [(scx, src[1] + src[3]), (scx, mid[ls])]
+        for b in range(ls + 1, ld):
+            spots = _mermaid_free_channels(
+                [boxes_by_id[nid] for nid in rows[b]], extent)
+            want = (scx + dcx) / 2.0
+            chan = min(spots, key=lambda c: (abs(c - want), c))
+            points.append((chan, mid[b - 1]))
+            points.append((chan, mid[b]))
+        points.append((dcx, mid[ld - 1]))
+        points.append((dcx, dst[1]))
+        return points, None
+    points = [(scx, src[1]), (scx, mid[ls - 1])]
+    for b in range(ls - 1, ld, -1):
+        spots = _mermaid_free_channels(
+            [boxes_by_id[nid] for nid in rows[b]], extent)
+        want = (scx + dcx) / 2.0
+        chan = min(spots, key=lambda c: (abs(c - want), c))
+        points.append((chan, mid[b]))
+        points.append((chan, mid[b - 1]))
+    points.append((dcx, mid[ld]))
+    points.append((dcx, dst[1] + dst[3]))
+    return points, None
+
+
+def _mermaid_layout(st, swap):
+    """The abstract layout of one parsed diagram: the `within` axis
+    carries the boxes of one layer and the `layer` axis carries the
+    layers (the TD space).  With `swap` (the `lr` and the `rl`) the
+    box extents ride the other way: the layer axis then carries the
+    text width.
+
+    Returns (boxes_by_id, layer_of, rows, band_bottom, mid,
+    extent_within, extent_layer, points, grow) where the boxes carry
+    (within, layer, du, dv, node_id) and `points` carries the edge
+    polylines in the edge order."""
+    back = _mermaid_back_edges(st)
+    layer = _mermaid_layers(st, back)
+    max_layer = max(layer.values()) if layer else 0
+    rows = _mermaid_order(st, back, layer, max_layer)
+    boxes_by_id = {}
+    for nid in st.node_order:
+        spec = st.nodes[nid]
+        lines = spec["lines"] if spec["lines"] is not None else [nid]
+        shape = spec["shape"] or "square"
+        width = _mermaid_text_width(lines) + 2 * MERMAID_BOX_PAD_X
+        height = len(lines) * MERMAID_TEXT_LINE + 2 * MERMAID_BOX_PAD_Y
+        if swap:
+            du, dv = float(height), float(width)
+        else:
+            du, dv = float(width), float(height)
+        boxes_by_id[nid] = [0.0, 0.0, du, dv, nid, lines, shape]
+    layer_of = {}
+    band_h = []
+    for l in range(max_layer + 1):
+        band_h.append(max(boxes_by_id[nid][3] for nid in rows[l]))
+        for nid in rows[l]:
+            layer_of[nid] = l
+    band_top = []
+    band_bottom = []
+    v = 0.0
+    for l in range(max_layer + 1):
+        band_top.append(v)
+        band_bottom.append(v + band_h[l])
+        v = band_bottom[l] + MERMAID_LAYER_GAP
+    extent_layer = band_bottom[-1] if band_bottom else 0.0
+    mid = {}
+    for l in range(max_layer):
+        mid[l] = band_bottom[l] + MERMAID_LAYER_GAP / 2.0
+    for l in range(max_layer + 1):
+        u = 0.0
+        for nid in rows[l]:
+            box = boxes_by_id[nid]
+            box[0] = u
+            box[1] = band_top[l] + (band_h[l] - box[3]) / 2.0
+            u += box[2] + MERMAID_NODE_GAP
+    extent_within = 0.0
+    for l in range(max_layer + 1):
+        width = sum(boxes_by_id[nid][2] for nid in rows[l]) \
+            + MERMAID_NODE_GAP * max(0, len(rows[l]) - 1)
+        extent_within = max(extent_within, width)
+    points = []
+    grow = 0.0
+    for edge in st.edges:
+        run, run_y = _mermaid_route(edge, boxes_by_id, layer_of,
+                                    band_bottom, mid, rows, extent_within)
+        points.append(run)
+        if run_y is not None:
+            grow = max(grow, run_y + MERMAID_LAYER_GAP / 2.0 - extent_layer)
+    return (boxes_by_id, layer_of, rows, band_bottom, mid, extent_within,
+            extent_layer, points, grow)
+
+
+def _mermaid_transform(direction, boxes, points, extent_within,
+                       extent_layer):
+    """The abstract layout in the direction of the diagram: `lr` swaps
+    the axes, `rl` swaps them and mirrors, `bt` mirrors vertically
+    (`td` and `tb` keep the layout).  The box stays a text box in every
+    direction (the width of the label keeps its side).
+
+    Returns (boxes, points, canvas_w, canvas_h)."""
+    if direction in ("td", "tb"):
+        return boxes, points, extent_within, extent_layer
+    if direction == "bt":
+        moved = [list(box) for box in boxes]
+        for box in moved:
+            box[1] = extent_layer - box[1] - box[3]
+        turned = [[(p[0], extent_layer - p[1]) for p in run]
+                  for run in points]
+        return moved, turned, extent_within, extent_layer
+    moved = []
+    for box in boxes:
+        # the layer axis rides x, the within axis rides y; the box keeps
+        # the label width on the screen width
+        x, y, w, h = box[1], box[0], box[3], box[2]
+        if direction == "rl":
+            x = extent_layer - x - w
+        moved.append([x, y, w, h] + list(box[4:]))
+    turned = []
+    for run in points:
+        row = []
+        for p in run:
+            x, y = p[1], p[0]
+            if direction == "rl":
+                x = extent_layer - x
+            row.append((x, y))
+        turned.append(row)
+    return moved, turned, extent_layer, extent_within
+
+
+def _m1(x):
+    """One coordinate as the fixed one-decimal text (never exponential)."""
+    x = float(x)
+    if x == 0:
+        x = 0.0
+    return "%.1f" % x
+
+
+def _mermaid_polyline_mid(points):
+    """The point at half of the total length of one polyline."""
+    lengths = []
+    total = 0.0
+    for a, b in zip(points, points[1:]):
+        run = ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5
+        lengths.append(run)
+        total += run
+    want = total / 2.0
+    for (a, b), run in zip(zip(points, points[1:]), lengths):
+        if run <= 0:
+            continue
+        if want <= run:
+            t = want / run
+            return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+        want -= run
+    return points[-1]
+
+
+def _mermaid_node_shape(box):
+    """The SVG element of one node box (the `unsupported_shape` forms
+    ride as squares)."""
+    x, y, w, h = box[0], box[1], box[2], box[3]
+    cx = x + w / 2.0
+    cy = y + h / 2.0
+    shape = box[6]
+    if shape == "diamond":
+        points = "%s,%s %s,%s %s,%s %s,%s" % (
+            _m1(cx), _m1(y), _m1(x + w), _m1(cy), _m1(cx), _m1(y + h),
+            _m1(x), _m1(cy))
+        return ('<polygon points="%s" fill="none" '
+                'stroke="currentColor"/>' % points)
+    if shape == "circle":
+        radius = max(w, h) / 2.0
+        return ('<circle cx="%s" cy="%s" r="%s" '
+                'fill="none" stroke="currentColor"/>'
+                % (_m1(cx), _m1(cy), _m1(radius)))
+    extra = ""
+    if shape == "round":
+        extra = ' rx="%s" ry="%s"' % (_m1(12.0), _m1(12.0))
+    elif shape == "stadium":
+        extra = ' rx="%s" ry="%s"' % (_m1(h / 2.0), _m1(h / 2.0))
+    return ('<rect x="%s" y="%s" width="%s" height="%s"%s '
+            'fill="none" stroke="currentColor"/>'
+            % (_m1(x), _m1(y), _m1(w), _m1(h), extra))
+
+
+def _mermaid_text_element(lines, cx, cy, cls=None):
+    """One `<text>` element with one `<tspan>` per label line."""
+    count = len(lines)
+    first_y = cy - (count - 1) * MERMAID_TEXT_LINE / 2.0 + 5.0
+    opened = "<text"
+    if cls:
+        opened += ' class="%s"' % cls
+    opened += (' x="%s" y="%s" text-anchor="middle" fill="currentColor" '
+               'font-size="14">' % (_m1(cx), _m1(first_y)))
+    if count == 1:
+        return opened + _html_escape(lines[0]) + "</text>"
+    spans = ['<tspan x="%s">%s</tspan>' % (_m1(cx), _html_escape(lines[0]))]
+    for line in lines[1:]:
+        spans.append('<tspan x="%s" dy="%s">%s</tspan>'
+                     % (_m1(cx), _m1(float(MERMAID_TEXT_LINE)),
+                        _html_escape(line)))
+    return opened + "".join(spans) + "</text>"
+
+
+def _mermaid_svg(st, lang):
+    """The deterministic SVG of one parsed diagram (the classes stay
+    fixed: `node`, `edge`, `edge-label`; the colors ride `currentColor`
+    and the coordinates carry one decimal)."""
+    layout = _mermaid_layout(st, st.direction in ("lr", "rl"))
+    (boxes_by_id, _layer_of, _rows, _band_bottom, _mid, extent_within,
+     extent_layer, points, grow) = layout
+    extent_layer = extent_layer + grow
+    boxes, points, canvas_w, canvas_h = _mermaid_transform(
+        st.direction, [boxes_by_id[nid] for nid in st.node_order],
+        points, extent_within, extent_layer)
+    canvas_w = canvas_w + 2 * MERMAID_CANVAS_MARGIN
+    canvas_h = canvas_h + 2 * MERMAID_CANVAS_MARGIN
+    for box in boxes:
+        box[0] = box[0] + MERMAID_CANVAS_MARGIN
+        box[1] = box[1] + MERMAID_CANVAS_MARGIN
+    points = [[(p[0] + MERMAID_CANVAS_MARGIN, p[1] + MERMAID_CANVAS_MARGIN)
+               for p in run] for run in points]
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(canvas_w), _m1(canvas_h), _m1(canvas_w), _m1(canvas_h),
+              _html_escape(MERMAID_WORDS["aria"][lang]
+                           % (len(st.nodes), len(st.edges)),
+                           with_quote=True))]
+    out.append("<defs>")
+    out.append('<marker id="arrow" viewBox="0.0 0.0 8.0 8.0" refX="8.0" '
+               'refY="4.0" markerWidth="8.0" markerHeight="8.0" '
+               'orient="auto">'
+               '<path d="M0.0 0.0 L8.0 4.0 L0.0 8.0 Z" '
+               'fill="currentColor"/></marker>')
+    out.append("</defs>")
+    for edge, run in zip(st.edges, points):
+        d = "M%s %s" % (_m1(run[0][0]), _m1(run[0][1]))
+        for p in run[1:]:
+            d += " L%s %s" % (_m1(p[0]), _m1(p[1]))
+        attrs = ['<path class="edge" d="%s" fill="none" '
+                 'stroke="currentColor"' % d]
+        if edge["style"] == "thick":
+            attrs.append(' stroke-width="2"')
+        if edge["style"] == "dotted":
+            attrs.append(' stroke-dasharray="4 3"')
+        if edge["arrow"]:
+            attrs.append(' marker-end="url(#arrow)"')
+        out.append("".join(attrs) + "/>")
+        if edge["label"]:
+            mid = _mermaid_polyline_mid(run)
+            out.append(_mermaid_text_element(edge["label"], mid[0],
+                                             mid[1] + 5.0, "edge-label"))
+    for box in boxes:
+        cx = box[0] + box[2] / 2.0
+        cy = box[1] + box[3] / 2.0
+        out.append('<g class="node">')
+        out.append(_mermaid_node_shape(box))
+        lines = box[5] if box[5] else [box[4]]
+        out.append(_mermaid_text_element(lines, cx, cy))
+        out.append("</g>")
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def _fence_info_word(first_line):
+    """The first word of the fence opening line (the language), or the
+    empty text."""
+    m = _FENCE_OPEN_RE.match(first_line)
+    if not m:
+        return ""
+    info = m.group(2).strip().split()
+    return info[0] if info else ""
+
+
+def _mermaid_figure(node, lang):
+    """One ` ```mermaid ` fence as the `<figure class="diagram">` that
+    carries the inline SVG (and, with notices, the one fixed line under
+    it).  Returns None when an error word stops the render, so the
+    caller keeps the plain code form."""
+    inner = node["lines"][1:-1] if len(node["lines"]) >= 2 else []
+    result = render_mermaid("\n".join(inner),
+                            "en" if lang == "en" else "ja")
+    if result["errors"]:
+        return None
+    figure = ['<figure class="diagram">', result["svg"].rstrip("\n")]
+    if result["notices"]:
+        count = len({n["line"] for n in result["notices"]})
+        figure.append('<p class="diagram-note">%s</p>' % _html_escape(
+            MERMAID_WORDS["note"]["en" if lang == "en" else "ja"] % count))
+    figure.append("</figure>")
+    return "\n".join(figure)
+
+
+# ---------------------------------------------------------- diagram command
+DIAGRAM_INPUT_WORDS = ("input_not_found", "not_a_directory", "block_not_found",
+                       "output_exists", "unsupported_encoding", "too_large",
+                       "unreadable", "invalid_option")
+
+
+def _run_diagram_command(rest, fmt):
+    """The `diagram` command: one mermaid block (or one bare code text)
+    renders to the deterministic SVG.
+
+    Exit codes: 0 = drawn without notices, 1 = the closed error or
+    notice words rode along (the drawable part still drew), 2 = the
+    input is wrong (the file, the block, the output path)."""
+    source = None
+    block = 1
+    out_path = None
+    lang = "ja"
+    missing_value = False
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a == "--block":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            block = rest[i + 1]
+            i += 2
+            continue
+        if a in ("-o", "--out"):
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            out_path = rest[i + 1]
+            i += 2
+            continue
+        if a == "--lang":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            lang = rest[i + 1]
+            i += 2
+            continue
+        if a.startswith("--") or a == "-o":
+            i += 1
+            continue
+        source = a
+        i += 1
+    if missing_value or lang not in MERMAID_LANGS or \
+            (block is not None and not str(block).isdigit()) or \
+            source is None:
+        data = _error_dict("diagram", "invalid_option")
+        _write_out(_dump_json(data) if fmt == "json" else
+                   b"sieve-notes: error: invalid_option\n")
+        return 2
+    block = int(block)
+    path = Path(source)
+    if not path.exists():
+        word = "input_not_found"
+    elif not path.is_file():
+        word = "not_a_directory"
+    elif out_path is not None and Path(out_path).exists():
+        word = "output_exists"
+    else:
+        word = None
+    if word is None:
+        data, reason = _read_note_bytes(path, DEFAULT_MAX_FILE_BYTES)
+        if reason is not None:
+            word = reason
+        else:
+            text, decode_reason = _decode_policy(data)
+            if decode_reason is not None:
+                word = decode_reason
+    if word is not None:
+        data = _error_dict("diagram", word)
+        _write_out(_dump_json(data) if fmt == "json" else
+                   ("sieve-notes: error: %s\n" % word).encode("utf-8"))
+        return 2
+    blocks = find_mermaid_blocks(text)
+    if blocks:
+        if block < 1 or block > len(blocks):
+            word = "block_not_found"
+        else:
+            code = blocks[block - 1]["body"]
+    else:
+        nodes, _ = _parse_document(_normalize_text(text))
+        if any(node["type"] == "code" and not node.get("indented")
+               for node in nodes):
+            word = "block_not_found"
+        else:
+            code = text
+    if word is not None:
+        data = _error_dict("diagram", word)
+        _write_out(_dump_json(data) if fmt == "json" else
+                   ("sieve-notes: error: %s\n" % word).encode("utf-8"))
+        return 2
+    result = render_mermaid(code, lang)
+    lines = []
+    for word_error in result["errors"]:
+        lines.append("error %s line %d"
+                     % (word_error["word"], word_error["line"]))
+    for notice in result["notices"]:
+        lines.append("notice %s line %d"
+                     % (notice["kind"], notice["line"]))
+    if fmt == "json":
+        data = {"notes_version": NOTES_VERSION, "command": "diagram",
+                "ok": not result["errors"] and not result["notices"],
+                "notices": len(result["notices"]),
+                "errors": len(result["errors"]),
+                "nodes": result["nodes"], "edges": result["edges"]}
+        _write_out(_dump_json(data))
+    elif result["svg"] is not None:
+        if out_path is not None:
+            Path(out_path).write_bytes(result["svg"].encode("utf-8"))
+        else:
+            _write_out(result["svg"].encode("utf-8"))
+        if lines:
+            _write_out(("\n".join(lines) + "\n").encode("utf-8"))
+    else:
+        _write_out(("\n".join(lines) + "\n").encode("utf-8"))
+    if result["errors"]:
+        return 1
+    if result["notices"]:
+        return 1
+    return 0
+
+
 def _check_destination(dest):
     """None when the destination folder is acceptable, else the reason word."""
     if dest == "":
@@ -5330,6 +6504,8 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
         active_kinds.append("duplicate_note_content")
     if properties:
         active_kinds.extend(PROP_FINDING_KINDS)
+    if "mermaid" in checks:
+        active_kinds.extend(MERMAID_FINDING_KINDS)
     files, excluded_dirs, symlink_skipped, symlink_rels = _walk_vault(
         root, include_hidden_dirs)
     truncated = []
@@ -5419,6 +6595,11 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
             if "lines" not in note:
                 continue
             findings.extend(_properties_findings(note, def_keys))
+    if "mermaid" in checks:
+        for note in vault.notes:
+            if "lines" not in note:
+                continue
+            findings.extend(_mermaid_check_findings(note))
     if attachments_check:
         refs = _referenced_attachments(vault)
         for rel in sorted(refs):
@@ -5438,6 +6619,30 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
                        "notes": len(vault.notes),
                        "excluded_dirs": excluded_dirs},
             "counts": counts, "findings": findings, "exit_code": 0}
+
+
+def _mermaid_check_findings(note):
+    """The mermaid findings of one note.
+
+    One `mermaid_syntax_error` per fatal error word of every ` ```mermaid `
+    block and one `mermaid_unsupported` per notice; the finding line is
+    the note line of the code line (the block parser keeps the note
+    numbering)."""
+    out = []
+    blocks = find_mermaid_blocks("\n".join(note["lines"]))
+    for block in blocks:
+        result = render_mermaid(block["body"])
+        for error in result["errors"]:
+            out.append({"note": note["rel"],
+                        "line": block["start"] + error["line"],
+                        "kind": "mermaid_syntax_error",
+                        "name": error["word"]})
+        for notice in result["notices"]:
+            out.append({"note": note["rel"],
+                        "line": block["start"] + notice["line"],
+                        "kind": "mermaid_unsupported",
+                        "name": notice["kind"]})
+    return out
 
 
 def _markdown_check_findings(note):
@@ -8972,6 +10177,7 @@ def _run_export_html_command(rest, fmt):
     paper = None
     orientation = None
     margin = None
+    diagrams = False
     missing_value = False
     i = 0
     while i < len(rest):
@@ -9071,6 +10277,10 @@ def _run_export_html_command(rest, fmt):
             margin = rest[i + 1]
             i += 2
             continue
+        if a == "--diagrams":
+            diagrams = True
+            i += 1
+            continue
         if a.startswith("--"):
             i += 1
             continue
@@ -9088,7 +10298,8 @@ def _run_export_html_command(rest, fmt):
                        math=math, toc=toc, aliases=aliases, embeds=embeds,
                        theme=theme, footnotes=footnotes,
                        highlight=highlight, paper=paper,
-                       orientation=orientation, margin=margin)
+                       orientation=orientation, margin=margin,
+                       diagrams=diagrams)
     _emit_export_html(data, fmt)
     return data.get("exit_code", 2)
 
@@ -10682,7 +11893,7 @@ class _HtmlInlineCtx:
                  "embed_chain", "embed_expand_counts", "skip_attachments",
                  "attachments_skipped", "embed_counter", "embed_id_prefix",
                  "block_anchors", "block_markers", "highlight_lang",
-                 "highlight_stats")
+                 "highlight_stats", "diagrams", "diagram_lang")
 
     def __init__(self, vault, selection, heading_ids, image_exts,
                  aliases=False, link_ext=".html", embeds="keep",
@@ -10711,6 +11922,10 @@ class _HtmlInlineCtx:
         # pass; the expanded embeds read them through the recursion
         self.highlight_lang = None
         self.highlight_stats = None
+        # 0.28.0: the `--diagrams` switch of the exports (the mermaid
+        # fences render to the inline SVG) and the word language
+        self.diagrams = False
+        self.diagram_lang = "ja"
         self.link_counts = {s: 0 for s in EXPORT_SITE_LINK_STATES}
         self.embed_counts = {s: 0 for s in EXPORT_SITE_EMBED_STATES}
         self.embed_expand_counts = {
@@ -12971,17 +14186,24 @@ def render_html_body(text, ctx=None, *, math="raw", math_stats=None,
                     body += "\n"
                 out.append("<pre><code>%s</code></pre>" % body)
             else:
-                hl = None
-                if highlight is not None:
-                    hl = _highlight_fence_language(node["lines"][0])
-                    if highlight_stats is not None:
-                        if hl is None:
-                            highlight_stats["plain"] += 1
-                        else:
-                            highlight_stats["blocks"] += 1
-                            highlight_stats["languages"][hl] = \
-                                highlight_stats["languages"].get(hl, 0) + 1
-                out.extend(_html_render_code(node, hl))
+                figure = None
+                if ctx is not None and ctx.diagrams and \
+                        _fence_info_word(node["lines"][0]) == "mermaid":
+                    figure = _mermaid_figure(node, ctx.diagram_lang)
+                if figure is not None:
+                    out.append(figure)
+                else:
+                    hl = None
+                    if highlight is not None:
+                        hl = _highlight_fence_language(node["lines"][0])
+                        if highlight_stats is not None:
+                            if hl is None:
+                                highlight_stats["plain"] += 1
+                            else:
+                                highlight_stats["blocks"] += 1
+                                highlight_stats["languages"][hl] = \
+                                    highlight_stats["languages"].get(hl, 0) + 1
+                    out.extend(_html_render_code(node, hl))
         elif ntype == "math":
             out.extend(_html_render_math(node, math, math_stats))
         elif ntype == "rule":
@@ -13390,7 +14612,7 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
                 include_frontmatter=False, math="raw", toc=False,
                 aliases=False, embeds="expand", theme="default",
                 footnotes="render", highlight="none", paper=None,
-                orientation=None, margin=None):
+                orientation=None, margin=None, diagrams=False):
     """Render one note to a self-contained HTML file.
 
     The output path is `out_dir / note` with the `.md` suffix replaced by
@@ -13514,6 +14736,10 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
                                     for n in loaded["notes"]})
     ctx.source_rel = note
     ctx.embed_chain = [note]
+    # 0.28.0: with --diagrams the mermaid fences render to the inline
+    # SVG figures (the words follow the export language)
+    ctx.diagrams = diagrams
+    ctx.diagram_lang = "en" if lang == "en" else "ja"
     math_stats = _new_math_stats() if math == "mathml" else None
     if footnotes == "render":
         body_text = _inline_footnote_split(body_text)
@@ -13817,7 +15043,7 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                  aliases=False, embeds="expand", tag_pages=False,
                  date_pages=False, theme="default", footnotes="render",
                  highlight="none", paper=None, orientation=None,
-                 margin=None):
+                 margin=None, diagrams=False):
     """Export an entire vault (or a selection) as interlinked static HTML.
 
     One ``X.html`` is written per selected ``X.md`` (same rendering as
@@ -13982,6 +15208,10 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                          embeds=embeds,
                          note_text={n["rel"]: "\n".join(n["lines"])
                                     for n in loaded["notes"]})
+    # 0.28.0: with --diagrams the mermaid fences render to the inline
+    # SVG figures (the words follow the export language)
+    ctx.diagrams = diagrams
+    ctx.diagram_lang = "en" if lang == "en" else "ja"
     # 0.20.0: the `blk-` anchor map of every selected page, read from
     # the loaded text (the frontmatter rides protected in the scan, so
     # the anchor set matches the rendered bodies)
@@ -14535,7 +15765,8 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
                 aliases=False, on_exists="error", theme="default",
                 footnotes="render", highlight="none", paper=None,
                 orientation=None, margin=None, author=None,
-                description=None, cover=None, publisher=None, rights=None):
+                description=None, cover=None, publisher=None, rights=None,
+                diagrams=False):
     """Export a selection of notes as an EPUB 3 book.
 
     One XHTML chapter per selected note (the same rendering as
@@ -14683,6 +15914,10 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
                          embeds="expand",
                          note_text={n["rel"]: "\n".join(n["lines"])
                                     for n in loaded["notes"]})
+    # 0.28.0: with --diagrams the mermaid fences render to the inline
+    # SVG figures (the words follow the export language)
+    ctx.diagrams = diagrams
+    ctx.diagram_lang = "en" if lang == "en" else "ja"
     # 0.20.0: the `blk-` anchor map of every chapter (the fragment
     # links of the book point at the anchors the chapters carry)
     for rel in selected_list:
@@ -14819,15 +16054,21 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
     for i, rel in enumerate(selected_list, 1):
         name = rel[:-3] + ".xhtml" if rel.lower().endswith(".md") \
             else rel + ".xhtml"
-        props = ' properties="mathml"' \
-            if b"<math" in chapters["OEBPS/" + name] else ""
+        # 0.28.0: a chapter that carries inline SVG (a rendered diagram)
+        # declares the `svg` property like the MathML chapters do
+        props = []
+        if b"<math" in chapters["OEBPS/" + name]:
+            props.append("mathml")
+        if b"<svg" in chapters["OEBPS/" + name]:
+            props.append("svg")
+        prop_attr = (' properties="%s"' % " ".join(props)) if props else ""
         cid = "chap%d" % i
         chapter_items.append('    <item id="%s" href="%s" '
                              'media-type="application/xhtml+xml"%s/>' % (
                                  cid,
                                  _html_escape(_url_encode_path(name),
                                               with_quote=True),
-                                 props))
+                                 prop_attr))
         spine_ids.append('    <itemref idref="%s"/>' % cid)
     image_items = []
     for i, att_rel in enumerate(sorted(images), 1):
@@ -15142,6 +16383,7 @@ def _run_export_site_command(rest, fmt):
     paper = None
     orientation = None
     margin = None
+    diagrams = False
     vault_path = None
     out_dir = None
     json_flag = False
@@ -15315,6 +16557,10 @@ def _run_export_site_command(rest, fmt):
             margin = v
             i += 2
             continue
+        if a == "--diagrams":
+            diagrams = True
+            i += 1
+            continue
         if a.startswith("--"):
             i += 1
             continue
@@ -15352,6 +16598,7 @@ def _run_export_site_command(rest, fmt):
         paper=paper,
         orientation=orientation,
         margin=margin,
+        diagrams=diagrams,
     )
     _emit_export_site(data, out_fmt)
     return data.get("exit_code", 2)
@@ -15402,6 +16649,7 @@ def _run_export_epub_command(rest, fmt):
     vault_path = None
     out_file = None
     json_flag = False
+    diagrams = False
     missing_value = False
 
     def _need(i):
@@ -15572,6 +16820,10 @@ def _run_export_epub_command(rest, fmt):
             out_file = v
             i += 2
             continue
+        if a == "--diagrams":
+            diagrams = True
+            i += 1
+            continue
         if a.startswith("--"):
             i += 1
             continue
@@ -15605,6 +16857,7 @@ def _run_export_epub_command(rest, fmt):
         cover=cover,
         publisher=publisher,
         rights=rights,
+        diagrams=diagrams,
     )
     _emit_export_epub(data, out_fmt)
     return data.get("exit_code", 2)
@@ -17631,6 +18884,8 @@ def main(argv=None) -> int:
         _emit(data, fmt, _diff_text)
         return data["exit_code"]
 
+    if cmd == "diagram":
+        return _run_diagram_command(rest, fmt)
     if cmd == "graph":
         return _run_graph_command(rest)
     if cmd == "plan":
