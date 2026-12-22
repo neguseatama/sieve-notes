@@ -24,12 +24,14 @@ from sieve_notes import (
     PropertyOpError,
     apply_property_ops,
     diagnose_vault,
+    find_vault,
     index_vault,
     load_properties_definition,
     parse_properties,
     props_apply_vault,
     props_file,
     props_inventory_vault,
+    tags_vault,
 )
 
 
@@ -773,10 +775,14 @@ class T27_07_Inventory(TempVaultTest):
                          {"notes": 3, "keys": 3, "key_variants": 1})
         rows = {row["key"]: row for row in data["keys"]}
         self.assertEqual(rows["status"]["notes"], 3)
+        self.assertEqual(rows["status"]["paths"],
+                         ["a.md", "b.md", "c.md"])
         self.assertEqual(rows["status"]["types"], ["string"])
         self.assertEqual(rows["status"]["values"],
-                         [{"value": "draft", "count": 2},
-                          {"value": "published", "count": 1}])
+                         [{"value": "draft", "count": 2,
+                           "paths": ["a.md", "c.md"]},
+                          {"value": "published", "count": 1,
+                           "paths": ["b.md"]}])
         self.assertEqual(rows["tags"]["notes"], 1)
         self.assertEqual(rows["Tags"]["notes"], 1)
         self.assertEqual(data["key_variants"], [["Tags", "tags"]])
@@ -789,8 +795,12 @@ class T27_07_Inventory(TempVaultTest):
         data = props_inventory_vault(root)
         row = data["keys"][0]
         self.assertEqual(row["key"], "tags")
-        self.assertEqual(row["values"], [{"value": "x", "count": 2},
-                                         {"value": "y", "count": 1}])
+        self.assertEqual(row["paths"], ["a.md", "b.md"])
+        self.assertEqual(row["values"],
+                         [{"value": "x", "count": 2,
+                           "paths": ["a.md", "b.md"]},
+                          {"value": "y", "count": 1,
+                           "paths": ["a.md"]}])
 
     def test_the_key_order_is_notes_descending_then_code_points(self):
         root = self.make_vault({
@@ -1009,10 +1019,41 @@ class T27_09_CLI(TempVaultTest):
         self.assertEqual(code, 0)
         self.assertIn("status notes=3 types=string values=2\n", out)
         self.assertNotIn("draft", out)
+        self.assertNotIn("note a.md", out)
         code, out = run_cli(["props-inventory", "--values", str(root)])
         self.assertIn("  draft 2\n", out)
         self.assertIn("  published 1\n", out)
         self.assertIn("key_variants 1\n  Tags tags\n", out)
+        self.assertNotIn("note a.md", out)
+        code, out = run_cli(["props-inventory", "--notes", str(root)])
+        self.assertIn("status notes=3 types=string values=2\n"
+                      "  note a.md\n  note b.md\n  note c.md\n", out)
+        self.assertNotIn("draft", out)
+        code, out = run_cli(["props-inventory", "--values", "--notes",
+                             str(root)])
+        self.assertEqual(code, 0)
+        self.assertEqual(out,
+                         "notes 3\n"
+                         "keys 3\n"
+                         "status notes=3 types=string\n"
+                         "  note a.md\n"
+                         "  note b.md\n"
+                         "  note c.md\n"
+                         "  draft 2\n"
+                         "    note a.md\n"
+                         "    note c.md\n"
+                         "  published 1\n"
+                         "    note b.md\n"
+                         "Tags notes=1 types=list\n"
+                         "  note b.md\n"
+                         "  y 1\n"
+                         "    note b.md\n"
+                         "tags notes=1 types=list\n"
+                         "  note a.md\n"
+                         "  x 1\n"
+                         "    note a.md\n"
+                         "key_variants 1\n"
+                         "  Tags tags\n")
 
     def test_props_apply_plan_and_exit_codes(self):
         code, out = run_cli(["props-apply", str(self.root),
@@ -1327,6 +1368,202 @@ class T27_11_RandomInvariants(TempVaultTest):
             undo = sieve_notes.undo_apply_log(root.parent / "u.json")
             self.assertEqual(undo["exit_code"], 0)
             self.assertEqual(p.read_bytes(), before)
+
+
+class T27_13_FindProperty(TempVaultTest):
+    """The `--property` conditions of `find`: the existence form, the
+    `KEY=VALUE` form (the scalar value texts and the list elements), the
+    AND of repeats and the unchanged predicate reading."""
+
+    def test_the_design_values(self):
+        root = self.make_vault(INVENTORY_VAULT)
+        data = find_vault(root, predicates=(), properties=("status=draft",))
+        self.assertEqual(data["exit_code"], 0)
+        self.assertEqual(data["totals"], {"notes": 2})
+        self.assertEqual(data["notes"],
+                         [{"path": "a.md"}, {"path": "c.md"}])
+        data = find_vault(root, predicates=(), properties=("tags=x",))
+        self.assertEqual(data["notes"], [{"path": "a.md"}])
+        data = find_vault(root, predicates=(), properties=("status",))
+        self.assertEqual([n["path"] for n in data["notes"]],
+                         ["a.md", "b.md", "c.md"])
+
+    def test_the_scalar_value_kinds(self):
+        root = self.make_vault({
+            "n.md": '---\ntitle: "Plan: 2027"   # keep\ntags: [a, b]\n'
+                    'draft: true\npriority: 3\ndue: 2027-01-15\n---\nBody\n',
+        })
+        for spec, ok in (("priority=3", True), ("priority=03", False),
+                         ("priority=3.0", False), ("draft=true", True),
+                         ("draft=True", False), ("due=2027-01-15", True),
+                         ("title=Plan: 2027", True),
+                         ("title=Plan", False), ("priority=4", False)):
+            data = find_vault(root, predicates=(), properties=(spec,))
+            self.assertEqual(bool(data["notes"]), ok, spec)
+
+    def test_the_list_element_form(self):
+        root = self.make_vault({
+            "inline.md": "---\ntags: [x, y]\n---\nBody\n",
+            "block.md": "---\ntags:\n  - x\n  - z\n---\nBody\n",
+        })
+        data = find_vault(root, predicates=(), properties=("tags=x",))
+        self.assertEqual([n["path"] for n in data["notes"]],
+                         ["block.md", "inline.md"])
+        data = find_vault(root, predicates=(), properties=("tags=z",))
+        self.assertEqual([n["path"] for n in data["notes"]], ["block.md"])
+        data = find_vault(root, predicates=(), properties=("tags=q",))
+        self.assertEqual(data["notes"], [])
+
+    def test_the_empty_and_other_entries_match_no_value(self):
+        root = self.make_vault({
+            "e.md": "---\nflag:\nmeta:\n  owner: x\n---\nBody\n",
+        })
+        for spec in ("flag=", "flag=anything", "meta.owner=x"):
+            data = find_vault(root, predicates=(), properties=(spec,))
+            self.assertEqual(data["notes"], [], spec)
+        data = find_vault(root, predicates=(), properties=("flag",))
+        self.assertEqual(data["notes"], [{"path": "e.md"}])
+
+    def test_the_repeats_and_the_predicates_are_and(self):
+        root = self.make_vault(INVENTORY_VAULT)
+        data = find_vault(root, predicates=(),
+                          properties=("status=draft", "tags=x"))
+        self.assertEqual([n["path"] for n in data["notes"]], ["a.md"])
+        data = find_vault(root, predicates=("path:a*",),
+                          properties=("status=draft",))
+        self.assertEqual([n["path"] for n in data["notes"]], ["a.md"])
+        data = find_vault(root, predicates=("path:b*",),
+                          properties=("status=draft",))
+        self.assertEqual(data["notes"], [])
+
+    def test_the_property_conditions_run_without_a_predicate(self):
+        root = self.make_vault(INVENTORY_VAULT)
+        code, out = run_cli(["find", str(root),
+                             "--property", "status=draft"])
+        self.assertEqual(code, 0)
+        self.assertEqual(out, "notes 2\na.md\nc.md\n")
+
+    def test_the_predicate_reading_is_unchanged(self):
+        root = self.make_vault(INVENTORY_VAULT)
+        # the `property:` word keeps the folded, single-string reading
+        data = find_vault(root, predicates=("property:STATUS=draft",),
+                          properties=())
+        self.assertEqual([n["path"] for n in data["notes"]],
+                         ["a.md", "c.md"])
+        data = find_vault(root, predicates=("property:tags=x",),
+                          properties=())
+        self.assertEqual(data["notes"], [])
+
+    def test_the_toml_values(self):
+        root = self.make_vault({
+            "n.md": '+++\ntitle = "x"\nn = 3\nok = false\n'
+                    'when = 2027-01-15\ntags = ["a", "b"]\n+++\nBody\n',
+        })
+        for spec, ok in (("n=3", True), ("ok=false", True),
+                         ("when=2027-01-15", True), ("tags=a", True),
+                         ("tags=b", True), ("title=x", True),
+                         ("n=4", False), ("ok=true", False)):
+            data = find_vault(root, predicates=(), properties=(spec,))
+            self.assertEqual(bool(data["notes"]), ok, spec)
+
+    def test_the_malformed_specs(self):
+        root = self.make_vault(INVENTORY_VAULT)
+        code, out = run_cli(["find", str(root), "--property", "=draft"])
+        self.assertEqual(code, 2)
+        self.assertIn("error: invalid_option", out)
+        data = find_vault(root, predicates=(), properties=("=draft",))
+        self.assertEqual(data["error"], "invalid_option")
+        self.assertEqual(data["property"], 1)
+        self.assertEqual(data["reason"], "bad_syntax")
+        code, out = run_cli(["find", str(root), "--property"])
+        self.assertEqual(code, 2)
+        code, out = run_cli(["find", str(root)])
+        self.assertEqual(code, 2)
+
+
+class T27_14_TagVariants(TempVaultTest):
+    """The `tag_variants` groups of `tags`: the spellings the notes write,
+    folded by the key variant rules, with the counts and the paths."""
+
+    def test_the_design_value_group(self):
+        root = self.make_vault({
+            "a.md": "# T\n\n#Project one\n",
+            "b.md": "# T\n\n#project two\n",
+            "c.md": "# T\n\n#pro-ject three\n",
+        })
+        data = tags_vault(root)
+        self.assertEqual(data["totals"]["tag_variants"], 1)
+        self.assertEqual(data["tag_variants"], [
+            {"names": ["Project", "pro-ject", "project"], "notes": 3,
+             "occurrences": 3, "paths": ["a.md", "b.md", "c.md"]}])
+        # the rows keep the folded names and their counts
+        self.assertEqual([(t["name"], t["notes"], t["occurrences"])
+                          for t in data["tags"]],
+                         [("project", 2, 2), ("pro-ject", 1, 1)])
+
+    def test_the_counts_mix_kinds_and_spellings(self):
+        root = self.make_vault({
+            "a.md": "---\ntags: [Foo]\n---\n#foo once #foo twice",
+            "b.md": "# T\n\n#pro_ject x\n",
+        })
+        data = tags_vault(root)
+        self.assertEqual(data["tag_variants"], [
+            {"names": ["Foo", "foo"], "notes": 1, "occurrences": 3,
+             "paths": ["a.md"]}])
+        self.assertEqual(data["totals"]["tag_variants"], 1)
+
+    def test_the_separator_and_width_forms_fold(self):
+        root = self.make_vault({
+            "a.md": "#my_tag #my-tag #mytag\n",
+            "b.md": "#Ｆｕｌｌ\n#Full\n",
+        })
+        data = tags_vault(root)
+        self.assertEqual(data["tag_variants"], [
+            {"names": ["Full", "Ｆｕｌｌ"], "notes": 1, "occurrences": 2,
+             "paths": ["b.md"]},
+            {"names": ["my-tag", "my_tag", "mytag"], "notes": 1,
+             "occurrences": 3, "paths": ["a.md"]}])
+
+    def test_one_spelling_is_no_group(self):
+        root = self.make_vault({
+            "a.md": "#single #double #other\n",
+        })
+        data = tags_vault(root)
+        self.assertEqual(data["tag_variants"], [])
+        self.assertEqual(data["totals"]["tag_variants"], 0)
+
+    def test_the_text_reports_the_counts_and_gates_the_paths(self):
+        root = self.make_vault({
+            "a.md": "# T\n\n#Project one\n",
+            "b.md": "# T\n\n#project two\n",
+            "c.md": "# T\n\n#pro-ject three\n",
+        })
+        code, out = run_cli(["tags", str(root)])
+        self.assertEqual(code, 0)
+        self.assertIn("tag_variants 1\n"
+                      "  Project pro-ject project notes=3 occurrences=3\n",
+                      out)
+        self.assertNotIn("note a.md", out)
+        code, out = run_cli(["tags", str(root), "--notes"])
+        self.assertIn("tag_variants 1\n"
+                      "  Project pro-ject project notes=3 occurrences=3\n"
+                      "    note a.md\n"
+                      "    note b.md\n"
+                      "    note c.md\n", out)
+
+    def test_the_json_always_carries_the_groups(self):
+        root = self.make_vault({
+            "a.md": "# T\n\n#Project one\n",
+            "b.md": "# T\n\n#project two\n",
+        })
+        code, out = run_cli(["tags", str(root), "--format", "json"])
+        self.assertEqual(code, 0)
+        data = json.loads(out)
+        self.assertEqual(data["tag_variants"], [
+            {"names": ["Project", "project"], "notes": 2,
+             "occurrences": 2, "paths": ["a.md", "b.md"]}])
+        self.assertEqual(data["totals"]["tag_variants"], 1)
+        self.assertNotIn("note_tags", data)
 
 
 class T27_12_WheelSurface(TempVaultTest):

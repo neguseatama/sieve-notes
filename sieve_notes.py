@@ -1622,6 +1622,17 @@ def _tag_key(raw):
     return unicodedata.normalize("NFC", raw).casefold()
 
 
+def _tag_variant_fold(raw):
+    """The variant key the tag spelling groups compare: one leading `#`
+    dropped, then NFKC, casefold, and every `-`, `_` and blank character
+    removed (the same fold the `key_variants` groups compare; the tag
+    scan already drops the leading `#`, so the strip is a safety
+    net)."""
+    if raw.startswith("#"):
+        raw = raw[1:]
+    return _props_key_variant_fold(raw)
+
+
 def _valid_tag_name(name):
     """The name rules: not empty, not digits only, allowed characters."""
     if not name:
@@ -1785,12 +1796,15 @@ def _frontmatter_alias_names(lines):
 def _note_tag_data(lines, dialect, node_view):
     """The tag observations of one note:
     {"inline": {key: [occurrences, first raw]}, "frontmatter": {...},
-    "ignored": N, "names": (keys...)}. The body scan covers the lines
-    outside the leading `---` block and the code, display-math and `%%`
-    comment ranges; inline code, inline math and `%%…%%` pairs are
-    blanked first, like the link scan."""
+    "ignored": N, "names": (keys...), "raw_occ": {raw: occurrences}}.
+    The body scan covers the lines outside the leading `---` block and
+    the code, display-math and `%%` comment ranges; inline code, inline
+    math and `%%…%%` pairs are blanked first, like the link scan. The
+    `raw_occ` map keeps every spelling as written (the row keys are
+    folded, the raw spellings feed the variant groups)."""
     inline = {}
     frontmatter = {}
+    raw_occ = {}
     ignored = 0
     protected = set()
     table_lines = set()
@@ -1804,6 +1818,7 @@ def _note_tag_data(lines, dialect, node_view):
                 key = _tag_key(raw)
                 slot = frontmatter.setdefault(key, [0, raw])
                 slot[0] += 1
+                raw_occ[raw] = raw_occ.get(raw, 0) + 1
     for node in node_view:
         ntype = node["type"]
         if ntype == "table":
@@ -1829,9 +1844,10 @@ def _note_tag_data(lines, dialect, node_view):
             key = _tag_key(raw)
             slot = inline.setdefault(key, [0, raw])
             slot[0] += 1
+            raw_occ[raw] = raw_occ.get(raw, 0) + 1
     names = tuple(sorted(set(inline) | set(frontmatter)))
     return {"inline": inline, "frontmatter": frontmatter,
-            "ignored": ignored, "names": names}
+            "ignored": ignored, "names": names, "raw_occ": raw_occ}
 
 
 def _url_decode(path: str) -> str:
@@ -3541,7 +3557,9 @@ def _load_vault(path, *, include_hidden_dirs=False,
 def tags_vault(path, *, include_hidden_dirs=False, no_names=False,
                with_notes=False):
     """Observe the tags of a vault and return a dict in the same shape as
-    the CLI (notes_version: 1). The vault is only read."""
+    the CLI (notes_version: 1). `tag_variants` lists the groups of two
+    or more spellings that the variant fold makes equal (the counts and
+    the note paths of each group). The vault is only read."""
     root = Path(path)
     if not root.exists():
         return _error_dict("tags", "input_not_found")
@@ -3573,6 +3591,27 @@ def tags_vault(path, *, include_hidden_dirs=False, no_names=False,
                          "occurrences": slot["occurrences"],
                          "inline": slot["inline"],
                          "frontmatter": slot["frontmatter"]})
+    raw_agg = {}
+    for note in loaded["notes"]:
+        for raw, occ in note["tag_data"]["raw_occ"].items():
+            slot = raw_agg.setdefault(raw, {"occ": 0, "notes": set()})
+            slot["occ"] += occ
+            slot["notes"].add(note["rel"])
+    groups = {}
+    for raw in raw_agg:
+        groups.setdefault(_tag_variant_fold(raw), set()).add(raw)
+    variants = []
+    for names in groups.values():
+        if len(names) < 2:
+            continue
+        notes = set()
+        occ = 0
+        for raw in names:
+            notes |= raw_agg[raw]["notes"]
+            occ += raw_agg[raw]["occ"]
+        variants.append({"names": sorted(names), "notes": len(notes),
+                         "occurrences": occ, "paths": sorted(notes)})
+    variants.sort(key=lambda g: g["names"][0])
     result = {
         "notes_version": NOTES_VERSION,
         "command": "tags",
@@ -3586,8 +3625,10 @@ def tags_vault(path, *, include_hidden_dirs=False, no_names=False,
                                        for note in loaded["notes"]),
             "excluded_dirs": loaded["excluded_dirs"],
             "skipped": loaded["skipped"],
+            "tag_variants": len(variants),
         },
         "tags": tags_out,
+        "tag_variants": variants,
         "exit_code": 0,
     }
     if with_notes:
@@ -5483,20 +5524,57 @@ def _duplicate_note_content_findings(vault: _VaultIndex, no_names):
     return out
 
 
-def find_vault(path, *, predicates, include_hidden_dirs=False,
+def _parse_property_spec(text):
+    """Parse one `--property` condition (`KEY` or `KEY=VALUE`).
+
+    Returns ((key, value), reason): `value` is None for the existence
+    form and the text after the first `=` otherwise; reason is None or
+    the word `bad_syntax` (an empty key)."""
+    key, eq, value = text.partition("=")
+    key = key.strip()
+    if not key:
+        return (key, value), "bad_syntax"
+    return (key, value if eq else None), None
+
+
+def _note_matches_property(entries, key, value):
+    """Whether one note's property entries satisfy one `--property`
+    condition. The existence form matches any entry with the key; the
+    `KEY=VALUE` form matches when a scalar value text is equal or the
+    value is one of the elements of a list. The key text is compared as
+    written, and an `empty` or `other` entry matches no value."""
+    for e in entries:
+        if e["key"] != key:
+            continue
+        if value is None:
+            return True
+        if e["type"] in ("string", "number", "boolean", "date"):
+            if e["value"] == value:
+                return True
+        elif e["type"] == "list" and e["items"] and value in e["items"]:
+            return True
+    return False
+
+
+def find_vault(path, *, predicates, properties=(),
+               include_hidden_dirs=False,
                max_file_bytes=DEFAULT_MAX_FILE_BYTES,
                max_files=DEFAULT_MAX_FILES):
-    """List the notes that match every predicate (the same shape as the CLI).
+    """List the notes that match every condition (the same shape as the
+    CLI).
 
     The predicates are the eight words of `plan` (see `_parse_predicate`);
-    several `--where` values are joined with AND. Nothing is written.
+    several `--where` values are joined with AND. The `properties` texts
+    are `KEY` or `KEY=VALUE` conditions (see `_parse_property_spec`),
+    joined with AND with each other and with the predicates. Nothing is
+    written.
     """
     root = Path(path)
     if not root.exists():
         return _error_dict("find", "input_not_found")
     if not root.is_dir():
         return _error_dict("find", "not_a_directory")
-    if not predicates:
+    if not predicates and not properties:
         return _error_dict("find", "invalid_option")
     specs = []
     for i, text in enumerate(predicates, 1):
@@ -5507,12 +5585,29 @@ def find_vault(path, *, predicates, include_hidden_dirs=False,
             result["reason"] = reason
             return result
         specs.append((word, arg))
+    prop_specs = []
+    for i, text in enumerate(properties, 1):
+        spec, reason = _parse_property_spec(text)
+        if reason is not None:
+            result = _error_dict("find", "invalid_option")
+            result["property"] = i
+            result["reason"] = reason
+            return result
+        prop_specs.append(spec)
     loaded = _load_vault(path, include_hidden_dirs=include_hidden_dirs,
                          max_file_bytes=max_file_bytes,
                          max_files=max_files)
     matchers, _rows = _predicate_matchers(loaded, specs)
-    matched = [n["rel"] for n in loaded["notes"]
-               if all(match(n) for match in matchers)]
+    matched = []
+    for n in loaded["notes"]:
+        if not all(match(n) for match in matchers):
+            continue
+        if prop_specs:
+            entries = parse_properties("\n".join(n["lines"]))["entries"]
+            if not all(_note_matches_property(entries, key, value)
+                       for key, value in prop_specs):
+                continue
+        matched.append(n["rel"])
     return {"notes_version": NOTES_VERSION, "command": "find",
             "totals": {"notes": len(matched)},
             "notes": [{"path": rel} for rel in matched], "exit_code": 0}
@@ -7889,8 +7984,10 @@ def props_inventory_vault(path, *, top=20, include_hidden_dirs=False):
     that were found (in the closed type order) and the top value texts
     with their counts (the note count descending, ties in code point
     order; scalar keys count the value, list keys count every element).
-    `key_variants` lists the groups of two or more key spellings that
-    the variant fold makes equal. Nothing is written."""
+    Every row and every value row carries `paths`: the vault-relative
+    paths of the notes that carry the key (or the value), in code point
+    order. `key_variants` lists the groups of two or more key spellings
+    that the variant fold makes equal. Nothing is written."""
     root = Path(path)
     if not root.exists():
         return _error_dict("props-inventory", "input_not_found")
@@ -7909,21 +8006,25 @@ def props_inventory_vault(path, *, top=20, include_hidden_dirs=False):
             slot["types"].add(e["type"])
             if e["type"] in ("string", "number", "boolean", "date") \
                     and e["value"] is not None:
-                slot["values"][e["value"]] = \
-                    slot["values"].get(e["value"], 0) + 1
+                vs = slot["values"].setdefault(e["value"], [0, set()])
+                vs[0] += 1
+                vs[1].add(note["rel"])
             elif e["type"] == "list" and e["items"]:
                 for item in e["items"]:
-                    slot["values"][item] = slot["values"].get(item, 0) + 1
+                    vs = slot["values"].setdefault(item, [0, set()])
+                    vs[0] += 1
+                    vs[1].add(note["rel"])
     rows = []
     for key in sorted(agg, key=lambda k: (-len(agg[k]["notes"]), k)):
         slot = agg[key]
         types = [t for t in PROP_TYPES if t in slot["types"]]
         values = sorted(slot["values"].items(),
-                        key=lambda kv: (-kv[1], kv[0]))[:top]
+                        key=lambda kv: (-kv[1][0], kv[0]))[:top]
         rows.append({"key": key, "notes": len(slot["notes"]),
-                     "types": types,
-                     "values": [{"value": v, "count": c}
-                                for v, c in values]})
+                     "paths": sorted(slot["notes"]), "types": types,
+                     "values": [{"value": v, "count": c,
+                                 "paths": sorted(notes)}
+                                for v, (c, notes) in values]})
     groups = {}
     for key in agg:
         groups.setdefault(_props_key_variant_fold(key), set()).add(key)
@@ -8253,9 +8354,9 @@ def _props_text(data, values=False):
     return "\n".join(lines) + "\n"
 
 
-def _props_inventory_text(data, values=False):
+def _props_inventory_text(data, values=False, with_notes=False):
     """The text report of `props-inventory`; the value texts ride the
-    report only with `values`."""
+    report only with `values`, the note paths only with `notes`."""
     t = data["totals"]
     lines = ["notes %d" % t["notes"], "keys %d" % t["keys"]]
     for row in data["keys"]:
@@ -8263,12 +8364,18 @@ def _props_inventory_text(data, values=False):
         if values:
             lines.append("%s notes=%d types=%s" % (row["key"], row["notes"],
                                                    types))
-            for v in row["values"]:
-                lines.append("  %s %d" % (v["value"], v["count"]))
         else:
             lines.append("%s notes=%d types=%s values=%d"
                          % (row["key"], row["notes"], types,
                             len(row["values"])))
+        if with_notes:
+            for p in row["paths"]:
+                lines.append("  note %s" % p)
+        for v in row["values"] if values else []:
+            lines.append("  %s %d" % (v["value"], v["count"]))
+            if with_notes:
+                for p in v["paths"]:
+                    lines.append("    note %s" % p)
     lines.append("key_variants %d" % t["key_variants"])
     for group in data["key_variants"]:
         lines.append("  " + " ".join(group))
@@ -14886,6 +14993,15 @@ def _tags_text(data) -> str:
     for tag in data["tags"]:
         lines.append(f"{tag['name']} notes={tag['notes']} "
                      f"occurrences={tag['occurrences']}")
+    lines.append(f"tag_variants {t['tag_variants']}")
+    with_note_lines = "note_tags" in data
+    for group in data["tag_variants"]:
+        lines.append("  " + " ".join(group["names"])
+                     + f" notes={group['notes']}"
+                     + f" occurrences={group['occurrences']}")
+        if with_note_lines:
+            for p in group["paths"]:
+                lines.append(f"    note {p}")
     for note in data.get("note_tags", []):
         lines.append(f"note {note['path']}")
         for tag in note["tags"]:
@@ -17312,6 +17428,7 @@ def main(argv=None) -> int:
     if cmd == "props" or cmd == "props-inventory":
         cleaned = []
         values = False
+        with_notes = False
         top = 20
         include_hidden = False
         missing_value = False
@@ -17323,6 +17440,10 @@ def main(argv=None) -> int:
                 continue
             if a == "--values":
                 values = True
+                i += 1
+                continue
+            if a == "--notes":
+                with_notes = True
                 i += 1
                 continue
             if cmd == "props-inventory" and a == "--top":
@@ -17354,7 +17475,8 @@ def main(argv=None) -> int:
         else:
             data = props_inventory_vault(cleaned[0], top=top,
                                          include_hidden_dirs=include_hidden)
-            _emit(data, fmt, lambda d: _props_inventory_text(d, values))
+            _emit(data, fmt,
+                  lambda d: _props_inventory_text(d, values, with_notes))
         return data["exit_code"]
 
     if cmd == "diagnose":
@@ -17452,17 +17574,20 @@ def main(argv=None) -> int:
     if cmd == "find":
         cleaned = []
         where = []
+        properties = []
         include_hidden = False
         missing_value = False
         i = 0
         while i < len(rest):
             a = rest[i]
-            if a in ("--format", "--where"):
+            if a in ("--format", "--where", "--property"):
                 if i + 1 >= len(rest):
                     missing_value = True
                     break
                 if a == "--where":
                     where.append(rest[i + 1])
+                elif a == "--property":
+                    properties.append(rest[i + 1])
                 i += 2
                 continue
             if a == "--include-hidden-dirs":
@@ -17474,11 +17599,11 @@ def main(argv=None) -> int:
                 continue
             cleaned.append(a)
             i += 1
-        if not cleaned or missing_value or not where:
+        if not cleaned or missing_value or (not where and not properties):
             data = _error_dict("find", "invalid_option")
             _emit(data, fmt, None)
             return 2
-        data = find_vault(cleaned[0], predicates=where,
+        data = find_vault(cleaned[0], predicates=where, properties=properties,
                           include_hidden_dirs=include_hidden)
         _emit(data, fmt, _find_text)
         return data["exit_code"]

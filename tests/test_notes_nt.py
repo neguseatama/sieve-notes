@@ -3587,6 +3587,7 @@ class NT_T47_TagsOutput(unittest.TestCase):
         "inbox/read-later notes=1 occurrences=1\n"
         "work notes=1 occurrences=1\n"
         "整理 notes=1 occurrences=1\n"
+        "tag_variants 0\n"
     )
 
     TEXT_NOTES = TEXT + (
@@ -3621,6 +3622,7 @@ class NT_T47_TagsOutput(unittest.TestCase):
         "t5 notes=1 occurrences=1\n"
         "t6 notes=1 occurrences=1\n"
         "t7 notes=1 occurrences=1\n"
+        "tag_variants 0\n"
     )
 
     TAGS = [
@@ -3664,11 +3666,12 @@ class NT_T47_TagsOutput(unittest.TestCase):
         self.assertEqual(data["totals"], {
             "notes": 4, "notes_with_tags": 4, "tags_distinct": 7,
             "tag_occurrences": 12, "frontmatter_ignored": 0,
-            "excluded_dirs": 0,
+            "excluded_dirs": 0, "tag_variants": 0,
             "skipped": {"symlink_skipped": 0, "too_large": 0,
                         "unreadable": 0, "unsupported_encoding": 0,
                         "file_limit": 0}})
         self.assertEqual(data["tags"], self.TAGS)
+        self.assertEqual(data["tag_variants"], [])
         self.assertNotIn("note_tags", data)
         self.assertEqual(data["exit_code"], 0)
 
@@ -4978,7 +4981,8 @@ class NT_T64_ExistingOutputsSnapshot(unittest.TestCase):
     the documented 3.6 JSON additions and were re-measured on the 0.5.0
     tree; `vault_health` did not exist in 0.4.0 and is frozen here. The
     plan --explain, diagnose and convert --check rows pin the new 0.5.0
-    outputs against later drift."""
+    outputs against later drift; the `tags` rows carry the 0.27.0
+    `tag_variants` fields and were re-measured on the 0.27.0 tree."""
 
     RULES = "path:daily/* => archive\norphan => notes\nany => .\n"
 
@@ -5315,22 +5319,22 @@ class NT_T64_ExistingOutputsSnapshot(unittest.TestCase):
         "plan rules vault_outline text": "0beb5396b701d0e8",
         "plan rules vault_wikilink json": "2016638081720c5b",
         "plan rules vault_wikilink text": "f3512ae88652e591",
-        "tags --notes vault_health json": "130a98bb2c39e001",
-        "tags --notes vault_health text": "06f31ed73fb7ee51",
-        "tags --notes vault_mixed json": "72659138700668da",
-        "tags --notes vault_mixed text": "03a2dd9ae1bae3ea",
-        "tags --notes vault_outline json": "19358416e2618caa",
-        "tags --notes vault_outline text": "c1e3afffb5d69b3a",
-        "tags --notes vault_wikilink json": "471ac35888483607",
-        "tags --notes vault_wikilink text": "1fcc4078542192f0",
-        "tags vault_health json": "0da2915b8fe11772",
-        "tags vault_health text": "c215374c28a7c00e",
-        "tags vault_mixed json": "4a5fbf9d9919fea4",
-        "tags vault_mixed text": "d9be604549612d9a",
-        "tags vault_outline json": "4a5fbf9d9919fea4",
-        "tags vault_outline text": "d9be604549612d9a",
-        "tags vault_wikilink json": "6bf34cb8c52d0727",
-        "tags vault_wikilink text": "dc4f92016b2aecb0",
+        "tags --notes vault_health json": "1ffbcce48de130a9",
+        "tags --notes vault_health text": "f7bfca566e04315b",
+        "tags --notes vault_mixed json": "aec44e2151fdff2b",
+        "tags --notes vault_mixed text": "60596e21520505af",
+        "tags --notes vault_outline json": "51b80d194b97a57b",
+        "tags --notes vault_outline text": "43a473dd17e503d9",
+        "tags --notes vault_wikilink json": "f02526ca161df699",
+        "tags --notes vault_wikilink text": "4447d0fd78be8aef",
+        "tags vault_health json": "039a44994668969f",
+        "tags vault_health text": "79d65e8335b9efb6",
+        "tags vault_mixed json": "b1344a1a9f2d71f8",
+        "tags vault_mixed text": "b6a581b205d90a51",
+        "tags vault_outline json": "b1344a1a9f2d71f8",
+        "tags vault_outline text": "b6a581b205d90a51",
+        "tags vault_wikilink json": "6700afdb0d193190",
+        "tags vault_wikilink text": "a23c823b50d6dfd6",
     }
 
     def setUp(self):
