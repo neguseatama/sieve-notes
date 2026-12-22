@@ -124,9 +124,11 @@ with `--no-names` the `path` value is the identifier. See `docs/graph.md`.
 - Tag kinds (exactly two): `inline` (a `#tag` in the body), `frontmatter`
   (an item of the `tags` list of the leading `---` block).
 - The `tags` JSON carries `tags` (`name`, `notes`, `occurrences`,
-  `inline`, `frontmatter`) and, with `--notes`, `note_tags`; the totals
-  carry `notes_with_tags`, `tags_distinct`, `tag_occurrences` and
-  `frontmatter_ignored`. The predicate of `plan` is `tag`.
+  `inline`, `frontmatter`), the `tag_variants` groups (`names`, `notes`,
+  `occurrences`, `paths`) and, with `--notes`, `note_tags`; the totals
+  carry `notes_with_tags`, `tags_distinct`, `tag_occurrences`,
+  `tag_variants` and `frontmatter_ignored`. The predicate of `plan` is
+  `tag`.
 - A tag name is emitted NFC, then casefold; nesting is not summed up. A
   tag is a mark: its content is never interpreted. See `docs/tags.md`.
 
@@ -530,6 +532,11 @@ come with their own closed lists. See `docs/properties.md`.
   report of `props-apply` is text only.
 - The undo rows of a `props-apply` run: `line_edit NOTE:LINE A->B` (the
   report of `undo`), with the line counts the run changed.
+- The `props-inventory` rows: `key`, `notes`, `paths`, `types`,
+  `values` (`value`, `count`, `paths`) and the `key_variants` groups.
+  The variant fold of the keys (and of the `tag_variants` groups of
+  `tags`): one leading `#` dropped, then NFKC, casefold, and every `-`,
+  `_` and blank character removed.
 - The error words the new commands report: the existing closed error
   words (`input_not_found`, `not_a_directory`, `invalid_option`,
   `output_exists`, `unsupported_encoding`) and, per note, the skip words

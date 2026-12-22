@@ -339,7 +339,9 @@ due date editable 2027-04-02
 ```
 
 `props-inventory` aggregates the keys of a vault (the note counts, the
-types, the top values and the spelling variants), and `props-apply`
+types, the top values, the spelling variants and, on every row and every
+value row, the paths of the notes; the text shows the paths with
+`--notes`), and `props-apply`
 rewrites single keys under byte rules: only the lines of the touched
 keys change, the comment of a touched line survives, the body never
 moves, and the execution is undoable with `undo`. The default is a dry
@@ -380,13 +382,16 @@ daily notes=1 occurrences=1
 inbox/read-later notes=1 occurrences=1
 work notes=1 occurrences=1
 整理 notes=1 occurrences=1
+tag_variants 0
 ```
 
 `tags` counts the `#tag` marks in the bodies and the `tags` lists in the
 frontmatter, per tag (`inline` and `frontmatter` kept apart) and, with
 `--notes`, per note. A `#` starts a tag at the line start or right after a
 blank only — `(#x)` and `a#b` are text — a name is never digits only, and
-the displayed name is the NFC casefolded form. With a rule
+the displayed name is the NFC casefolded form. The spellings that fold
+together (case, `-`, `_` and blank differences) are reported as
+`tag_variants`, with the counts and the notes of each group. With a rule
 `tag:inbox => inbox`, `plan` moves the notes of a tag:
 
 ```console
@@ -479,7 +484,10 @@ notes named `x` form the `duplicate_name` group). `--strict` exits 1 when
 any finding is present.
 
 `find` lists the notes that match predicates — the same eight predicates as
-`plan`, one `--where` per predicate, joined with AND:
+`plan`, one `--where` per predicate, joined with AND. `--property KEY`
+keeps the notes that carry the property, `--property KEY=VALUE` the notes
+whose scalar value matches or whose list carries the value; several
+`--property` values are AND with each other and with the predicates:
 
 ```console
 $ sieve-notes find examples/vault_wikilink --where tag:plan
@@ -542,7 +550,8 @@ orphan => lonely
   names; `--checks markdown|attachments|duplicates` adds the optional
   kinds and `--aliases` follows the frontmatter `aliases` values.
 - `sieve-notes find PATH --where PRED [--where PRED ...]` — the notes that
-  match the predicates of `plan`, joined with AND.
+  match the predicates of `plan`, joined with AND; `--property KEY` and
+  `--property KEY=VALUE` add the property conditions (AND).
 - `sieve-notes diff PATH_A PATH_B` — the difference between two vault
   observations (not a line diff of the bodies).
 - `sieve-notes blocks FILE` — the block tree of one note.

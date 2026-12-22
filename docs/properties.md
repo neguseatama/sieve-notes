@@ -23,13 +23,17 @@ due date editable 2027-04-02
   format (`yaml`, `toml` or `none`) and one row per key (the key, the
   type, and whether the key can be rewritten). `--values` adds the value
   texts; without it the report carries no value text.
-- `props-inventory PATH [--values] [--top N]` — the keys of a vault in
-  aggregate: the number of notes that carry a key, the types that were
-  found, and the top value texts with their counts (scalar keys count
-  the value, list keys count every element; the note count descending,
-  ties in code point order, 20 rows per key). Keys whose spellings fold
-  together (`Tags` and `tags`) are listed separately and reported in
-  `key_variants`; the completion of a key name starts there.
+- `props-inventory PATH [--values] [--notes] [--top N]` — the keys of a
+  vault in aggregate: the number of notes that carry a key, the types
+  that were found, and the top value texts with their counts (scalar keys
+  count the value, list keys count every element; the note count
+  descending, ties in code point order, 20 rows per key). Every row and
+  every value row carries `paths`: the vault-relative paths of the notes
+  that carry the key (or the value), in code point order — the JSON
+  report always carries them, the text report shows them with `--notes`.
+  Keys whose spellings fold together (`Tags` and `tags`) are listed
+  separately and reported in `key_variants`; the completion of a key
+  name starts there.
 - `props-apply PATH --ops OPS.json [--note REL]... [--where PRED]...`
   — applies a batch of ops. The default is a dry run that shows the
   changed lines of the property region per note (the body is never

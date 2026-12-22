@@ -265,7 +265,8 @@ due date editable 2027-04-02
 ```
 
 `props-inventory` は Vault 全体のキーを集計し（ノート数・型・値の上位・
-表記ゆれ）、`props-apply` はキーを安全に書き換えます。触るのは対象の
+表記ゆれ。行と値のそれぞれに該当ノートのパスが付き、テキスト出力では
+`--notes` でパスを出します）、`props-apply` はキーを安全に書き換えます。触るのは対象の
 キーの行だけで、コメントと本文はそのまま、実行は `undo` で元に戻せます。
 既定は予定の表示で、`--execute` は書き込みを行い `--undo-log FILE`
 （Vault の外）が必須です:
@@ -302,13 +303,16 @@ daily notes=1 occurrences=1
 inbox/read-later notes=1 occurrences=1
 work notes=1 occurrences=1
 整理 notes=1 occurrences=1
+tag_variants 0
 ```
 
 `tags` は、本文の `#タグ` と frontmatter の `tags` のリストを数えます。
 タグごとに `inline` と `frontmatter` を分けて数え、`--notes` で
 ノートごとの一覧も出します。`#` がタグになるのは行頭か空白の直後だけ
 （`(#x)` や `a#b` は本文のまま）、名前が数字だけでもタグではなく、
-出す名前は NFC・casefold の形です。規則 `tag:inbox => inbox` で、
+出す名前は NFC・casefold の形です。大文字小文字や `-`・`_`・空白の違い
+で同じになるつづりの組は、`tag_variants` に（件数と該当ノートつきで）
+出ます。規則 `tag:inbox => inbox` で、
 `plan` はタグのノートの置き場所を出せます:
 
 ```console
@@ -401,7 +405,10 @@ e.md:0 orphan_note
 あれば終了符号 1 で終わります。
 
 `find` は述語に合うノートを一覧します — `plan` と同じ 8 述語を、
-`--where` 1 件に 1 つ、AND で結びます:
+`--where` 1 件に 1 つ、AND で結びます。`--property KEY` はそのプロパティを
+持つノートを、`--property KEY=VALUE` はスカラーの値が一致するか、リストが
+その値の要素を持つノートを残します。`--property` を繰り返すと、
+`--where` と合わせて AND で結ばれます:
 
 ```console
 $ sieve-notes find examples/vault_wikilink --where tag:plan
@@ -463,7 +470,8 @@ orphan => lonely
   `--no-names` は名前を出しません。`--checks markdown|attachments|duplicates`
   が追加の種類を足し、`--aliases` が frontmatter の `aliases` の値に従います。
 - `sieve-notes find PATH --where PRED [--where PRED ...]` — `plan` と同じ
-  述語に合うノートの一覧（AND 結合）。
+  述語に合うノートの一覧（AND 結合）。`--property KEY` と
+  `--property KEY=VALUE` がプロパティの条件を足します（AND）。
 - `sieve-notes diff PATH_A PATH_B` — 2 つの vault の観察の差
   （本文の行差分ではありません）。
 - `sieve-notes blocks FILE` — 1 つのノートのブロックの木。
