@@ -69,7 +69,9 @@ mappings, `|` and `>` multi-line scalars, anchors, aliases and tags (`&`,
 `*`, `!`), flow mappings (`{...}`), nested items inside a list, a line
 with no colon, and a key that appears twice. A TOML region reports the
 part from the first `[table]` heading on as one `other` span, and the
-multi-line strings and arrays and inline tables as `other` too.
+multi-line strings and arrays, the inline tables and the number forms
+the grammar does not carry (`1e3`, `0x1A`, `1_000`) as `other` too — a
+bare word is not a written TOML form.
 
 | The forms an op refuses | The word the report carries |
 |---|---|
