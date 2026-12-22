@@ -1,3 +1,13 @@
+## [0.28.0] - 2026-12-22
+
+### Added
+
+- `diagram` renders one mermaid block to a deterministic inline SVG: the closed flowchart subset (the five node shapes, the six link forms with their labels, the chains, the `&` groups, the `%%` comments and the `;` separators) draws through a layered placement (the back edges run reversed, the barycenter orders the layers, the cross-layer links cross the bands at free channels), the fixed width table sizes the boxes (8 per halfwidth character, 14 per fullwidth character), and the SVG carries the fixed classes (`node`, `edge`, `edge-label`), `currentColor`, no script and one-decimal coordinates. The forms outside the subset carry the closed words: seven error words stop the render, eight notice words skip one line (or draw the plainer form) and the render continues.
+- `export-html`, `export-site` and `export-epub` take `--diagrams`: a mermaid fence the subset can draw becomes a `<figure class="diagram">` with the inline SVG (and one fixed line under it when notices rode along, in Japanese or English), and a fence an error word stops keeps the plain code form byte for byte. The book export declares the `svg` property of every chapter that carries a figure, and a book with figures passes the EPUB validation with zero findings.
+- `diagnose --checks mermaid` reports the mermaid findings of a vault: one `mermaid_syntax_error` per error word and one `mermaid_unsupported` per notice, each with the note and the note line of the code line (the counts and the rows ride the report only when the check runs).
+- The library API grows `render_mermaid(text, lang)` (the SVG, the notices, the errors and the counts) and `find_mermaid_blocks(note_text)` (the index, the fence lines and the body of every mermaid block), and `--self-check` verifies the diagram vocabulary (Japanese and English), the deterministic bytes and the export switch.
+- The notation table, the words and the export rules live in `docs/diagrams.md`.
+
 ## [0.27.0] - 2026-12-22
 
 ### Added

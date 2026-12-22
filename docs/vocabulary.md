@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.27.0 are limited to the
+The words that appear in the output of Sieve Notes 0.28.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -506,7 +506,7 @@ dict on failure. The `render_html_body` image fix (`![alt](path)` →
 `<img>` for allowed relative paths, or the alt text otherwise) is the
 only change to the `export-html` output.
 
-## Property words (0.27.0, closed sets)
+## Property words (0.28.0, closed sets)
 
 The properties of a note (the leading `---` YAML or `+++` TOML region)
 come with their own closed lists. See `docs/properties.md`.
@@ -542,3 +542,34 @@ come with their own closed lists. See `docs/properties.md`.
   `output_exists`, `unsupported_encoding`) and, per note, the skip words
   (`too_large`, `unreadable`) and `unencodable` (a new character the
   note encoding cannot carry).
+
+## Diagram words (0.28.0, closed sets)
+
+The ` ```mermaid ` fence renders under a closed subset; see
+`docs/diagrams.md`.
+
+- Directions (exactly five): `td`, `tb`, `bt`, `lr`, `rl` (`tb` reads as
+  `td`; an omitted direction reads as `td`).
+- Node shapes (exactly five): `square`, `round`, `stadium`, `diamond`,
+  `circle` (the shapes outside the list draw as squares).
+- Link styles (exactly three): `solid`, `dotted`, `thick`.
+- Error words (exactly seven, no SVG): `missing_header`, `bad_direction`,
+  `unclosed_label`, `bad_edge`, `bad_node`, `too_large`,
+  `unsupported_diagram_type`.
+- Notice words (exactly eight, the render continues):
+  `unsupported_subgraph`, `unsupported_style`, `unsupported_click`,
+  `unsupported_shape`, `unsupported_link_type`, `unsupported_directive`,
+  `unsupported_label_markup`, `self_loop_skipped`.
+- The finding kinds of `diagnose --checks mermaid` (exactly two, the last
+  two of `FINDING_KINDS`): `mermaid_syntax_error`, `mermaid_unsupported`.
+- The input error words of the `diagram` command: `input_not_found`,
+  `not_a_directory`, `block_not_found`, `output_exists`,
+  `unsupported_encoding`, `too_large`, `unreadable`, `invalid_option`.
+- The fixed human words (Japanese and English, `--lang ja|en`): the
+  `aria-label` of the SVG (`ノード N、線 M の図` /
+  `diagram with N nodes and M edges`) and the one line under a figure
+  with notices (`N 行は描いていません` / `N line(s) are not drawn`).
+- The fixed classes of the SVG: `node` (one group per node), `edge` (one
+  path per edge) and `edge-label` (one text per labeled edge); the
+  colors ride `currentColor` and `none`, and every coordinate carries
+  one decimal.
