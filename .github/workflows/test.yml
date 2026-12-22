@@ -95,6 +95,12 @@ jobs:
           cp tests/test_027.py "$RUNNER_TEMP/wheel-props/test_027.py"
           cd "$RUNNER_TEMP/wheel-props"
           "$GITHUB_WORKSPACE/.fresh-venv/bin/python" -m unittest test_027 -v
+      - name: wheel feature check (the diagram command runs from the installed wheel)
+        run: |
+          mkdir "$RUNNER_TEMP/wheel-diagrams"
+          cp tests/test_028.py "$RUNNER_TEMP/wheel-diagrams/test_028.py"
+          cd "$RUNNER_TEMP/wheel-diagrams"
+          "$GITHUB_WORKSPACE/.fresh-venv/bin/python" -m unittest test_028 -v
       - name: verify METADATA (no runtime deps)
         run: |
           VERSION=$(python -c 'import re; print(re.search(r"(?m)^version = \"([^\"]+)\"", open("pyproject.toml").read()).group(1))')
