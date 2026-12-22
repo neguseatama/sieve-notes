@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.26.2 are limited to the
+The words that appear in the output of Sieve Notes 0.27.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -124,9 +124,11 @@ with `--no-names` the `path` value is the identifier. See `docs/graph.md`.
 - Tag kinds (exactly two): `inline` (a `#tag` in the body), `frontmatter`
   (an item of the `tags` list of the leading `---` block).
 - The `tags` JSON carries `tags` (`name`, `notes`, `occurrences`,
-  `inline`, `frontmatter`) and, with `--notes`, `note_tags`; the totals
-  carry `notes_with_tags`, `tags_distinct`, `tag_occurrences` and
-  `frontmatter_ignored`. The predicate of `plan` is `tag`.
+  `inline`, `frontmatter`), the `tag_variants` groups (`names`, `notes`,
+  `occurrences`, `paths`) and, with `--notes`, `note_tags`; the totals
+  carry `notes_with_tags`, `tags_distinct`, `tag_occurrences`,
+  `tag_variants` and `frontmatter_ignored`. The predicate of `plan` is
+  `tag`.
 - A tag name is emitted NFC, then casefold; nesting is not summed up. A
   tag is a mark: its content is never interpreted. See `docs/tags.md`.
 
@@ -248,7 +250,7 @@ The recovery reject (exactly one):
 
 The encodings of the reading core (exactly two): `utf-8` and `cp932`.
 
-## Finding kinds (`diagnose`, twelve in `FINDING_KINDS`)
+## Finding kinds (`diagnose`, sixteen in `FINDING_KINDS`)
 
 `broken_link`, `ambiguous_link`, `fragment_missing`, `orphan_note`,
 `duplicate_name`, `empty_note`, `skipped_file` are always present.
@@ -503,3 +505,40 @@ The 0.11.0 function `export_vault` is public. It returns
 dict on failure. The `render_html_body` image fix (`![alt](path)` →
 `<img>` for allowed relative paths, or the alt text otherwise) is the
 only change to the `export-html` output.
+
+## Property words (0.27.0, closed sets)
+
+The properties of a note (the leading `---` YAML or `+++` TOML region)
+come with their own closed lists. See `docs/properties.md`.
+
+- Region formats (exactly three): `yaml`, `toml`, `none`.
+- Property types (exactly seven): `string`, `number`, `boolean`, `date`,
+  `list`, `empty`, `other`. The definition files use the first five
+  (`empty` and `other` are not definable).
+- Ops (exactly five): `set`, `remove`, `rename_key`, `list_add`,
+  `list_remove`.
+- Rejection words (exactly five): `not_editable`, `type_mismatch`,
+  `no_properties`, `key_exists`, `key_missing`.
+- Property finding kinds (exactly four, the last four of
+  `FINDING_KINDS`): `property_missing_required`,
+  `property_type_mismatch`, `property_value_not_allowed`,
+  `property_key_variant`.
+- Definition error reasons (exactly eight): `unreadable`, `bad_json`,
+  `bad_schema`, `unknown_key`, `bad_type`, `bad_values`, `bad_required`,
+  `bad_text`. The text report carries the word `invalid_properties` with
+  the key name and the reason.
+- The `props-apply --format` values (exactly two): `yaml` and `toml` —
+  the region a note without properties gets when a `set` opens one. The
+  report of `props-apply` is text only.
+- The undo rows of a `props-apply` run: `line_edit NOTE:LINE A->B` (the
+  report of `undo`), with the line counts the run changed.
+- The `props-inventory` rows: `key`, `notes`, `paths`, `types`,
+  `values` (`value`, `count`, `paths`) and the `key_variants` groups.
+  The variant fold of the keys (and of the `tag_variants` groups of
+  `tags`): one leading `#` dropped, then NFKC, casefold, and every `-`,
+  `_` and blank character removed.
+- The error words the new commands report: the existing closed error
+  words (`input_not_found`, `not_a_directory`, `invalid_option`,
+  `output_exists`, `unsupported_encoding`) and, per note, the skip words
+  (`too_large`, `unreadable`) and `unencodable` (a new character the
+  note encoding cannot carry).

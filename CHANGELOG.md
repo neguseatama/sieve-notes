@@ -1,3 +1,13 @@
+## [0.27.0] - 2026-12-22
+
+### Added
+
+- `props` reads the properties region of a note (the leading `---` YAML or `+++` TOML block) and reports every key with a closed type list and the editable flag; `--values` adds the value texts.
+- `props-inventory` aggregates the keys of a vault: the note count per key, the found types, the top values, the spelling variants of the key names and, on every row and every value row, the paths of the notes (the text shows them with `--notes`).
+- `props-apply` plans property edits per note and executes them under byte rules: only the lines of the touched keys change, the comment of a touched line and the body stay verbatim, the note encoding and line endings survive, and the execution is undoable with `undo`.
+- `find` filters by property: `--property KEY` keeps the notes that carry the key, `--property KEY=VALUE` the notes whose scalar value matches or whose list carries the value (repeats and `--where` are AND).
+- `diagnose --properties` reports the property findings of a definition file at `.sieve-notes/properties.json` (a missing required key, a wrong type, a value outside the allowed ones and a variant spelling); the findings observe only, and `tags` reports the spelling variants of the tag names as `tag_variants` with the counts and the notes of each group.
+
 ## [0.26.2] - 2026-12-20
 
 ### Fixed

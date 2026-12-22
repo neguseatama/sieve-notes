@@ -77,6 +77,21 @@ not a tag. The other spellings (`tags: a, b`, `tags: a`, nested keys,
   per tag, however often it uses the tag there. The same tag in the body
   and in the frontmatter counts for both kinds.
 
+## The spelling variants (`tag_variants`)
+
+The result carries `tag_variants`: the groups of two or more spellings
+that fold together. The fold is the one the property keys use: one
+leading `#` dropped, then NFKC, casefold, and every `-`, `_` and blank
+character removed — `#Project`, `#project` and `#pro-ject` are one group
+of three. The rows of the tag list keep the folded name (the case is
+already merged there), so the variants report the spellings as the notes
+write them: each group carries `names` (the spellings, in code point
+order), the `notes` and `occurrences` counts of the spellings together
+and `paths` (the vault-relative paths of the notes that carry one of
+them, in code point order). The JSON report always carries the groups;
+the text report lists them after the tags (`tag_variants N` and one line
+per group) and shows the paths with `--notes`.
+
 ## Output
 
 The tags are ordered by descending occurrences, then ascending name (the
@@ -90,12 +105,15 @@ carry the same numbers, so nothing about the structure changes.
 The text form starts with the totals (`notes`, `notes_with_tags`,
 `tags_distinct`, `tag_occurrences`, `frontmatter_ignored`, `excluded_dirs`
 and the `skipped` words), continues with one line per tag
-(`name notes=N occurrences=O`) and, with `--notes`, one `note PATH` line
+(`name notes=N occurrences=O`), the `tag_variants` groups and, with
+`--notes`, one `note PATH` line
 per note followed by the indented per-tag lines (`  name occurrences=O`).
 
 The JSON form carries `notes_version: 1`, `command: "tags"`, the `totals`
-(the fields above, `skipped` with the same words as `index`), the `tags`
-list (`name`, `notes`, `occurrences`, `inline`, `frontmatter`) and, with
+(the fields above with `tag_variants` = the number of groups, `skipped`
+with the same words as `index`), the `tags`
+list (`name`, `notes`, `occurrences`, `inline`, `frontmatter`), the
+`tag_variants` list (`names`, `notes`, `occurrences`, `paths`) and, with
 `--notes`, `note_tags` (`path`, `tags` with `name` and `occurrences`).
 
 ## The `tag:` predicate of `plan`

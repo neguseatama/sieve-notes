@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.26.2 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.27.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -17,7 +17,11 @@ Command-line tool and library for Markdown note vaults.
                                       nothing is written). `--checks` adds the
                                       optional kinds (`markdown`,
                                       `attachments`, `duplicates`),
-                                      `--require-key` adds `missing_front_key`.
+                                      `--require-key` adds `missing_front_key`,
+                                      `--properties` adds the property
+                                      findings of the definition file
+                                      (`.sieve-notes/properties.json` or
+                                      `--schema FILE`).
 - `find PATH`    : the notes that match predicates (the same predicates as
                                       `plan`; nothing is written).
 - `diff PATH_A PATH_B`: the difference between two vault observations
@@ -35,6 +39,26 @@ Command-line tool and library for Markdown note vaults.
 - `tags PATH`    : the tags of a vault (the `#tag` marks in bodies and the
                                       `tags` frontmatter lists, with notes and
                                       occurrence counts; nothing is written).
+- `props FILE`   : the properties of one note (the leading `---` YAML or
+                                      `+++` TOML region: the type and the
+                                      editable flag of every key; nothing is
+                                      written). `--values` adds the value
+                                      texts.
+- `props-inventory PATH`: the keys of a vault in aggregate (the note count
+                                      per key, the found types, the top values
+                                      and the spelling variants; nothing is
+                                      written). `--values` adds the value
+                                      texts, `--top N` caps the value rows
+                                      (the default is 20).
+- `props-apply PATH --ops FILE`: applies property ops to the selected notes.
+                                      The default is a dry run that shows the
+                                      changed lines of the property region
+                                      (the body is never emitted); `--execute`
+                                      writes and requires `--undo-log FILE`
+                                      outside the vault. `--note REL` and
+                                      `--where PRED` select the targets, and
+                                      `--format yaml|toml` names the region
+                                      a note without properties gets.
 - `apply PATH`   : executes a `plan --rules` placement safely: the links that
                                       would break are rewritten so that every
                                       link keeps pointing at the same note.
@@ -83,8 +107,8 @@ Command-line tool and library for Markdown note vaults.
 - `--self-check` : verifies the bundled small sample.
 
 Principles: standard library only, deterministic, observation rather than judgment,
-only `apply --execute`, `undo` and `rename --execute` modify the vault, closed
-vocabulary, exit codes 0 / 1 / 2.
+only `apply --execute`, `rename --execute`, `props-apply --execute` and `undo`
+modify the vault, closed vocabulary, exit codes 0 / 1 / 2.
 Text decoding: UTF-8 with BOM, then strict UTF-8, then strict CP932, then reject;
 implemented with the standard library alone.
 """
@@ -104,7 +128,7 @@ import zipfile
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.26.2"
+__version__ = "0.27.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -125,7 +149,9 @@ FINDING_KINDS = ("broken_link", "ambiguous_link", "fragment_missing",
                  "orphan_note", "duplicate_name", "empty_note",
                  "skipped_file", "heading_jump", "fence_no_language",
                  "missing_front_key", "unreferenced_attachment",
-                 "duplicate_note_content")
+                 "duplicate_note_content", "property_missing_required",
+                 "property_type_mismatch", "property_value_not_allowed",
+                 "property_key_variant")
 LINK_REASONS = ("no_such_note", "no_such_attachment", "empty_target",
                 "no_such_block_id", "heading_missing", "block_id_missing",
                 "several_notes", "several_attachments",
@@ -1596,6 +1622,17 @@ def _tag_key(raw):
     return unicodedata.normalize("NFC", raw).casefold()
 
 
+def _tag_variant_fold(raw):
+    """The variant key the tag spelling groups compare: one leading `#`
+    dropped, then NFKC, casefold, and every `-`, `_` and blank character
+    removed (the same fold the `key_variants` groups compare; the tag
+    scan already drops the leading `#`, so the strip is a safety
+    net)."""
+    if raw.startswith("#"):
+        raw = raw[1:]
+    return _props_key_variant_fold(raw)
+
+
 def _valid_tag_name(name):
     """The name rules: not empty, not digits only, allowed characters."""
     if not name:
@@ -1759,12 +1796,15 @@ def _frontmatter_alias_names(lines):
 def _note_tag_data(lines, dialect, node_view):
     """The tag observations of one note:
     {"inline": {key: [occurrences, first raw]}, "frontmatter": {...},
-    "ignored": N, "names": (keys...)}. The body scan covers the lines
-    outside the leading `---` block and the code, display-math and `%%`
-    comment ranges; inline code, inline math and `%%…%%` pairs are
-    blanked first, like the link scan."""
+    "ignored": N, "names": (keys...), "raw_occ": {raw: occurrences}}.
+    The body scan covers the lines outside the leading `---` block and
+    the code, display-math and `%%` comment ranges; inline code, inline
+    math and `%%…%%` pairs are blanked first, like the link scan. The
+    `raw_occ` map keeps every spelling as written (the row keys are
+    folded, the raw spellings feed the variant groups)."""
     inline = {}
     frontmatter = {}
+    raw_occ = {}
     ignored = 0
     protected = set()
     table_lines = set()
@@ -1778,6 +1818,7 @@ def _note_tag_data(lines, dialect, node_view):
                 key = _tag_key(raw)
                 slot = frontmatter.setdefault(key, [0, raw])
                 slot[0] += 1
+                raw_occ[raw] = raw_occ.get(raw, 0) + 1
     for node in node_view:
         ntype = node["type"]
         if ntype == "table":
@@ -1803,9 +1844,10 @@ def _note_tag_data(lines, dialect, node_view):
             key = _tag_key(raw)
             slot = inline.setdefault(key, [0, raw])
             slot[0] += 1
+            raw_occ[raw] = raw_occ.get(raw, 0) + 1
     names = tuple(sorted(set(inline) | set(frontmatter)))
     return {"inline": inline, "frontmatter": frontmatter,
-            "ignored": ignored, "names": names}
+            "ignored": ignored, "names": names, "raw_occ": raw_occ}
 
 
 def _url_decode(path: str) -> str:
@@ -2953,7 +2995,7 @@ def _self_check():
             if again_back["output_text"].encode("utf-8") != \
                     back["output_text"].encode("utf-8"):
                 return 1, "P2 fixed point mismatch"
-            for words, expected in ((FINDING_KINDS, 12), (LINK_REASONS, 9),
+            for words, expected in ((FINDING_KINDS, 16), (LINK_REASONS, 9),
                                     (NOTE_DIFF_STATES, 4),
                                     (ROUND_TRIP_RESULTS, 2),
                                     (ACTION_WORDS, 5),
@@ -2994,6 +3036,68 @@ def _self_check():
             if undo2["exit_code"] != 0 or \
                     undo2["action"] != "already_undone":
                 return 1, "undo twice"
+            # ---- 0.27.0: the property vocabularies, the plan of the
+            # bundled note, and one props-apply / undo round trip
+            for words, expected in ((PROP_FORMATS, 3), (PROP_TYPES, 7),
+                                    (PROP_DEF_TYPES, 5), (PROP_OPS, 5),
+                                    (PROP_REJECTS, 5),
+                                    (PROP_FINDING_KINDS, 4),
+                                    (PROP_DEF_ERROR_REASONS, 8)):
+                if len(words) != expected or len(set(words)) != expected:
+                    return 1, f"vocabulary {words[0]}"
+            parsed_note = parse_properties(_SELF_CHECK_PROPS_NOTE)
+            got_types = [(e["key"], e["type"]) for e in
+                         parsed_note["entries"]]
+            if got_types != [("title", "string"), ("tags", "list"),
+                             ("draft", "boolean"), ("priority", "number"),
+                             ("due", "date"), ("aliases", "list"),
+                             ("meta", "other"), ("note", "other")]:
+                return 1, f"props types {got_types}"
+            if parsed_note["format"] != "yaml":
+                return 1, "props format"
+            set_priority = apply_property_ops(
+                _SELF_CHECK_PROPS_NOTE,
+                [{"op": "set", "key": "priority", "type": "number",
+                  "value": 4}])
+            if "priority: 4\n" not in set_priority or \
+                    'title: "Plan: 2027"   # keep' not in set_priority:
+                return 1, "props set"
+            root3 = root / "props-vault"
+            root3.mkdir()
+            write_vault_files(root3, _SELF_CHECK_PROPS_VAULT)
+            before_bytes = {rel: (root3 / rel).read_bytes()
+                            for rel in _SELF_CHECK_PROPS_VAULT}
+            idx_before = index_vault(root3)
+            props_ops = [{"op": "set", "key": "status", "type": "string",
+                          "value": "draft"},
+                         {"op": "list_add", "key": "tags", "value": "z"}]
+            apply_log = root.parent / "props-undo-log.json"
+            done_props = props_apply_vault(
+                root3, ops=props_ops, notes=("a.md",), execute=True,
+                undo_log_path=str(apply_log))
+            if done_props.get("error") or \
+                    done_props["action"] != "executed" or \
+                    done_props["exit_code"] != 0 or \
+                    done_props["totals"] != {"notes": 1, "changed": 1,
+                                             "rejected": 0}:
+                return 1, "props-apply execute"
+            a_now = (root3 / "a.md").read_text(encoding="utf-8")
+            if a_now != ("---\nstatus: draft\ntags: [x, z]\n---\nBody a\n"):
+                return 1, f"props-apply bytes {a_now!r}"
+            for rel in _SELF_CHECK_PROPS_VAULT:
+                if rel == "a.md":
+                    continue
+                if (root3 / rel).read_bytes() != before_bytes[rel]:
+                    return 1, f"props-apply untouched {rel}"
+            if index_vault(root3)["totals"]["links"] != \
+                    idx_before["totals"]["links"]:
+                return 1, "props-apply links moved"
+            undo_props = undo_apply_log(apply_log)
+            if undo_props["exit_code"] != 0 or \
+                    undo_props["action"] != "undone":
+                return 1, "props undo"
+            if (root3 / "a.md").read_bytes() != before_bytes["a.md"]:
+                return 1, "props undo bytes"
             # ---- 0.7.0: the editor vocabulary counts, the token estimate
             # and the recovery decision, and one safe save round trip
             for words, expected in ((NOTE_MODES, 2), (NEWLINE_KINDS, 4),
@@ -3246,6 +3350,31 @@ _SELF_CHECK_APPLY_VAULT = {
     "notes/b.md": "# b\n- [[a]] name-only\n- [[./a]] dot form\n",
 }
 
+_SELF_CHECK_PROPS_NOTE = (
+    "---\n"
+    "title: \"Plan: 2027\"   # keep\n"
+    "tags: [a, b]\n"
+    "draft: true\n"
+    "priority: 3\n"
+    "due: 2027-01-15\n"
+    "aliases:\n"
+    "  - alpha\n"
+    "  - beta\n"
+    "meta:\n"
+    "  owner: x\n"
+    "note: |\n"
+    "  multi\n"
+    "  line\n"
+    "---\n"
+    "Body\n"
+)
+
+_SELF_CHECK_PROPS_VAULT = {
+    "a.md": "---\nstatus: draft\ntags: [x]\n---\nBody a\n",
+    "b.md": "---\nstatus: published\nTags: [y]\n---\nBody b\n",
+    "c.md": "---\nstatus: draft\n---\nBody c\n",
+}
+
 
 def write_vault_files(root: Path, files, binaries=None):
     for rel_key, text in files.items():
@@ -3428,7 +3557,9 @@ def _load_vault(path, *, include_hidden_dirs=False,
 def tags_vault(path, *, include_hidden_dirs=False, no_names=False,
                with_notes=False):
     """Observe the tags of a vault and return a dict in the same shape as
-    the CLI (notes_version: 1). The vault is only read."""
+    the CLI (notes_version: 1). `tag_variants` lists the groups of two
+    or more spellings that the variant fold makes equal (the counts and
+    the note paths of each group). The vault is only read."""
     root = Path(path)
     if not root.exists():
         return _error_dict("tags", "input_not_found")
@@ -3460,6 +3591,27 @@ def tags_vault(path, *, include_hidden_dirs=False, no_names=False,
                          "occurrences": slot["occurrences"],
                          "inline": slot["inline"],
                          "frontmatter": slot["frontmatter"]})
+    raw_agg = {}
+    for note in loaded["notes"]:
+        for raw, occ in note["tag_data"]["raw_occ"].items():
+            slot = raw_agg.setdefault(raw, {"occ": 0, "notes": set()})
+            slot["occ"] += occ
+            slot["notes"].add(note["rel"])
+    groups = {}
+    for raw in raw_agg:
+        groups.setdefault(_tag_variant_fold(raw), set()).add(raw)
+    variants = []
+    for names in groups.values():
+        if len(names) < 2:
+            continue
+        notes = set()
+        occ = 0
+        for raw in names:
+            notes |= raw_agg[raw]["notes"]
+            occ += raw_agg[raw]["occ"]
+        variants.append({"names": sorted(names), "notes": len(notes),
+                         "occurrences": occ, "paths": sorted(notes)})
+    variants.sort(key=lambda g: g["names"][0])
     result = {
         "notes_version": NOTES_VERSION,
         "command": "tags",
@@ -3473,8 +3625,10 @@ def tags_vault(path, *, include_hidden_dirs=False, no_names=False,
                                        for note in loaded["notes"]),
             "excluded_dirs": loaded["excluded_dirs"],
             "skipped": loaded["skipped"],
+            "tag_variants": len(variants),
         },
         "tags": tags_out,
+        "tag_variants": variants,
         "exit_code": 0,
     }
     if with_notes:
@@ -5124,7 +5278,8 @@ def _run_plan_command(rest, fmt):
 def diagnose_vault(path, *, include_hidden_dirs=False,
                    max_file_bytes=DEFAULT_MAX_FILE_BYTES,
                    max_files=DEFAULT_MAX_FILES, no_names=False,
-                   checks=(), require_keys=(), aliases=False):
+                   checks=(), require_keys=(), aliases=False,
+                   properties=False, properties_schema=None):
     """Observe the health findings of a vault (the same shape as the CLI).
 
     One finding per broken or ambiguous link, per missing fragment, per
@@ -5148,7 +5303,14 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
     byte-identical to the version without them. With ``aliases``, broken
     name-only links fall back to the frontmatter ``aliases`` values, so an
     alias-resolved link is no longer a ``broken_link`` finding.
-    """
+
+    With ``properties`` the report also carries the four property finding
+    kinds against the definition file (``properties_schema`` or the
+    ``.sieve-notes/properties.json`` of the vault root; without either,
+    only the variant spellings inside one note are reported). A malformed
+    definition file refuses the run with the closed error word
+    ``invalid_properties``. The findings observe only; nothing is written
+    and no save is refused."""
     root = Path(path)
     if not root.exists():
         return _error_dict("diagnose", "input_not_found")
@@ -5166,6 +5328,8 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
         active_kinds.append("unreferenced_attachment")
     if duplicates_check:
         active_kinds.append("duplicate_note_content")
+    if properties:
+        active_kinds.extend(PROP_FINDING_KINDS)
     files, excluded_dirs, symlink_skipped, symlink_rels = _walk_vault(
         root, include_hidden_dirs)
     truncated = []
@@ -5234,6 +5398,27 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
             if require_keys:
                 findings.extend(_missing_front_key_findings(
                     note, require_keys))
+    def_keys = None
+    if properties:
+        schema_path = properties_schema
+        if schema_path is None:
+            candidate = root / PROPERTIES_DEFINITION_RELPATH
+            if candidate.exists():
+                schema_path = candidate
+        if schema_path is not None:
+            loaded = load_properties_definition(schema_path)
+            if loaded["error"] is not None:
+                result = _error_dict("diagnose", "invalid_properties")
+                result["key"] = loaded["error"]["key"]
+                result["reason"] = loaded["error"]["reason"]
+                return result
+            def_keys = loaded["definition"]["keys"]
+        else:
+            def_keys = {}
+        for note in vault.notes:
+            if "lines" not in note:
+                continue
+            findings.extend(_properties_findings(note, def_keys))
     if attachments_check:
         refs = _referenced_attachments(vault)
         for rel in sorted(refs):
@@ -5339,20 +5524,57 @@ def _duplicate_note_content_findings(vault: _VaultIndex, no_names):
     return out
 
 
-def find_vault(path, *, predicates, include_hidden_dirs=False,
+def _parse_property_spec(text):
+    """Parse one `--property` condition (`KEY` or `KEY=VALUE`).
+
+    Returns ((key, value), reason): `value` is None for the existence
+    form and the text after the first `=` otherwise; reason is None or
+    the word `bad_syntax` (an empty key)."""
+    key, eq, value = text.partition("=")
+    key = key.strip()
+    if not key:
+        return (key, value), "bad_syntax"
+    return (key, value if eq else None), None
+
+
+def _note_matches_property(entries, key, value):
+    """Whether one note's property entries satisfy one `--property`
+    condition. The existence form matches any entry with the key; the
+    `KEY=VALUE` form matches when a scalar value text is equal or the
+    value is one of the elements of a list. The key text is compared as
+    written, and an `empty` or `other` entry matches no value."""
+    for e in entries:
+        if e["key"] != key:
+            continue
+        if value is None:
+            return True
+        if e["type"] in ("string", "number", "boolean", "date"):
+            if e["value"] == value:
+                return True
+        elif e["type"] == "list" and e["items"] and value in e["items"]:
+            return True
+    return False
+
+
+def find_vault(path, *, predicates, properties=(),
+               include_hidden_dirs=False,
                max_file_bytes=DEFAULT_MAX_FILE_BYTES,
                max_files=DEFAULT_MAX_FILES):
-    """List the notes that match every predicate (the same shape as the CLI).
+    """List the notes that match every condition (the same shape as the
+    CLI).
 
     The predicates are the eight words of `plan` (see `_parse_predicate`);
-    several `--where` values are joined with AND. Nothing is written.
+    several `--where` values are joined with AND. The `properties` texts
+    are `KEY` or `KEY=VALUE` conditions (see `_parse_property_spec`),
+    joined with AND with each other and with the predicates. Nothing is
+    written.
     """
     root = Path(path)
     if not root.exists():
         return _error_dict("find", "input_not_found")
     if not root.is_dir():
         return _error_dict("find", "not_a_directory")
-    if not predicates:
+    if not predicates and not properties:
         return _error_dict("find", "invalid_option")
     specs = []
     for i, text in enumerate(predicates, 1):
@@ -5363,12 +5585,29 @@ def find_vault(path, *, predicates, include_hidden_dirs=False,
             result["reason"] = reason
             return result
         specs.append((word, arg))
+    prop_specs = []
+    for i, text in enumerate(properties, 1):
+        spec, reason = _parse_property_spec(text)
+        if reason is not None:
+            result = _error_dict("find", "invalid_option")
+            result["property"] = i
+            result["reason"] = reason
+            return result
+        prop_specs.append(spec)
     loaded = _load_vault(path, include_hidden_dirs=include_hidden_dirs,
                          max_file_bytes=max_file_bytes,
                          max_files=max_files)
     matchers, _rows = _predicate_matchers(loaded, specs)
-    matched = [n["rel"] for n in loaded["notes"]
-               if all(match(n) for match in matchers)]
+    matched = []
+    for n in loaded["notes"]:
+        if not all(match(n) for match in matchers):
+            continue
+        if prop_specs:
+            entries = parse_properties("\n".join(n["lines"]))["entries"]
+            if not all(_note_matches_property(entries, key, value)
+                       for key, value in prop_specs):
+                continue
+        matched.append(n["rel"])
     return {"notes_version": NOTES_VERSION, "command": "find",
             "totals": {"notes": len(matched)},
             "notes": [{"path": rel} for rel in matched], "exit_code": 0}
@@ -6004,11 +6243,14 @@ def _action_contract(command, action, plans, rewrites, blocked, leftover,
     }
 
 
-def _undo_log_payload(internal, hashes, created_dirs=()):
+def _undo_log_payload(internal, hashes, created_dirs=(), line_edits=()):
     """The undo log: the moves, the folders the run created, the position
     and the strings of every rewrite, and the hash of every vault file
     right after the run. Note bodies are not part of the log. Logs written
-    before 0.7.0 carry no `created_dirs`; the undo reads both shapes."""
+    before 0.7.0 carry no `created_dirs`; the undo reads both shapes.
+    A `props-apply` run records its whole-line changes in `line_edits`
+    (the raw lines of the changed head, with their carriage returns); a
+    run without them writes no such key."""
     # the log records the span of the after string in the line as it stands
     # right after the run (later rewrites of one line shift earlier spans)
     by_line = {}
@@ -6028,7 +6270,7 @@ def _undo_log_payload(internal, hashes, created_dirs=()):
     rewrites.sort(key=lambda r: (r["note"], r["line"], r["start"]))
     moves = [{"from": old, "to": internal["moves"][old]}
              for old in sorted(internal["moves"])]
-    return {
+    payload = {
         "notes_version": NOTES_VERSION,
         "kind": "sieve-notes-undo-log",
         "state": "executed",
@@ -6038,6 +6280,13 @@ def _undo_log_payload(internal, hashes, created_dirs=()):
         "rewrites": rewrites,
         "hashes": hashes,
     }
+    if line_edits:
+        payload["line_edits"] = [
+            {"note": e["note"], "line": e["line"],
+             "before": list(e["before"]), "after": list(e["after"])}
+            for e in sorted(line_edits,
+                            key=lambda e: (e["note"], e["line"]))]
+    return payload
 
 
 def apply_plan_vault(path, *, rules_text, include_hidden_dirs=False,
@@ -6291,6 +6540,20 @@ def undo_apply_log(log_path, *, no_names=False):
             not isinstance(log.get("rewrites"), list) or \
             not isinstance(log.get("hashes"), dict):
         return _error_dict("undo", "invalid_option")
+    line_edits = log.get("line_edits", [])
+    if not isinstance(line_edits, list):
+        return _error_dict("undo", "invalid_option")
+    for entry in line_edits:
+        if not isinstance(entry, dict) or \
+                set(entry) != {"note", "line", "before", "after"} or \
+                not isinstance(entry["note"], str) or \
+                not isinstance(entry["line"], int) or entry["line"] < 1 or \
+                not isinstance(entry["before"], list) or \
+                not isinstance(entry["after"], list) or \
+                not entry["after"] or \
+                not all(isinstance(t, str) for t in entry["before"]) or \
+                not all(isinstance(t, str) for t in entry["after"]):
+            return _error_dict("undo", "invalid_option")
     if log["state"] == "undone":
         return _action_contract("undo", "already_undone", [], [], [], [],
                                 no_names)
@@ -6317,6 +6580,11 @@ def undo_apply_log(log_path, *, no_names=False):
     for row in sorted(log["rewrites"],
                       key=lambda r: (r["note"], r["line"], r["start"])):
         by_note.setdefault(row["note"], []).append(row)
+    line_edits_by_note = {}
+    for entry in line_edits:
+        line_edits_by_note.setdefault(entry["note"], []).append(entry)
+    if set(line_edits_by_note) & set(by_note):
+        return _error_dict("undo", "invalid_option")
     # the undone bytes in memory: the after strings replaced by the before
     # strings at the recorded positions, every other byte verbatim
     new_bytes_map = {}
@@ -6346,6 +6614,39 @@ def undo_apply_log(log_path, *, no_names=False):
         if span_error:
             break
         new_bytes_map[rel] = _splice_bytes(note_data, edits)
+    # the whole-line changes of a `props-apply` run: the after lines of
+    # the log are the lines as they stand right after the run; the undo
+    # replaces them with the before lines, every other byte verbatim
+    for rel in sorted(line_edits_by_note):
+        note_data = root.joinpath(*rel.split("/")).read_bytes()
+        text_note, codec_note, prefix_note = _decode_note_data(note_data)
+        if text_note is None:
+            span_error = True
+            break
+        body = _body_codec(codec_note)
+        elements = text_note.split("\n")
+        sizes = [len(t.encode(body)) for t in elements]
+        edits = []
+        for entry in sorted(line_edits_by_note[rel],
+                            key=lambda e: e["line"], reverse=True):
+            a = entry["line"] - 1
+            b = a + len(entry["after"])
+            if b > len(elements) or elements[a:b] != entry["after"]:
+                span_error = True
+                break
+            start = sum(sizes[:a]) + a
+            end = sum(sizes[:b]) + b
+            if entry["before"]:
+                repl = "\n".join(entry["before"]).encode(body)
+                if b < len(elements):
+                    repl += b"\n"
+            else:
+                repl = b""
+            edits.append((start, end, repl))
+        if span_error:
+            break
+        new_bytes_map[rel] = note_data[:prefix_note] + \
+            _splice_bytes(note_data[prefix_note:], edits)
     if span_error:
         return _action_contract("undo", "blocked", [], [],
                                 [("undo_state_changed", {"path": "-"})], [],
@@ -6356,11 +6657,13 @@ def undo_apply_log(log_path, *, no_names=False):
     rows_executed = _vault_link_rows(index_executed.notes,
                                      index_executed)
     rel_map = {rel: moves.get(rel, rel) for rel in files_now}
-    rows_undone = _rows_for_contents(root, rel_map, new_bytes_map)
-    if not _states_equal(moves, rows_executed, rows_undone):
-        return _action_contract("undo", "blocked", [], [],
-                                [("verification_failed", {"path": "-"})],
-                                [], no_names, exit_code=1)
+    if not line_edits_by_note:
+        rows_undone = _rows_for_contents(root, rel_map, new_bytes_map)
+        if not _states_equal(moves, rows_executed, rows_undone):
+            return _action_contract("undo", "blocked", [], [],
+                                    [("verification_failed",
+                                      {"path": "-"})],
+                                    [], no_names, exit_code=1)
     # write: the rewrites first (the files still sit at the post-move
     # paths), then the moves in reverse
     steps = []
@@ -6410,8 +6713,16 @@ def undo_apply_log(log_path, *, no_names=False):
             entry.pop("before", None)
             entry.pop("after", None)
         rewrites.append(entry)
-    return _action_contract("undo", "undone", undo_moves, rewrites, [], [],
-                            no_names)
+    result = _action_contract("undo", "undone", undo_moves, rewrites, [], [],
+                              no_names)
+    if line_edits:
+        result["line_edits"] = [
+            {"note": e["note"], "line": e["line"],
+             "count_before": len(e["before"]),
+             "count_after": len(e["after"])}
+            for e in sorted(line_edits,
+                            key=lambda r: (r["note"], r["line"]))]
+    return result
 
 
 def _write_undo_log(path, payload):
@@ -6437,6 +6748,10 @@ def _action_text(data):
         if "before" in row:
             line += " from=%s to=%s" % (row["before"], row["after"])
         lines.append(line)
+    for row in data.get("line_edits", []):
+        lines.append("line_edit %s:%d %d->%d"
+                     % (row["note"], row["line"], row["count_after"],
+                        row["count_before"]))
     for row in data.get("blocked", []):
         if "line" in row:
             lines.append("blocked %s %s:%d %s"
@@ -6550,7 +6865,1546 @@ def _run_undo_command(rest, fmt):
     return data["exit_code"]
 
 
-# ---------------------------------------------------------------- rename
+def _run_props_apply_command(rest, fmt):
+    """The CLI of `props-apply`: the ops file, the target selection and
+    the same undo-log placement checks `apply` performs."""
+    ops_file = None
+    undo_log = None
+    execute = False
+    new_format = "yaml"
+    include_hidden = False
+    note_paths = []
+    where = []
+    cleaned = []
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a == "--ops":
+            ops_file = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 2
+        elif a == "--undo-log":
+            undo_log = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 2
+        elif a == "--execute":
+            execute = True
+            i += 1
+        elif a == "--format":
+            # the region a note without properties gets (yaml or toml)
+            new_format = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 2
+        elif a == "--include-hidden-dirs":
+            include_hidden = True
+            i += 1
+        elif a == "--note":
+            if i + 1 < len(rest):
+                note_paths.append(rest[i + 1])
+            i += 2
+        elif a == "--where":
+            if i + 1 < len(rest):
+                where.append(rest[i + 1])
+            i += 2
+        elif a.startswith("-"):
+            i += 1
+        else:
+            cleaned.append(a)
+            i += 1
+    if not cleaned or not ops_file or \
+            fmt not in ("text", "json") or \
+            new_format not in ("yaml", "toml") or \
+            (execute and (undo_log is None or undo_log == "")) or \
+            (not execute and undo_log is not None):
+        _emit_action(_error_dict("props-apply", "invalid_option"), fmt)
+        return 2
+    try:
+        ops_bytes = Path(ops_file).read_bytes()
+    except OSError:
+        _emit_action(_error_dict("props-apply", "input_not_found"), fmt)
+        return 2
+    ops_text, _codec = _decode_policy(ops_bytes)[:2]
+    if ops_text is None:
+        _emit_action(_error_dict("props-apply", "unsupported_encoding"), fmt)
+        return 2
+    try:
+        ops_doc = json.loads(ops_text)
+    except ValueError:
+        _emit_action(_error_dict("props-apply", "invalid_option"), fmt)
+        return 2
+    if not isinstance(ops_doc, dict) or set(ops_doc) != {"schema", "ops"} \
+            or ops_doc["schema"] != 1 or \
+            not isinstance(ops_doc["ops"], list):
+        _emit_action(_error_dict("props-apply", "invalid_option"), fmt)
+        return 2
+    vault_arg = cleaned[0]
+    if undo_log is not None:
+        vault_abs = os.path.abspath(vault_arg)
+        log_abs = os.path.abspath(undo_log)
+        if log_abs == vault_abs or log_abs.startswith(vault_abs + os.sep):
+            _emit_action(_error_dict("props-apply", "invalid_option"), fmt)
+            return 2
+        if Path(undo_log).exists():
+            _emit_action(_error_dict("props-apply", "output_exists"), fmt)
+            return 2
+    data = props_apply_vault(vault_arg, ops=ops_doc["ops"],
+                             notes=tuple(note_paths), where=tuple(where),
+                             execute=execute, undo_log_path=undo_log,
+                             new_format=new_format,
+                             include_hidden_dirs=include_hidden)
+    # the report of props-apply is text only; --format names the region
+    # delimiter (yaml or toml), not the output format
+    _emit_props_apply(data, "text")
+    return data["exit_code"]
+
+
+def _emit_props_apply(data, fmt="text"):
+    """The text report of `props-apply`."""
+    if data.get("error"):
+        _write_out(("sieve-notes: error: %s" % data["error"]
+                    + "\n").encode("utf-8"))
+        return
+    payload = {k: v for k, v in data.items() if k != "_internal"}
+    _write_out(_props_apply_text(payload).encode("utf-8"))
+
+
+# ---------------------------------------------------------------- properties
+#
+# The 0.27.0 commands: `props`, `props-inventory` and `props-apply`.
+# The leading metadata region of a note (`---` YAML or `+++` TOML) is
+# observed with a limited deterministic parser (no full YAML/TOML
+# reading; the closed type list below) and, with `props-apply`,
+# rewritten under the byte rules: only the lines of the touched keys
+# change, the comment of a touched line and every other byte stay
+# verbatim, and the execution is undoable with the same `undo` command
+# that reverses `apply`.
+
+PROP_FORMATS = ("yaml", "toml", "none")
+PROP_TYPES = ("string", "number", "boolean", "date", "list", "empty",
+              "other")
+PROP_DEF_TYPES = ("string", "number", "boolean", "date", "list")
+PROP_OPS = ("set", "remove", "rename_key", "list_add", "list_remove")
+PROP_REJECTS = ("not_editable", "type_mismatch", "no_properties",
+                "key_exists", "key_missing")
+PROP_FINDING_KINDS = ("property_missing_required", "property_type_mismatch",
+                      "property_value_not_allowed", "property_key_variant")
+PROP_DEF_ERROR_REASONS = ("unreadable", "bad_json", "bad_schema",
+                          "unknown_key", "bad_type", "bad_values",
+                          "bad_required", "bad_text")
+PROP_DEF_ATTRS = ("type", "required", "description", "example", "values")
+PROPERTIES_DEFINITION_RELPATH = ".sieve-notes/properties.json"
+_PROP_NUMBER_RE = re.compile(r"^-?\d+(\.\d+)?$")
+_PROP_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_PROP_DATETIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z?$")
+_PROP_RFC3339_RE = re.compile(
+    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[-+]\d{2}:\d{2})?$")
+_PROP_YAML_INDICATORS = "-?:,[]{}#&*!|>'\"%@`"
+_PROP_KEY_BAD_CHARS = (":", "\n", "\r", "#", "=")
+_PROP_VALUE_BAD = object()
+
+
+class PropertyOpError(Exception):
+    """One property op that cannot apply. `word` is a closed
+    `PROP_REJECTS` word and `key` the key the op named."""
+
+    def __init__(self, word, key):
+        super().__init__(f"{word}: {key}")
+        self.word = word
+        self.key = key
+
+
+def _props_number_text(value):
+    """The text form of one JSON number (int as digits, float as repr)."""
+    if isinstance(value, int):
+        return str(value)
+    return repr(value)
+
+
+def _props_json_scalar_text(value):
+    """The text form of one JSON scalar (bool, then number, then str)."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return _props_number_text(value)
+    return value
+
+
+def _props_scalar_type(text):
+    """(type, value) of one scalar value text (the comment already cut).
+
+    The shape decides: `true` / `false` (lowercase only) are `boolean`,
+    plain integers and decimals are `number`, `YYYY-MM-DD` and
+    `YYYY-MM-DDTHH:MM:SS` with an optional trailing `Z` are `date`,
+    `null` and `~` are `empty`, and every other text is `string`."""
+    if text in ("null", "~"):
+        return "empty", None
+    if text in ("true", "false"):
+        return "boolean", text
+    if _PROP_NUMBER_RE.match(text):
+        return "number", text
+    if _PROP_DATE_RE.match(text) or _PROP_DATETIME_RE.match(text):
+        return "date", text
+    return "string", text
+
+
+def _props_scalar_type_toml(text):
+    """The TOML scalar shapes: the date also accepts the RFC 3339 forms."""
+    if text in ("null", "~"):
+        return "empty", None
+    if text in ("true", "false"):
+        return "boolean", text
+    if _PROP_NUMBER_RE.match(text):
+        return "number", text
+    if _PROP_DATE_RE.match(text) or _PROP_DATETIME_RE.match(text) \
+            or _PROP_RFC3339_RE.match(text):
+        return "date", text
+    return "string", text
+
+
+def _props_comment_start(text):
+    """The index of the comment start in one value part: the first `#`
+    that a blank precedes and that no quote span carries. None when the
+    part carries no comment."""
+    in_s = in_d = False
+    for i, ch in enumerate(text):
+        if in_s:
+            if ch == "'":
+                in_s = False
+        elif in_d:
+            if ch == '"':
+                in_d = False
+        elif ch == "'":
+            in_s = True
+        elif ch == '"':
+            in_d = True
+        elif ch == "#":
+            if i == 0 or text[i - 1] in " \t":
+                return i
+    return None
+
+
+def _props_region(elements):
+    """The (first, last) 0-based line indexes of the leading properties
+    region: elements[0] is `---` (YAML) or `+++` (TOML), closed by the
+    same delimiter before any blank line. None when there is no such
+    region (the same rule the frontmatter observation uses; a trailing
+    carriage return is ignored)."""
+    if not elements:
+        return None
+    first = elements[0].rstrip("\r")
+    if first not in ("---", "+++"):
+        return None
+    for i in range(1, len(elements)):
+        line = elements[i].rstrip("\r")
+        if line.strip() == "":
+            return None
+        if line == first:
+            return (0, i)
+    return None
+
+
+def _props_strip_quotes(text):
+    """The value text with one pair of surrounding quotes stripped."""
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
+        return text[1:-1]
+    return text
+
+
+def _props_item_kind(text):
+    """`scalar` when one list item text is a plain scalar, else `nested`."""
+    stripped = text.strip()
+    if not stripped:
+        return "nested"
+    if stripped[0] in "[{&*!|>":
+        return "nested"
+    if len(stripped) < 2 and stripped[0] in "\"'":
+        return "nested"
+    if ": " in stripped or stripped.endswith(":"):
+        return "nested"
+    return "scalar"
+
+
+def _props_split_inline(text):
+    """The elements of one `[a, b]` span: (items, spans, ok). items are
+    the raw element texts, spans their (start, end) offsets inside text
+    (which excludes the brackets). ok is False when the form is not a
+    one-line scalar list (a nested item, an empty element or an unclosed
+    bracket)."""
+    depth = 0
+    in_s = in_d = False
+    parts = []
+    start = None
+    for i, ch in enumerate(text):
+        if in_s:
+            if ch == "'":
+                in_s = False
+        elif in_d:
+            if ch == '"':
+                in_d = False
+        elif ch == "'":
+            in_s = True
+            if start is None:
+                start = i
+        elif ch == '"':
+            in_d = True
+            if start is None:
+                start = i
+        elif ch in "[{":
+            depth += 1
+        elif ch in "]}":
+            if depth == 0:
+                return [], [], False
+            depth -= 1
+        elif ch == "," and depth == 0:
+            if start is None:
+                return [], [], False
+            parts.append((start, i))
+            start = None
+        elif start is None:
+            start = i
+    if depth != 0 or in_s or in_d:
+        return [], [], False
+    if start is not None:
+        if not text[start:].strip():
+            return [], [], False
+        parts.append((start, len(text)))
+    items = []
+    spans = []
+    for s, e in parts:
+        part = text[s:e]
+        raw = part.strip()
+        if not raw:
+            return [], [], False
+        if _props_item_kind(_props_strip_quotes(raw)) != "scalar":
+            return [], [], False
+        items.append(raw)
+        # the span hugs the item text, so the separators the one-line
+        # form keeps and the ones a rewrite inserts stay verbatim
+        spans.append((s + len(part) - len(part.lstrip()),
+                      e - (len(part) - len(part.rstrip()))))
+    return items, spans, True
+
+
+def _props_entry(key, kind, start, end, **extra):
+    entry = {"key": key, "type": kind, "editable": kind != "other",
+             "start": start, "end": end, "value": None, "items": None,
+             "list_style": None, "item_indent": None, "key_span": None,
+             "value_span": None, "comment_span": None, "key_end": None,
+             "item_spans": None}
+    entry.update(extra)
+    return entry
+
+
+def _parse_yaml_props(elements, start, end):
+    """The entries of one YAML region: the top-level `key: value` lines
+    and the `- item` block lists. Nested mappings, block scalars,
+    anchors, aliases, tags, flow collections, stray lines and duplicate
+    keys come out as `other` (reported, not editable)."""
+    entries = []
+    seen = {}
+    open_i = None
+    i = start + 1
+    while i < end:
+        raw = elements[i]
+        line = raw.rstrip("\r")
+        if line.lstrip().startswith("#"):
+            i += 1
+            continue
+        indent = len(line) - len(line.lstrip())
+        if indent == 0:
+            open_i = None
+            stripped = line.strip()
+            colon = -1
+            for j, ch in enumerate(line):
+                if ch == ":" and (j + 1 == len(line) or line[j + 1]
+                                  in " \t"):
+                    colon = j
+                    break
+            if stripped.startswith("- ") or stripped == "-" or colon < 0:
+                entries.append(_props_entry(stripped, "other", i, i))
+                i += 1
+                continue
+            key_part = line[:colon]
+            key_text = key_part.rstrip()
+            key_span = (len(key_part) - len(key_text), len(key_part))
+            if not key_text:
+                entries.append(_props_entry(stripped, "other", i, i))
+                i += 1
+                continue
+            after = line[colon + 1:]
+            cs_local = _props_comment_start(after)
+            if cs_local is not None:
+                comment_span = (colon + 1 + cs_local, len(line))
+                value_full = after[:cs_local]
+            else:
+                comment_span = None
+                value_full = after
+            vt = value_full.strip()
+            v0 = colon + 1 + (len(value_full) - len(value_full.lstrip()))
+            v1 = v0 + len(vt)
+            entry = None
+            if not vt:
+                entry = _props_entry(key_text, "empty", i, i,
+                                     key_span=key_span, key_end=colon + 1,
+                                     comment_span=comment_span)
+            elif vt[0] in "\"'" and len(vt) >= 2 and vt[-1] == vt[0]:
+                entry = _props_entry(key_text, "string", i, i,
+                                     value=_props_strip_quotes(vt),
+                                     key_span=key_span,
+                                     value_span=(v0, v1),
+                                     comment_span=comment_span,
+                                     key_end=colon + 1)
+            elif vt[0] in "|>&*!{?%,]}":
+                entry = _props_entry(key_text, "other", i, i,
+                                     key_span=key_span, key_end=colon + 1,
+                                     comment_span=comment_span)
+            elif vt[0] == "[":
+                inner = vt[1:-1] if vt[-1] == "]" else None
+                items, spans, ok = (([], [], False) if inner is None
+                                    else _props_split_inline(inner))
+                if ok:
+                    values = [_props_scalar_type(
+                        _props_strip_quotes(t))[1] for t in items]
+                    entry = _props_entry(key_text, "list", i, i,
+                                         items=values, list_style="inline",
+                                         key_span=key_span,
+                                         value_span=(v0, v1),
+                                         comment_span=comment_span,
+                                         key_end=colon + 1,
+                                         item_spans=[(v0 + 1 + s,
+                                                      v0 + 1 + e)
+                                                     for s, e in spans])
+                else:
+                    entry = _props_entry(key_text, "other", i, i,
+                                         key_span=key_span,
+                                         key_end=colon + 1,
+                                         comment_span=comment_span)
+            elif ": " in vt or vt.endswith(":"):
+                entry = _props_entry(key_text, "other", i, i,
+                                     key_span=key_span, key_end=colon + 1,
+                                     comment_span=comment_span)
+            else:
+                kind, value = _props_scalar_type(vt)
+                entry = _props_entry(key_text, kind, i, i, value=value,
+                                     key_span=key_span,
+                                     value_span=(v0, v1),
+                                     comment_span=comment_span,
+                                     key_end=colon + 1)
+            if key_text in seen:
+                entry["type"] = "other"
+                entry["editable"] = False
+                entries[seen[key_text]]["type"] = "other"
+                entries[seen[key_text]]["editable"] = False
+            else:
+                seen[key_text] = len(entries)
+            if entry["type"] == "empty":
+                open_i = len(entries)
+            entries.append(entry)
+            i += 1
+            continue
+        # an indented line: the block content of the open key, a
+        # continuation of the previous scalar, or a stray line
+        if open_i is not None:
+            entry = entries[open_i]
+            m = _BULLET_RE.match(line)
+            item_text = m.group(3) if m else None
+            if m and item_text is not None:
+                item_indent = m.group(1)
+                if entry["item_indent"] is None:
+                    entry["item_indent"] = item_indent
+                item_kind = _props_item_kind(
+                    _props_strip_quotes(item_text.strip()))
+                if item_indent != entry["item_indent"] \
+                        or item_kind != "scalar":
+                    entry["type"] = "other"
+                    entry["editable"] = False
+                elif entry["items"] is None:
+                    entry["items"] = [_props_scalar_type(
+                        _props_strip_quotes(item_text.strip()))[1]]
+                    entry["type"] = "list"
+                    entry["list_style"] = "block"
+                else:
+                    entry["items"].append(_props_scalar_type(
+                        _props_strip_quotes(item_text.strip()))[1])
+            else:
+                entry["type"] = "other"
+                entry["editable"] = False
+            entry["end"] = i
+            i += 1
+            continue
+        last = entries[-1] if entries else None
+        if last is not None and last["key_span"] is not None \
+                and last["end"] == i - 1:
+            # a continuation line of the previous keyed entry: a
+            # multi-line scalar or a deeper block, never editable
+            last["type"] = "other"
+            last["editable"] = False
+            last["end"] = i
+            i += 1
+            continue
+        entries.append(_props_entry(line.strip(), "other", i, i))
+        i += 1
+    return entries
+
+
+def _parse_toml_props(elements, start, end):
+    """The entries of one TOML region: the `key = value` lines before the
+    first table heading. Everything from the first heading on comes out
+    as one `other` span; multi-line strings and arrays, inline tables
+    and bare (unquoted) values are `other` too."""
+    entries = []
+    seen = {}
+    for i in range(start + 1, end):
+        raw = elements[i]
+        line = raw.rstrip("\r")
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("#"):
+            continue
+        if stripped[0] == "[":
+            entries.append(_props_entry(stripped, "other", i, end - 1))
+            break
+        eq = line.find("=")
+        if eq < 0:
+            entries.append(_props_entry(stripped, "other", i, i))
+            continue
+        key_part = line[:eq]
+        key_text = key_part.strip()
+        if not key_text:
+            entries.append(_props_entry(stripped, "other", i, i))
+            continue
+        after = line[eq + 1:]
+        cs_local = _props_comment_start(after)
+        if cs_local is not None:
+            comment_span = (eq + 1 + cs_local, len(line))
+            value_full = after[:cs_local]
+        else:
+            comment_span = None
+            value_full = after
+        vt = value_full.strip()
+        v0 = eq + 1 + (len(value_full) - len(value_full.lstrip()))
+        v1 = v0 + len(vt)
+        k0 = len(key_part) - len(key_part.lstrip())
+        key_span = (k0, k0 + len(key_text))
+        if not vt or vt.startswith('"""') or vt.startswith("'''"):
+            entry = _props_entry(key_text, "other", i, i,
+                                 key_span=key_span, key_end=eq + 1,
+                                 comment_span=comment_span)
+        elif vt[0] in "\"'":
+            if len(vt) < 2 or vt[-1] != vt[0]:
+                entry = _props_entry(key_text, "other", i, i,
+                                     key_span=key_span, key_end=eq + 1,
+                                     comment_span=comment_span)
+            else:
+                entry = _props_entry(key_text, "string", i, i,
+                                     value=_props_strip_quotes(vt),
+                                     key_span=key_span,
+                                     value_span=(v0, v1),
+                                     comment_span=comment_span,
+                                     key_end=eq + 1)
+        elif vt[0] == "[":
+            inner = vt[1:-1] if vt[-1] == "]" else None
+            items, spans, ok = (([], [], False) if inner is None
+                                else _props_split_inline(inner))
+            if ok:
+                values = [_props_scalar_type_toml(
+                    _props_strip_quotes(t))[1] for t in items]
+                entry = _props_entry(key_text, "list", i, i, items=values,
+                                     list_style="inline", key_span=key_span,
+                                     value_span=(v0, v1),
+                                     comment_span=comment_span,
+                                     key_end=eq + 1,
+                                     item_spans=[(v0 + 1 + s, v0 + 1 + e)
+                                                 for s, e in spans])
+            else:
+                entry = _props_entry(key_text, "other", i, i,
+                                     key_span=key_span, key_end=eq + 1,
+                                     comment_span=comment_span)
+        elif vt[0] == "{":
+            entry = _props_entry(key_text, "other", i, i,
+                                 key_span=key_span, key_end=eq + 1,
+                                 comment_span=comment_span)
+        else:
+            kind, value = _props_scalar_type_toml(vt)
+            if kind == "string":
+                # a bare value is not a written TOML form: reported, not
+                # editable
+                entry = _props_entry(key_text, "other", i, i,
+                                     key_span=key_span, key_end=eq + 1,
+                                     comment_span=comment_span)
+            else:
+                entry = _props_entry(key_text, kind, i, i, value=value,
+                                     key_span=key_span,
+                                     value_span=(v0, v1),
+                                     comment_span=comment_span,
+                                     key_end=eq + 1)
+        if key_text in seen:
+            entry["type"] = "other"
+            entry["editable"] = False
+            entries[seen[key_text]]["type"] = "other"
+            entries[seen[key_text]]["editable"] = False
+        else:
+            seen[key_text] = len(entries)
+        entries.append(entry)
+    return entries
+
+
+def parse_properties(text):
+    """Parse the leading properties region of one note text.
+
+    The region is the leading `---` (YAML) or `+++` (TOML) block that
+    closes before the first blank line (the same rule the frontmatter
+    observation uses). Returns {"format", "start", "end", "entries"}
+    with one entry per key (and per unparseable span): the key, the
+    closed type, the editable flag, the 0-based inclusive line range
+    (`start`, `end`) and, for the scalar and list forms, the value text
+    (`value`, `items`). The value of a quoted string keeps the text as
+    written (one pair of quotes stripped, escapes not interpreted).
+    Nothing is written."""
+    elements = text.split("\n")
+    region = _props_region(elements)
+    if region is None:
+        return {"format": "none", "start": None, "end": None,
+                "entries": []}
+    start, end = region
+    fmt = "yaml" if elements[0].rstrip("\r") == "---" else "toml"
+    if fmt == "yaml":
+        entries = _parse_yaml_props(elements, start, end)
+    else:
+        entries = _parse_toml_props(elements, start, end)
+    return {"format": fmt, "start": start, "end": end, "entries": entries}
+
+
+def _props_render_string(text, fmt):
+    """The written form of one string value.
+
+    A YAML value stays bare when the text is safe as a plain scalar (no
+    leading or trailing blank, no `: `, no ` #`, no line break, no YAML
+    indicator at the start, no trailing colon and not readable as
+    boolean, number, date or null); otherwise it is double quoted with
+    the backslash and the quote escaped. A TOML value is always quoted
+    (a bare value is not a written TOML form)."""
+    if fmt == "yaml" and text and not text[0].isspace() \
+            and not text[-1].isspace() and ": " not in text \
+            and " #" not in text and "\t#" not in text \
+            and "\n" not in text and "\r" not in text \
+            and not text.endswith(":") \
+            and text[0] not in _PROP_YAML_INDICATORS \
+            and text not in ("true", "false", "null", "~") \
+            and not _PROP_NUMBER_RE.match(text) \
+            and not _PROP_DATE_RE.match(text) \
+            and not _PROP_DATETIME_RE.match(text):
+        return text
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _props_render_item(value, fmt):
+    """The written form of one list item (a JSON scalar)."""
+    if isinstance(value, str):
+        return _props_render_string(value, fmt)
+    return _props_json_scalar_text(value)
+
+
+def _props_render_set(kind, value, fmt):
+    """The written form of one `set` value (the JSON type fits the
+    declared type; `list` is rebuilt by the caller)."""
+    if kind == "string":
+        return _props_render_string(_props_json_scalar_text(value), fmt)
+    if kind == "empty":
+        return ""
+    return _props_json_scalar_text(value)
+
+
+def _props_valid_key(key):
+    """The written key grammar: non-empty, none of `:` `#` `=` or a line
+    break inside, no leading or trailing blank, and no YAML indicator at
+    the start."""
+    if not key or key[:1].isspace() or key[-1:].isspace():
+        return False
+    for ch in _PROP_KEY_BAD_CHARS:
+        if ch in key:
+            return False
+    return key[0] not in _PROP_YAML_INDICATORS
+
+
+def _props_check_set_value(kind, value):
+    """The value check of one `set` op: the JSON type must fit the
+    declared type. Returns the value, or the `_PROP_VALUE_BAD` marker
+    when it does not fit."""
+    bad = _PROP_VALUE_BAD
+    if kind == "string":
+        if not isinstance(value, (str, int, float, bool)):
+            return bad
+        if isinstance(value, str) and ("\n" in value or "\r" in value):
+            return bad
+        return value
+    if kind == "number":
+        if isinstance(value, bool):
+            return bad
+        if isinstance(value, (int, float)):
+            return value
+        if isinstance(value, str) and _PROP_NUMBER_RE.match(value):
+            return value
+        return bad
+    if kind == "boolean":
+        if isinstance(value, bool) or value in ("true", "false"):
+            return value
+        return bad
+    if kind == "date":
+        if isinstance(value, str) and (
+                _PROP_DATE_RE.match(value) or _PROP_DATETIME_RE.match(value)
+                or _PROP_RFC3339_RE.match(value)):
+            return value
+        return bad
+    if kind == "list":
+        if not isinstance(value, list):
+            return bad
+        for item in value:
+            if not isinstance(item, (str, int, float, bool)):
+                return bad
+            if isinstance(item, str) and ("\n" in item or "\r" in item):
+                return bad
+        return value
+    if kind == "empty":
+        return value if value is None else bad
+    return bad
+
+
+def _props_validate_ops(ops):
+    """The ops list check (the closed shape of every op). Returns an
+    error dict, or None when the list is well formed."""
+    if not isinstance(ops, list):
+        return _error_dict("props-apply", "invalid_option")
+    for op in ops:
+        if not isinstance(op, dict) or "op" not in op:
+            return _error_dict("props-apply", "invalid_option")
+        word = op["op"]
+        if word not in PROP_OPS:
+            return _error_dict("props-apply", "invalid_option")
+        if word == "set":
+            need = {"op", "key", "type", "value"}
+        elif word == "remove":
+            need = {"op", "key"}
+        elif word == "rename_key":
+            need = {"op", "key", "new_key"}
+        else:
+            need = {"op", "key", "value"}
+        if set(op) != need or not isinstance(op["key"], str) \
+                or not _props_valid_key(op["key"]):
+            return _error_dict("props-apply", "invalid_option")
+        if word == "rename_key":
+            if not isinstance(op["new_key"], str) \
+                    or not _props_valid_key(op["new_key"]):
+                return _error_dict("props-apply", "invalid_option")
+        if word == "set":
+            kind = op["type"]
+            if kind not in PROP_TYPES or kind == "other" \
+                    or _props_check_set_value(kind, op["value"]) \
+                    is _PROP_VALUE_BAD:
+                return _error_dict("props-apply", "invalid_option")
+        if word in ("list_add", "list_remove") \
+                and not isinstance(op["value"], (str, int, float, bool)):
+            return _error_dict("props-apply", "invalid_option")
+    return None
+
+
+def _props_resolve(entries, key):
+    """The entry the op key names: (entry, reason). The exact key text
+    matches; two or more matches are ambiguous and one `other` entry
+    among them refuses the op (`not_editable`); a dotted key whose first
+    segment names an entry addresses a nested property and is
+    `not_editable` too. (None, None) means the key is missing."""
+    matches = [e for e in entries if e["key"] == key]
+    if len(matches) == 1:
+        entry = matches[0]
+        if not entry["editable"]:
+            return entry, "not_editable"
+        return entry, None
+    if len(matches) > 1:
+        return None, "not_editable"
+    head = key.split(".", 1)[0]
+    for e in entries:
+        if e["key"] == head:
+            return None, "not_editable"
+    return None, None
+
+
+def _props_line_suffix(line):
+    return "\r" if line.endswith("\r") else ""
+
+
+def _props_splice_value(rows, entry, rendered):
+    """Replace the value span of one entry line; the spacing around the
+    value and the comment stay verbatim."""
+    line = rows[entry["start"]][1]
+    suffix = _props_line_suffix(line)
+    bare = line[:-1] if suffix else line
+    v0, v1 = entry["value_span"]
+    rows[entry["start"]][1] = bare[:v0] + rendered + bare[v1:] + suffix
+
+
+def _props_new_key_lines(key, kind, value, fmt):
+    """The lines a created key writes (without the delimiters). A new
+    list is a block list in a YAML region and a one-line array in a TOML
+    region."""
+    if kind == "list":
+        if fmt == "yaml":
+            lines = [key + ":"]
+            for item in value:
+                lines.append("  - " + _props_render_item(item, fmt))
+            return lines
+        inner = ", ".join(_props_render_item(item, fmt) for item in value)
+        return ["%s = [%s]" % (key, inner)]
+    if fmt == "yaml":
+        if kind == "empty":
+            return [key + ":"]
+        return ["%s: %s" % (key, _props_render_set(kind, value, fmt))]
+    return ["%s = %s" % (key, _props_render_set(kind, value, fmt))]
+
+
+def _props_apply_one_op(rows, op, new_format):
+    """One op on the current rows ([[origin, text], ...]). Returns None
+    when the op applied, else (word, key) of the first rejection."""
+    word = op["op"]
+    key = op["key"]
+    texts = [r[1] for r in rows]
+    parsed = parse_properties("\n".join(texts))
+    if parsed["format"] == "none":
+        if word != "set":
+            return ("no_properties", key)
+        if op["type"] == "empty" and new_format == "toml":
+            return ("type_mismatch", key)
+        delim = "---" if new_format == "yaml" else "+++"
+        content = _props_new_key_lines(key, op["type"], op["value"],
+                                       new_format)
+        rows[0:0] = [[None, delim]] + [[None, t] for t in content] \
+            + [[None, delim]]
+        return None
+    entries = parsed["entries"]
+    entry, reason = _props_resolve(entries, key)
+    if reason is not None:
+        return (reason, key)
+    if entry is None:
+        if word == "set":
+            if op["type"] == "empty" and parsed["format"] == "toml":
+                return ("type_mismatch", key)
+            lines = _props_new_key_lines(key, op["type"], op["value"],
+                                         parsed["format"])
+            rows[parsed["end"]:parsed["end"]] = [[None, t] for t in lines]
+            return None
+        if word == "list_add":
+            item = _props_render_item(op["value"], parsed["format"])
+            if parsed["format"] == "yaml":
+                rows[parsed["end"]:parsed["end"]] = [
+                    [None, key + ":"], [None, "  - " + item]]
+            else:
+                rows[parsed["end"]:parsed["end"]] = [
+                    [None, "%s = [%s]" % (key, item)]]
+            return None
+        return ("key_missing", key)
+    if word == "set":
+        return _props_set_op(rows, entry, op, parsed["format"])
+    if word == "remove":
+        rows[entry["start"]:entry["end"] + 1] = []
+        return None
+    if word == "rename_key":
+        others = [e for e in entries if e["key"] == op["new_key"]
+                  and e["start"] != entry["start"]]
+        if others:
+            return ("key_exists", key)
+        line = rows[entry["start"]][1]
+        suffix = _props_line_suffix(line)
+        bare = line[:-1] if suffix else line
+        k0, k1 = entry["key_span"]
+        rows[entry["start"]][1] = bare[:k0] + op["new_key"] + bare[k1:] \
+            + suffix
+        return None
+    if word == "list_add":
+        return _props_list_add_op(rows, entry, op, parsed["format"])
+    return _props_list_remove_op(rows, entry, op, parsed["format"])
+
+
+def _props_set_op(rows, entry, op, fmt):
+    """The `set` op on one resolved entry. The written shape keeps the
+    shape the key already carries (block list stays block, one-line list
+    stays one-line); a new list on a scalar key is a block list in YAML
+    and a one-line array in TOML."""
+    kind = op["type"]
+    value = op["value"]
+    key = op["key"]
+    if kind == "empty" and fmt == "toml":
+        return ("type_mismatch", key)
+    if kind == "empty":
+        # the value goes away with the blanks that separated it
+        line = rows[entry["start"]][1]
+        suffix = _props_line_suffix(line)
+        bare = line[:-1] if suffix else line
+        if entry["value_span"] is not None:
+            v0, v1 = entry["value_span"]
+            rows[entry["start"]][1] = bare[:v0].rstrip() + bare[v1:] \
+                + suffix
+        else:
+            cs = entry["comment_span"]
+            comment = bare[cs[0]:] if cs else ""
+            rows[entry["start"]][1] = bare[:entry["key_end"]].rstrip() \
+                + comment + suffix
+            if entry["end"] > entry["start"]:
+                del rows[entry["start"] + 1:entry["end"] + 1]
+        return None
+    style = entry["list_style"]
+    if kind == "list":
+        if style == "block":
+            start = entry["start"]
+            end = entry["end"]
+            indent = entry["item_indent"] or "  "
+            old = rows[start + 1:end + 1]
+            new_items = ["%s- %s" % (indent, _props_render_item(item, fmt))
+                         for item in value]
+            rows[start + 1:end + 1] = [
+                [old[i][0] if i < len(old) else None, t]
+                for i, t in enumerate(new_items)]
+            return None
+        if style == "inline" or fmt == "toml":
+            inner = ", ".join(_props_render_item(item, fmt)
+                              for item in value)
+            _props_splice_value(rows, entry, "[" + inner + "]")
+            return None
+        # a scalar or empty key becomes a block list
+        line = rows[entry["start"]][1]
+        suffix = _props_line_suffix(line)
+        bare = line[:-1] if suffix else line
+        cs = entry["comment_span"]
+        comment = bare[cs[0]:] if cs else ""
+        new_key_line = bare[:entry["key_end"]] + comment + suffix
+        rows[entry["start"]:entry["end"] + 1] = [
+            [rows[entry["start"]][0], new_key_line]]
+        rows[entry["start"] + 1:entry["start"] + 1] = [
+            [None, "  - " + _props_render_item(item, fmt)]
+            for item in value]
+        return None
+    if entry["value_span"] is None:
+        # a block list becomes a scalar: the value goes between the
+        # colon and the comment, one blank after the colon
+        line = rows[entry["start"]][1]
+        suffix = _props_line_suffix(line)
+        bare = line[:-1] if suffix else line
+        cs = entry["comment_span"]
+        comment = bare[cs[0]:] if cs else ""
+        rows[entry["start"]:entry["end"] + 1] = [[
+            rows[entry["start"]][0],
+            bare[:entry["key_end"]] + " "
+            + _props_render_set(kind, value, fmt) + comment + suffix]]
+        return None
+    _props_splice_value(rows, entry, _props_render_set(kind, value, fmt))
+    return None
+
+
+def _props_list_add_op(rows, entry, op, fmt):
+    """The `list_add` op: the first free shape of the key decides. A
+    block list grows at the item indent, a one-line list keeps its
+    separator style, an empty key starts a block list."""
+    kind = entry["type"]
+    if kind not in ("list", "empty"):
+        return ("type_mismatch", op["key"])
+    item = _props_render_item(op["value"], fmt)
+    if entry["list_style"] == "block" or kind == "empty":
+        indent = entry["item_indent"] or "  "
+        rows[entry["end"] + 1:entry["end"] + 1] = [
+            [None, indent + "- " + item]]
+        return None
+    if entry["list_style"] == "inline":
+        line = rows[entry["start"]][1]
+        suffix = _props_line_suffix(line)
+        bare = line[:-1] if suffix else line
+        spans = entry["item_spans"]
+        if not spans:
+            cut = entry["value_span"][0] + 1
+            sep = ""
+        else:
+            cut = spans[-1][1]
+            if len(spans) >= 2:
+                sep = bare[spans[-2][1]:spans[-1][0]]
+            else:
+                sep = ", "
+        rows[entry["start"]][1] = bare[:cut] + sep + item + bare[cut:] \
+            + suffix
+        return None
+    return ("type_mismatch", op["key"])
+
+
+def _props_list_remove_op(rows, entry, op, fmt):
+    """The `list_remove` op: the first item whose value text matches is
+    taken out (one item and one separator); a key that carries no list
+    or a value the list does not hold refuses the op."""
+    kind = entry["type"]
+    if kind != "list":
+        return ("type_mismatch", op["key"])
+    wanted = _props_json_scalar_text(op["value"])
+    items = entry["items"] or []
+    idx = None
+    for i, item in enumerate(items):
+        if item == wanted:
+            idx = i
+            break
+    if idx is None:
+        return ("key_missing", op["key"])
+    if entry["list_style"] == "block":
+        del rows[entry["start"] + 1 + idx]
+        return None
+    line = rows[entry["start"]][1]
+    suffix = _props_line_suffix(line)
+    bare = line[:-1] if suffix else line
+    spans = entry["item_spans"]
+    v0, v1 = entry["value_span"]
+    if len(spans) == 1:
+        rows[entry["start"]][1] = bare[:v0] + "[]" + bare[v1:] + suffix
+        return None
+    if idx == 0:
+        cut0, cut1 = spans[0][0], spans[1][0]
+    else:
+        cut0, cut1 = spans[idx - 1][1], spans[idx][1]
+    rows[entry["start"]][1] = bare[:cut0] + bare[cut1:] + suffix
+    return None
+
+
+def _props_apply_note_newline(elements, rows):
+    """The written lines take the line ending the note carries: a note
+    that uses CRLF anywhere writes the new lines with CRLF; the lines it
+    already had keep their own endings."""
+    if not any(e.endswith("\r") for e in elements):
+        return
+    for row in rows:
+        if row[0] is None and not row[1].endswith("\r"):
+            row[1] += "\r"
+
+
+def _props_diff_prefix(elements, rows):
+    """The changed head of one note: (m0, m1, changes).
+
+    rows are [[origin, text], ...] with the original line index (None
+    for a written line). Everything from elements[m0] on is untouched
+    and rows[m1:] carries exactly those lines; the changed head is
+    elements[:m0] against the texts of rows[:m1]. changes lists one row
+    per written, replaced or removed line, in file order. (None, None,
+    []) when not one line differs."""
+    n0 = len(elements)
+    j = len(rows)
+    o = n0
+    while j > 0 and o > 0:
+        origin, text = rows[j - 1]
+        if origin is None or origin != o - 1 or text != elements[o - 1]:
+            break
+        j -= 1
+        o -= 1
+    if j == 0 and o == 0:
+        return None, None, []
+    m0, m1 = o, j
+    changes = []
+    ri = 0
+    for t0 in range(m0):
+        while ri < m1 and rows[ri][0] is None:
+            changes.append({"after": rows[ri][1].rstrip("\r")})
+            ri += 1
+        if ri < m1 and rows[ri][0] == t0:
+            if rows[ri][1] != elements[t0]:
+                changes.append({"before": elements[t0].rstrip("\r"),
+                                "after": rows[ri][1].rstrip("\r")})
+            ri += 1
+        else:
+            changes.append({"before": elements[t0].rstrip("\r")})
+    while ri < m1:
+        changes.append({"after": rows[ri][1].rstrip("\r")})
+        ri += 1
+    return m0, m1, changes
+
+
+def apply_property_ops(text, ops, new_format="yaml"):
+    """Apply property ops to one note text and return the new text.
+
+    ops is the closed list of op dicts the `props-apply --ops` file
+    carries. The ops run in order, each one against the result of the
+    previous one. Every op must apply: the first rejection raises
+    PropertyOpError with the closed word (`word`) and the key (`key`).
+    The bytes outside the touched key lines stay as they are, the
+    comment of a touched line survives, and the written lines take the
+    line ending the text carries. Same input, same ops, same bytes."""
+    error = _props_validate_ops(ops)
+    if error is not None:
+        raise PropertyOpError("invalid_option", "-")
+    elements = text.split("\n")
+    rows = [[i, elements[i]] for i in range(len(elements))]
+    for op in ops:
+        reject = _props_apply_one_op(rows, op, new_format)
+        if reject is not None:
+            raise PropertyOpError(reject[0], reject[1])
+    _props_apply_note_newline(elements, rows)
+    m0, m1, _changes = _props_diff_prefix(elements, rows)
+    if m0 is None:
+        return text
+    head = "\n".join(r[1] for r in rows[:m1])
+    if m0 >= len(elements):
+        return head
+    return head + "\n" + "\n".join(elements[m0:])
+
+
+def props_file(path):
+    """Observe the properties of one note (the same shape as the CLI).
+
+    The report carries the region format (`yaml`, `toml` or `none`) and
+    one row per entry: the key, the closed type, the editable flag, the
+    0-based inclusive line range and, for the scalar and list forms, the
+    value texts. Nothing is written."""
+    p = Path(path)
+    if not p.exists():
+        return _error_dict("props", "input_not_found")
+    if p.is_dir():
+        return _error_dict("props", "not_a_directory")
+    data, reason = _read_note_bytes(p, DEFAULT_MAX_FILE_BYTES)
+    if reason is not None:
+        return _error_dict("props", reason)
+    text, _codec, _prefix = _decode_note_data(data)
+    if text is None:
+        return _error_dict("props", "unsupported_encoding")
+    parsed = parse_properties(text)
+    return {"notes_version": NOTES_VERSION, "command": "props",
+            "format": parsed["format"], "entries": parsed["entries"],
+            "exit_code": 0}
+
+
+def _props_key_variant_fold(key):
+    """The variant key: NFKC, casefold, then every `-`, `_` and blank
+    character removed. The fold the `key_variants` groups compare."""
+    folded = unicodedata.normalize("NFKC", key).casefold()
+    return "".join(ch for ch in folded
+                   if ch not in ("-", "_") and not ch.isspace())
+
+
+def props_inventory_vault(path, *, top=20, include_hidden_dirs=False):
+    """Aggregate the properties of a vault (the same shape as the CLI).
+
+    One row per key text: the number of notes that carry it, the types
+    that were found (in the closed type order) and the top value texts
+    with their counts (the note count descending, ties in code point
+    order; scalar keys count the value, list keys count every element).
+    Every row and every value row carries `paths`: the vault-relative
+    paths of the notes that carry the key (or the value), in code point
+    order. `key_variants` lists the groups of two or more key spellings
+    that the variant fold makes equal. Nothing is written."""
+    root = Path(path)
+    if not root.exists():
+        return _error_dict("props-inventory", "input_not_found")
+    if not root.is_dir():
+        return _error_dict("props-inventory", "not_a_directory")
+    if not isinstance(top, int) or top < 1:
+        return _error_dict("props-inventory", "invalid_option")
+    loaded = _load_vault(path, include_hidden_dirs=include_hidden_dirs)
+    agg = {}
+    for note in loaded["notes"]:
+        parsed = parse_properties("\n".join(note["lines"]))
+        for e in parsed["entries"]:
+            slot = agg.setdefault(e["key"], {"notes": set(), "types": set(),
+                                             "values": {}})
+            slot["notes"].add(note["rel"])
+            slot["types"].add(e["type"])
+            if e["type"] in ("string", "number", "boolean", "date") \
+                    and e["value"] is not None:
+                vs = slot["values"].setdefault(e["value"], [0, set()])
+                vs[0] += 1
+                vs[1].add(note["rel"])
+            elif e["type"] == "list" and e["items"]:
+                for item in e["items"]:
+                    vs = slot["values"].setdefault(item, [0, set()])
+                    vs[0] += 1
+                    vs[1].add(note["rel"])
+    rows = []
+    for key in sorted(agg, key=lambda k: (-len(agg[k]["notes"]), k)):
+        slot = agg[key]
+        types = [t for t in PROP_TYPES if t in slot["types"]]
+        values = sorted(slot["values"].items(),
+                        key=lambda kv: (-kv[1][0], kv[0]))[:top]
+        rows.append({"key": key, "notes": len(slot["notes"]),
+                     "paths": sorted(slot["notes"]), "types": types,
+                     "values": [{"value": v, "count": c,
+                                 "paths": sorted(notes)}
+                                for v, (c, notes) in values]})
+    groups = {}
+    for key in agg:
+        groups.setdefault(_props_key_variant_fold(key), set()).add(key)
+    variants = [sorted(g) for g in groups.values() if len(g) >= 2]
+    variants.sort(key=lambda g: g[0])
+    return {"notes_version": NOTES_VERSION,
+            "command": "props-inventory",
+            "totals": {"notes": len(loaded["notes"]), "keys": len(agg),
+                       "key_variants": len(variants)},
+            "keys": rows, "key_variants": variants, "exit_code": 0}
+
+
+def load_properties_definition(path):
+    """Load and check one properties definition file.
+
+    Returns {"definition", "error"}: the definition dict and None when
+    the file is well formed, or None and {"key", "reason"} with one key
+    name and a closed `PROP_DEF_ERROR_REASONS` word when it is not."""
+    p = Path(path)
+    try:
+        data = p.read_bytes()
+    except OSError:
+        return {"definition": None,
+                "error": {"key": "-", "reason": "unreadable"}}
+    text, _decode_reason = _decode_policy(data)
+    if text is None:
+        return {"definition": None,
+                "error": {"key": "-", "reason": "unreadable"}}
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        return {"definition": None,
+                "error": {"key": "-", "reason": "bad_json"}}
+    if not isinstance(doc, dict) or not isinstance(doc.get("keys"), dict) \
+            or doc.get("schema") != 1:
+        return {"definition": None,
+                "error": {"key": "-", "reason": "bad_schema"}}
+    for name in doc:
+        if name not in ("schema", "keys"):
+            return {"definition": None,
+                    "error": {"key": name, "reason": "unknown_key"}}
+    for key, spec in doc["keys"].items():
+        if not isinstance(spec, dict):
+            return {"definition": None,
+                    "error": {"key": key, "reason": "bad_schema"}}
+        for attr in spec:
+            if attr not in PROP_DEF_ATTRS:
+                return {"definition": None,
+                        "error": {"key": key, "reason": "unknown_key"}}
+        if "type" in spec and spec["type"] not in PROP_DEF_TYPES:
+            return {"definition": None,
+                    "error": {"key": key, "reason": "bad_type"}}
+        if "required" in spec and not isinstance(spec["required"], bool):
+            return {"definition": None,
+                    "error": {"key": key, "reason": "bad_required"}}
+        for attr in ("description", "example"):
+            if attr in spec and not isinstance(spec[attr], str):
+                return {"definition": None,
+                        "error": {"key": key, "reason": "bad_text"}}
+        if "values" in spec:
+            values = spec["values"]
+            if not isinstance(values, list) \
+                    or not all(isinstance(v, (str, int, float, bool))
+                               for v in values):
+                return {"definition": None,
+                        "error": {"key": key, "reason": "bad_values"}}
+    return {"definition": doc, "error": None}
+
+
+def _props_definition_value_texts(spec):
+    """The allowed value texts of one definition key (the JSON scalars
+    of `values` rendered the way the notes write them)."""
+    return [_props_json_scalar_text(v) for v in spec.get("values", [])]
+
+
+def _properties_findings(note, def_keys):
+    """The property findings of one note against the definition keys.
+
+    A definition key the note spells differently (the variant fold makes
+    the spellings equal) is a `property_key_variant`; the type and the
+    value checks ride the first variant spelling. A required key the
+    note does not carry is `property_missing_required`. Without a
+    definition, two or more keys of one note that fold together are
+    `property_key_variant` findings."""
+    rel = note["rel"]
+    parsed = parse_properties("\n".join(note["lines"]))
+    out = []
+    entries = parsed["entries"]
+    if not def_keys:
+        groups = {}
+        for e in entries:
+            groups.setdefault(_props_key_variant_fold(e["key"]),
+                              []).append(e)
+        for fold in sorted(groups):
+            members = groups[fold]
+            if len(members) >= 2:
+                for e in members:
+                    out.append({"note": rel, "line": e["start"] + 1,
+                                "kind": "property_key_variant",
+                                "name": e["key"]})
+        return out
+    by_key = {}
+    for e in entries:
+        by_key.setdefault(e["key"], []).append(e)
+    defined = set(def_keys)
+    for key in def_keys:
+        spec = def_keys[key]
+        kind = spec.get("type", "string")
+        required = spec.get("required", False)
+        allowed = _props_definition_value_texts(spec)
+        own = by_key.get(key, [])
+        if own:
+            e = own[0]
+            if e["type"] != kind:
+                out.append({"note": rel, "line": e["start"] + 1,
+                            "kind": "property_type_mismatch",
+                            "name": key})
+            elif allowed:
+                texts = ([e["value"]] if e["type"] in
+                         ("string", "number", "boolean", "date")
+                         else list(e["items"] or []))
+                for t in texts:
+                    if t not in allowed:
+                        out.append({"note": rel, "line": e["start"] + 1,
+                                    "kind": "property_value_not_allowed",
+                                    "name": key})
+                        break
+            continue
+        fold = _props_key_variant_fold(key)
+        variants = [e for e in entries if e["key"] not in defined
+                    and _props_key_variant_fold(e["key"]) == fold]
+        if variants:
+            e = variants[0]
+            out.append({"note": rel, "line": e["start"] + 1,
+                        "kind": "property_key_variant", "name": e["key"]})
+            if e["type"] != kind:
+                out.append({"note": rel, "line": e["start"] + 1,
+                            "kind": "property_type_mismatch", "name": key})
+            elif allowed:
+                texts = ([e["value"]] if e["type"] in
+                         ("string", "number", "boolean", "date")
+                         else list(e["items"] or []))
+                for t in texts:
+                    if t not in allowed:
+                        out.append({"note": rel, "line": e["start"] + 1,
+                                    "kind": "property_value_not_allowed",
+                                    "name": key})
+                        break
+        elif required:
+            out.append({"note": rel, "line": 1,
+                        "kind": "property_missing_required", "name": key})
+    return out
+
+
+def props_apply_vault(path, *, ops, notes=(), where=(), execute=False,
+                      undo_log_path=None, new_format="yaml",
+                      include_hidden_dirs=False):
+    """Plan (or, with `execute`, perform) a batch of property ops.
+
+    The targets are the `notes` paths and the notes that match every
+    `where` predicate (the eight words of `find` and `plan`); without
+    both, every note of the vault. The plan reports, per note, the
+    changed lines of the property region (the body is never emitted) and
+    the rejection of the first op that cannot apply — one rejection
+    keeps the note untouched (all ops or none). With `execute` the
+    notes whose plan carries changes are written and an undo log the
+    `undo` command reverses is written outside the vault; a file that
+    changed since the plan stops the run before anything is written."""
+    root = Path(path)
+    if not root.exists():
+        return _error_dict("props-apply", "input_not_found")
+    if not root.is_dir():
+        return _error_dict("props-apply", "not_a_directory")
+    if new_format not in ("yaml", "toml"):
+        return _error_dict("props-apply", "invalid_option")
+    error = _props_validate_ops(ops)
+    if error is not None:
+        return error
+    specs = []
+    for i, text in enumerate(where, 1):
+        word, arg, reason = _parse_predicate(text)
+        if reason is not None:
+            result = _error_dict("props-apply", "invalid_option")
+            result["where"] = i
+            result["reason"] = reason
+            return result
+        specs.append((word, arg))
+    known = tuple(notes)
+    loaded = _load_vault(path, include_hidden_dirs=include_hidden_dirs)
+    rels = {n["rel"] for n in loaded["notes"]}
+    for rel in known:
+        if rel not in rels:
+            return _error_dict("props-apply", "invalid_option")
+    matchers = None
+    if specs:
+        matchers, _rows = _predicate_matchers(loaded, specs)
+    if not known and not specs:
+        selected = [n["rel"] for n in loaded["notes"]]
+    else:
+        selected = []
+        for n in loaded["notes"]:
+            if n["rel"] in known or (matchers is not None
+                                     and all(m(n) for m in matchers)):
+                selected.append(n["rel"])
+    rows = []
+    blocked = []
+    writes = []
+    for rel in selected:
+        p = root.joinpath(*rel.split("/"))
+        data, reason = _read_note_bytes(p, DEFAULT_MAX_FILE_BYTES)
+        if reason is not None:
+            blocked.append({"word": reason, "path": rel})
+            continue
+        text, codec, prefix = _decode_note_data(data)
+        if text is None:
+            blocked.append({"word": "unsupported_encoding", "path": rel})
+            continue
+        elements = text.split("\n")
+        plan_rows = [[i, elements[i]] for i in range(len(elements))]
+        reject = None
+        for op in ops:
+            reject = _props_apply_one_op(plan_rows, op, new_format)
+            if reject is not None:
+                break
+        if reject is not None:
+            rows.append({"path": rel, "changes": [],
+                         "rejects": [{"word": reject[0], "key": reject[1]}]})
+            continue
+        _props_apply_note_newline(elements, plan_rows)
+        m0, m1, changes = _props_diff_prefix(elements, plan_rows)
+        if m0 is None:
+            continue
+        t1_prefix = [r[1] for r in plan_rows[:m1]]
+        body = _body_codec(codec)
+        off0 = sum(len(elements[i].encode(body)) + 1 for i in range(m0))
+        try:
+            head = ("\n".join(t1_prefix) + "\n").encode(body) \
+                if m0 < len(elements) else \
+                "\n".join(t1_prefix).encode(body)
+            new_data = data[:prefix] + head + data[prefix + off0:]
+        except UnicodeEncodeError:
+            blocked.append({"word": "unencodable", "path": rel})
+            continue
+        writes.append({"rel": rel, "data": data, "new_data": new_data,
+                       "before": elements[:m0], "after": t1_prefix})
+        rows.append({"path": rel, "changes": changes, "rejects": []})
+    rejected = sum(1 for r in rows if r["rejects"])
+    action = "dry_run" if not execute else "executed"
+    exit_code = 1 if (rejected or blocked) else 0
+    result = {"notes_version": NOTES_VERSION, "command": "props-apply",
+              "action": action, "exit_code": exit_code,
+              "totals": {"notes": len(selected), "changed": len(writes),
+                         "rejected": rejected},
+              "notes": rows, "blocked": blocked}
+    if not execute:
+        return result
+    if blocked or rejected:
+        return result
+    vault_abs = os.path.abspath(str(root))
+    log_abs = os.path.abspath(undo_log_path)
+    if log_abs == vault_abs or log_abs.startswith(vault_abs + os.sep):
+        return _error_dict("props-apply", "invalid_option")
+    # the source gate: every note must still carry the bytes the plan
+    # saw, or nothing is written
+    gate = []
+    for w in writes:
+        try:
+            now = root.joinpath(*w["rel"].split("/")).read_bytes()
+        except OSError:
+            now = None
+        if now != w["data"]:
+            gate.append(w["rel"])
+    if gate:
+        result["action"] = "blocked"
+        result["exit_code"] = 1
+        result["blocked"] = [{"word": "source_changed", "path": rel}
+                             for rel in sorted(gate)]
+        return result
+    steps = []
+    try:
+        for w in writes:
+            target = root.joinpath(*w["rel"].split("/"))
+            _atomic_write(target, w["new_data"])
+            steps.append((target, w["data"]))
+    except OSError:
+        leftover = []
+        for target, old in reversed(steps):
+            try:
+                _atomic_write(target, old)
+            except OSError:
+                leftover.append(str(target))
+        result["action"] = "blocked"
+        result["exit_code"] = 1
+        result["blocked"] = [{"word": "write_failed", "path": "-"}]
+        result["leftover"] = leftover
+        return result
+    _files_post, hashes_post = _vault_hashes(root)
+    line_edits = [{"note": w["rel"], "line": 1,
+                   "before": list(w["before"]), "after": list(w["after"])}
+                  for w in writes]
+    payload = _undo_log_payload(
+        {"vault_arg": str(path), "moves": {}, "rewrites": []},
+        hashes_post, (), line_edits)
+    try:
+        _write_undo_log(undo_log_path, payload)
+    except OSError:
+        result["blocked"] = [{"word": "write_failed", "path": "-"}]
+        result["exit_code"] = 1
+        return result
+    result["undo_log"] = undo_log_path
+    return result
+
+
+def _props_text(data, values=False):
+    """The text report of `props`: the region format and one line per
+    entry; the value texts ride the report only with `values`."""
+    lines = ["format %s" % data["format"]]
+    for e in data["entries"]:
+        row = "%s %s %s" % (e["key"], e["type"],
+                            "editable" if e["editable"] else "not_editable")
+        if values and e["type"] in ("string", "number", "boolean", "date") \
+                and e["value"] is not None:
+            row += " " + e["value"]
+        elif values and e["type"] == "list" and e["items"]:
+            row += " [" + ", ".join(e["items"]) + "]"
+        lines.append(row)
+    return "\n".join(lines) + "\n"
+
+
+def _props_inventory_text(data, values=False, with_notes=False):
+    """The text report of `props-inventory`; the value texts ride the
+    report only with `values`, the note paths only with `notes`."""
+    t = data["totals"]
+    lines = ["notes %d" % t["notes"], "keys %d" % t["keys"]]
+    for row in data["keys"]:
+        types = ",".join(row["types"])
+        if values:
+            lines.append("%s notes=%d types=%s" % (row["key"], row["notes"],
+                                                   types))
+        else:
+            lines.append("%s notes=%d types=%s values=%d"
+                         % (row["key"], row["notes"], types,
+                            len(row["values"])))
+        if with_notes:
+            for p in row["paths"]:
+                lines.append("  note %s" % p)
+        for v in row["values"] if values else []:
+            lines.append("  %s %d" % (v["value"], v["count"]))
+            if with_notes:
+                for p in v["paths"]:
+                    lines.append("    note %s" % p)
+    lines.append("key_variants %d" % t["key_variants"])
+    for group in data["key_variants"]:
+        lines.append("  " + " ".join(group))
+    return "\n".join(lines) + "\n"
+
+
+def _props_apply_text(data):
+    """The text report of `props-apply`: the action word, the counts and,
+    per note, the changed region lines and the first rejection."""
+    lines = ["%s %s" % (data["command"], data["action"]),
+             "notes %d" % data["totals"]["notes"],
+             "changed %d" % data["totals"]["changed"],
+             "rejected %d" % data["totals"]["rejected"]]
+    for row in data["notes"]:
+        lines.append(row["path"])
+        for ch in row["changes"]:
+            if "before" in ch:
+                lines.append("  - %s" % ch["before"])
+            if "after" in ch:
+                lines.append("  + %s" % ch["after"])
+        for rj in row["rejects"]:
+            lines.append("  reject %s %s" % (rj["word"], rj["key"]))
+    for row in data.get("blocked", []):
+        lines.append("blocked %s %s" % (row["word"], row["path"]))
+    for path in data.get("leftover", []):
+        lines.append("leftover %s" % path)
+    return "\n".join(lines) + "\n"
+
+
 #
 # The 0.9.0 CLI command: `rename`. Renames one note or attachment and
 # rewrites the links of every other note so they keep pointing at the same
@@ -13139,6 +14993,15 @@ def _tags_text(data) -> str:
     for tag in data["tags"]:
         lines.append(f"{tag['name']} notes={tag['notes']} "
                      f"occurrences={tag['occurrences']}")
+    lines.append(f"tag_variants {t['tag_variants']}")
+    with_note_lines = "note_tags" in data
+    for group in data["tag_variants"]:
+        lines.append("  " + " ".join(group["names"])
+                     + f" notes={group['notes']}"
+                     + f" occurrences={group['occurrences']}")
+        if with_note_lines:
+            for p in group["paths"]:
+                lines.append(f"    note {p}")
     for note in data.get("note_tags", []):
         lines.append(f"note {note['path']}")
         for tag in note["tags"]:
@@ -15390,7 +17253,7 @@ def main(argv=None) -> int:
     fmt = opt_value(rest, "--format", "text")
     if has_flag(rest, "--json"):
         fmt = "json"
-    if cmd not in ("graph", "plan", "apply", "undo") and \
+    if cmd not in ("graph", "plan", "apply", "undo", "props-apply") and \
             fmt not in ("text", "json"):
         data = _error_dict(cmd, "invalid_option")
         _emit(data, "json", None)
@@ -15562,10 +17425,66 @@ def main(argv=None) -> int:
         _emit(data, fmt, _tags_text)
         return data["exit_code"]
 
+    if cmd == "props" or cmd == "props-inventory":
+        cleaned = []
+        values = False
+        with_notes = False
+        top = 20
+        include_hidden = False
+        missing_value = False
+        i = 0
+        while i < len(rest):
+            a = rest[i]
+            if a == "--format":
+                i += 2
+                continue
+            if a == "--values":
+                values = True
+                i += 1
+                continue
+            if a == "--notes":
+                with_notes = True
+                i += 1
+                continue
+            if cmd == "props-inventory" and a == "--top":
+                if i + 1 >= len(rest):
+                    missing_value = True
+                    break
+                try:
+                    top = int(rest[i + 1])
+                except ValueError:
+                    top = -1
+                i += 2
+                continue
+            if cmd == "props-inventory" and a == "--include-hidden-dirs":
+                include_hidden = True
+                i += 1
+                continue
+            if a.startswith("--"):
+                i += 1
+                continue
+            cleaned.append(a)
+            i += 1
+        if len(cleaned) != 1 or missing_value:
+            data = _error_dict(cmd, "invalid_option")
+            _emit(data, fmt, None)
+            return 2
+        if cmd == "props":
+            data = props_file(cleaned[0])
+            _emit(data, fmt, lambda d: _props_text(d, values))
+        else:
+            data = props_inventory_vault(cleaned[0], top=top,
+                                         include_hidden_dirs=include_hidden)
+            _emit(data, fmt,
+                  lambda d: _props_inventory_text(d, values, with_notes))
+        return data["exit_code"]
+
     if cmd == "diagnose":
         cleaned = []
         checks = []
         require_keys = []
+        properties = False
+        properties_schema = None
         skip_next = False
         missing_value = False
         i = 0
@@ -15595,12 +17514,24 @@ def main(argv=None) -> int:
                 require_keys.append(rest[i + 1])
                 i += 2
                 continue
+            if a == "--properties":
+                properties = True
+                i += 1
+                continue
+            if a == "--schema":
+                if i + 1 >= len(rest):
+                    missing_value = True
+                    break
+                properties_schema = rest[i + 1]
+                i += 2
+                continue
             if a.startswith("--"):
                 i += 1
                 continue
             cleaned.append(a)
             i += 1
-        if not cleaned or missing_value:
+        if not cleaned or missing_value or (properties_schema is not None
+                                            and not properties):
             data = _error_dict("diagnose", "invalid_option")
             _emit(data, fmt, None)
             return 2
@@ -15620,7 +17551,17 @@ def main(argv=None) -> int:
             checks=tuple(checks),
             require_keys=tuple(require_keys),
             aliases=has_flag(rest, "--aliases"),
+            properties=properties,
+            properties_schema=properties_schema,
         )
+        if data.get("error") == "invalid_properties":
+            if fmt == "json":
+                _write_out(_dump_json(data))
+            else:
+                _write_out(("sieve-notes: error: invalid_properties "
+                            "key=%s reason=%s\n"
+                            % (data["key"], data["reason"])).encode("utf-8"))
+            return 2
         code = data["exit_code"]
         if code == 0 and has_flag(rest, "--strict"):
             if any(data["counts"].get(k, 0) for k in FINDING_KINDS):
@@ -15633,17 +17574,20 @@ def main(argv=None) -> int:
     if cmd == "find":
         cleaned = []
         where = []
+        properties = []
         include_hidden = False
         missing_value = False
         i = 0
         while i < len(rest):
             a = rest[i]
-            if a in ("--format", "--where"):
+            if a in ("--format", "--where", "--property"):
                 if i + 1 >= len(rest):
                     missing_value = True
                     break
                 if a == "--where":
                     where.append(rest[i + 1])
+                elif a == "--property":
+                    properties.append(rest[i + 1])
                 i += 2
                 continue
             if a == "--include-hidden-dirs":
@@ -15655,11 +17599,11 @@ def main(argv=None) -> int:
                 continue
             cleaned.append(a)
             i += 1
-        if not cleaned or missing_value or not where:
+        if not cleaned or missing_value or (not where and not properties):
             data = _error_dict("find", "invalid_option")
             _emit(data, fmt, None)
             return 2
-        data = find_vault(cleaned[0], predicates=where,
+        data = find_vault(cleaned[0], predicates=where, properties=properties,
                           include_hidden_dirs=include_hidden)
         _emit(data, fmt, _find_text)
         return data["exit_code"]
@@ -15693,6 +17637,8 @@ def main(argv=None) -> int:
         return _run_plan_command(rest, fmt)
     if cmd == "apply":
         return _run_apply_command(rest, fmt)
+    if cmd == "props-apply":
+        return _run_props_apply_command(rest, fmt)
     if cmd == "undo":
         return _run_undo_command(rest, fmt)
     if cmd == "pack":

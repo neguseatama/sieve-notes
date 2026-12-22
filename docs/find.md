@@ -3,10 +3,11 @@
 `find PATH --where PRED` lists the notes that match the predicates. The
 predicates are exactly the eight words of the `plan` rules, interpreted by
 the same implementation (one matcher builder serves `plan --rules` and
-`find --where`). Nothing is written.
+`find --where`). `--property` adds the property conditions. Nothing is
+written.
 
 ```
-sieve_notes.py find PATH --where PRED [--where PRED ...]
+sieve_notes.py find PATH [--where PRED ...] [--property KEY ...]
                          [--format text|json] [--include-hidden-dirs]
 ```
 
@@ -27,6 +28,25 @@ Several `--where` values are joined with AND: a note is listed only when it
 satisfies every predicate. A name that does not resolve to exactly one note
 (`links-to:` / `linked-from:`) matches nothing — the same rule a `plan`
 rule follows.
+
+## The property conditions
+
+`--property KEY` and `--property KEY=VALUE` are conditions of their own,
+read with the properties reader (`docs/properties.md`):
+
+| Condition | Matches a note when |
+|---|---|
+| `--property KEY` | a property entry carries the key `KEY` (the key text as written, any type) |
+| `--property KEY=VALUE` | a scalar value text of `KEY` is equal to `VALUE` (`string`, `number`, `boolean`, `date`), or `VALUE` is one of the elements of a `list` |
+
+The key and the value are compared as written (no case folding, no
+normalization — the spelling variants of a key are what `key_variants`
+reports). An `empty` or `other` entry matches no value, and the first `=`
+splits the condition: everything after it is the value. Several
+`--property` values are joined with AND, with each other and with the
+`--where` predicates; at least one condition is required. A condition with
+an empty key is `invalid_option`; the JSON error names the `--property`
+position (1-based).
 
 ## Output
 
@@ -54,10 +74,17 @@ The JSON form carries `totals` (`notes` = the listed count) and `notes`
 (`input_not_found`, `not_a_directory`, `invalid_option`). A malformed
 `--where` value is `invalid_option`; the JSON error names the `--where`
 position (1-based) and the reason word of the `plan` rule grammar
-(`bad_syntax`, `unknown_predicate`, `bad_glob`).
+(`bad_syntax`, `unknown_predicate`, `bad_glob`). A malformed `--property`
+value (an empty key) names the `--property` position.
 
 ## Not in this version
 
 No `--scope`, no tag or link extraction into the listing (use `index`,
 `tags` or `graph` for the numbers), and no OR combination — several
-`--where` values are AND. The closed eight words are the whole grammar.
+`--where` values and `--property` values are AND. The closed eight words
+are the whole predicate grammar.
+
+The `property:KEY=VALUE` predicate of the rules keeps its own reading: it
+reads the single-string frontmatter values with folded keys and values
+(the 0.26 reading, unchanged) and does not see lists. `--property` reads
+the properties region instead.

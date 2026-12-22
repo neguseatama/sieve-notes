@@ -418,9 +418,9 @@ class T12_VersionAndVocabulary(unittest.TestCase):
     """The 0.18.0 version and vocabulary pins."""
 
     def test_version(self):
-        self.assertEqual(sieve_notes.__version__, "0.26.2")
+        self.assertEqual(sieve_notes.__version__, "0.27.0")
         proc = run_cli(["--version"])
-        self.assertEqual(proc.stdout, "sieve-notes 0.26.2\n")
+        self.assertEqual(proc.stdout, "sieve-notes 0.27.0\n")
 
     def test_vocabulary(self):
         self.assertEqual(sieve_notes.EXPORT_SITE_ON_EXISTS,

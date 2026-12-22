@@ -541,7 +541,7 @@ class TestReleaseArtifacts(unittest.TestCase):
         out.mkdir(exist_ok=True)
         with zipfile.ZipFile(self.wheel) as zf:
             zf.extractall(out)
-        dist_info = list(out.glob("sieve_notes-0.26.2.dist-info"))
+        dist_info = list(out.glob("sieve_notes-0.27.0.dist-info"))
         self.assertEqual(len(dist_info), 1)
         sys.path.insert(0, str(out))
         try:
@@ -550,7 +550,7 @@ class TestReleaseArtifacts(unittest.TestCase):
             sys.modules.pop("sieve_notes_data", None)
             importlib.invalidate_caches()
             shipped = importlib.import_module("sieve_notes")
-            self.assertEqual(shipped.__version__, "0.26.2")
+            self.assertEqual(shipped.__version__, "0.27.0")
             self.assertEqual(shipped._url_encode_path("my note.xhtml"),
                              "my%20note.xhtml")
             self.assertEqual(shipped._url_encode_path("my%20note.xhtml"),

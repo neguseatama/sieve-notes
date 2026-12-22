@@ -1,4 +1,4 @@
-# Sieve Notes v0.26.2
+# Sieve Notes v0.27.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -323,6 +323,47 @@ rewrite tagged/index.md:5 wikilink rewritten from=hub/plan#^step-1 to=ideas/plan
 rewrite tagged/index.md:8 markdown_link rewritten from=../hub/plan.md to=ideas/plan.md
 ```
 
+The properties of one note (the metadata region at the top) come with
+their own commands. `props` reports the region format and one row per
+key, with a closed type list; `--values` adds the value texts. The
+example note carries a YAML region:
+
+```console
+$ sieve-notes props examples/vault_props/note.md --values
+format yaml
+title string editable Trip plan
+status string editable draft
+tags list editable [japan, 2027]
+draft boolean editable true
+due date editable 2027-04-02
+```
+
+`props-inventory` aggregates the keys of a vault (the note counts, the
+types, the top values, the spelling variants and, on every row and every
+value row, the paths of the notes; the text shows the paths with
+`--notes`), and `props-apply`
+rewrites single keys under byte rules: only the lines of the touched
+keys change, the comment of a touched line survives, the body never
+moves, and the execution is undoable with `undo`. The default is a dry
+run that shows the changed region lines per note; `--execute` writes and
+requires `--undo-log FILE` outside the vault:
+
+```console
+$ sieve-notes props-apply examples/vault_props --ops ops.json --note note.md
+props-apply dry_run
+notes 1
+changed 1
+rejected 0
+note.md
+  - status: draft
+  + status: published
+```
+
+`diagnose --properties` reports the property findings of a definition
+file at `.sieve-notes/properties.json` (a missing required key, a wrong
+type, a value outside the allowed ones and a variant spelling).
+`docs/properties.md` documents the type list, the ops and the byte rules.
+
 The tags of the bundled example vault (`examples/vault_tags`):
 
 ```console
@@ -341,13 +382,16 @@ daily notes=1 occurrences=1
 inbox/read-later notes=1 occurrences=1
 work notes=1 occurrences=1
 整理 notes=1 occurrences=1
+tag_variants 0
 ```
 
 `tags` counts the `#tag` marks in the bodies and the `tags` lists in the
 frontmatter, per tag (`inline` and `frontmatter` kept apart) and, with
 `--notes`, per note. A `#` starts a tag at the line start or right after a
 blank only — `(#x)` and `a#b` are text — a name is never digits only, and
-the displayed name is the NFC casefolded form. With a rule
+the displayed name is the NFC casefolded form. The spellings that fold
+together (case, `-`, `_` and blank differences) are reported as
+`tag_variants`, with the counts and the notes of each group. With a rule
 `tag:inbox => inbox`, `plan` moves the notes of a tag:
 
 ```console
@@ -440,7 +484,10 @@ notes named `x` form the `duplicate_name` group). `--strict` exits 1 when
 any finding is present.
 
 `find` lists the notes that match predicates — the same eight predicates as
-`plan`, one `--where` per predicate, joined with AND:
+`plan`, one `--where` per predicate, joined with AND. `--property KEY`
+keeps the notes that carry the property, `--property KEY=VALUE` the notes
+whose scalar value matches or whose list carries the value; several
+`--property` values are AND with each other and with the predicates:
 
 ```console
 $ sieve-notes find examples/vault_wikilink --where tag:plan
@@ -503,7 +550,8 @@ orphan => lonely
   names; `--checks markdown|attachments|duplicates` adds the optional
   kinds and `--aliases` follows the frontmatter `aliases` values.
 - `sieve-notes find PATH --where PRED [--where PRED ...]` — the notes that
-  match the predicates of `plan`, joined with AND.
+  match the predicates of `plan`, joined with AND; `--property KEY` and
+  `--property KEY=VALUE` add the property conditions (AND).
 - `sieve-notes diff PATH_A PATH_B` — the difference between two vault
   observations (not a line diff of the bodies).
 - `sieve-notes blocks FILE` — the block tree of one note.
@@ -630,7 +678,8 @@ The sources per format and the rules of this version live in docs:
 check), `docs/graph.md` (the link graph and its components),
 `docs/plan.md` (the placement and order plans),
 `docs/tags.md` (the tags and the `tag:` predicate),
-`docs/diagnose.md` (the health findings), `docs/markdown-checks.md` (the
+`docs/properties.md` (the properties of a note: the type list, the ops
+and the byte rules), `docs/diagnose.md` (the health findings), `docs/markdown-checks.md` (the
 `diagnose --checks markdown` and `--require-key` findings),
 `docs/diagnose-checks.md` (the attachment and duplicate findings),
 `docs/aliases.md` (the alias link resolution), `docs/find.md` (the

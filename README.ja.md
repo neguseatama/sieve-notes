@@ -1,4 +1,4 @@
-# Sieve Notes v0.26.2
+# Sieve Notes v0.27.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -250,6 +250,43 @@ rewrite tagged/index.md:8 markdown_link rewritten from=../hub/plan.md to=ideas/p
 
 同梱の例の vault（`examples/vault_tags`）のタグ:
 
+ノートの先頭のメタデータ（プロパティ領域）を読むコマンドがあります。
+`props` は領域の形式と、キーごとの型と書き換えの可否を報告します。
+`--values` を付けると値の本文が出ます。例のノートは YAML の領域です:
+
+```console
+$ sieve-notes props examples/vault_props/note.md --values
+format yaml
+title string editable Trip plan
+status string editable draft
+tags list editable [japan, 2027]
+draft boolean editable true
+due date editable 2027-04-02
+```
+
+`props-inventory` は Vault 全体のキーを集計し（ノート数・型・値の上位・
+表記ゆれ。行と値のそれぞれに該当ノートのパスが付き、テキスト出力では
+`--notes` でパスを出します）、`props-apply` はキーを安全に書き換えます。触るのは対象の
+キーの行だけで、コメントと本文はそのまま、実行は `undo` で元に戻せます。
+既定は予定の表示で、`--execute` は書き込みを行い `--undo-log FILE`
+（Vault の外）が必須です:
+
+```console
+$ sieve-notes props-apply examples/vault_props --ops ops.json --note note.md
+props-apply dry_run
+notes 1
+changed 1
+rejected 0
+note.md
+  - status: draft
+  + status: published
+```
+
+`diagnose --properties` は定義ファイル（`.sieve-notes/properties.json`）
+に対する所見を報告します（required のキーの欠落・型の不一致・許す値の
+外の値・キーの表記ゆれ）。型の一覧・操作・バイトの規則は
+`docs/properties.md` にあります。
+
 ```console
 $ sieve-notes tags examples/vault_tags
 notes 4
@@ -266,13 +303,16 @@ daily notes=1 occurrences=1
 inbox/read-later notes=1 occurrences=1
 work notes=1 occurrences=1
 整理 notes=1 occurrences=1
+tag_variants 0
 ```
 
 `tags` は、本文の `#タグ` と frontmatter の `tags` のリストを数えます。
 タグごとに `inline` と `frontmatter` を分けて数え、`--notes` で
 ノートごとの一覧も出します。`#` がタグになるのは行頭か空白の直後だけ
 （`(#x)` や `a#b` は本文のまま）、名前が数字だけでもタグではなく、
-出す名前は NFC・casefold の形です。規則 `tag:inbox => inbox` で、
+出す名前は NFC・casefold の形です。大文字小文字や `-`・`_`・空白の違い
+で同じになるつづりの組は、`tag_variants` に（件数と該当ノートつきで）
+出ます。規則 `tag:inbox => inbox` で、
 `plan` はタグのノートの置き場所を出せます:
 
 ```console
@@ -365,7 +405,10 @@ e.md:0 orphan_note
 あれば終了符号 1 で終わります。
 
 `find` は述語に合うノートを一覧します — `plan` と同じ 8 述語を、
-`--where` 1 件に 1 つ、AND で結びます:
+`--where` 1 件に 1 つ、AND で結びます。`--property KEY` はそのプロパティを
+持つノートを、`--property KEY=VALUE` はスカラーの値が一致するか、リストが
+その値の要素を持つノートを残します。`--property` を繰り返すと、
+`--where` と合わせて AND で結ばれます:
 
 ```console
 $ sieve-notes find examples/vault_wikilink --where tag:plan
@@ -427,7 +470,8 @@ orphan => lonely
   `--no-names` は名前を出しません。`--checks markdown|attachments|duplicates`
   が追加の種類を足し、`--aliases` が frontmatter の `aliases` の値に従います。
 - `sieve-notes find PATH --where PRED [--where PRED ...]` — `plan` と同じ
-  述語に合うノートの一覧（AND 結合）。
+  述語に合うノートの一覧（AND 結合）。`--property KEY` と
+  `--property KEY=VALUE` がプロパティの条件を足します（AND）。
 - `sieve-notes diff PATH_A PATH_B` — 2 つの vault の観察の差
   （本文の行差分ではありません）。
 - `sieve-notes blocks FILE` — 1 つのノートのブロックの木。
@@ -512,7 +556,7 @@ Python からは `index_vault` / `diagnose_vault` / `find_vault` /
 
 書式ごとの出所と、この版の扱いは docs の下にあります:
 `docs/formats.md`（対応する書式と公式の文書の出所）・
-`docs/vocabulary.md`（閉じた語彙と出力の契約）・
+`docs/properties.md`（ノートのプロパティ）、`docs/vocabulary.md`（閉じた語彙と出力の契約）・
 `docs/resolution.md`（リンクの解決の規則とリンクの理由）・
 `docs/convert.md`（変換の規則と性質と往復の点検）・
 `docs/graph.md`（リンク関係の図と連結成分）・

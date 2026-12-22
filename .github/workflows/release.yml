@@ -47,6 +47,14 @@ jobs:
         run: python -m pip install --upgrade pip build
       - name: build sdist and wheel
         run: python -m build
+      - name: wheel feature check (the properties commands run from the installed wheel)
+        run: |
+          python -m venv .fresh-venv
+          .fresh-venv/bin/python -m pip install --no-index dist/*.whl
+          mkdir "$RUNNER_TEMP/wheel-props"
+          cp tests/test_027.py "$RUNNER_TEMP/wheel-props/test_027.py"
+          cd "$RUNNER_TEMP/wheel-props"
+          "$GITHUB_WORKSPACE/.fresh-venv/bin/python" -m unittest test_027 -v
       - name: verify version matches artifact filenames (also on rehearsal)
         run: |
           python tools/check_release_version.py \
