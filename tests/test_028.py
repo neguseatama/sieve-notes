@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.29.0: the ` ```mermaid ` fence carries a
+"""Tests for Sieve Notes 0.30.0: the ` ```mermaid ` fence carries a
 closed flowchart subset that renders to a deterministic inline SVG
 (the fixed width table, the layered placement, the fixed classes), the
 `diagram` command reads one block, the exports replace the fence with
@@ -929,7 +929,7 @@ class T28_10_WheelSurface(TempVaultTest):
             MERMAID_ERROR_WORDS,
             ("missing_header", "bad_direction", "unclosed_label",
              "bad_edge", "bad_node", "too_large",
-             "unsupported_diagram_type"))
+             "unsupported_diagram_type", "bad_slice", "bad_value"))
         self.assertEqual(
             MERMAID_NOTICE_WORDS,
             ("unsupported_subgraph", "unsupported_style",
