@@ -1,3 +1,15 @@
+## [0.31.0] - 2026-12-23
+
+### Added
+
+- The mermaid fence draws the gantt charts (`gantt`) as a deterministic inline SVG: the closed task notation (the tags `done`, `active` and `crit`, the ids, the `after` starts, the `Nd` and `Nw` lengths, the end dates the bars run to but keep out), the day width from the whole period with the ticks 7, 14, 28 or 56 days apart, the section colors of the fixed eight-color cycle, and the closed words for the lines outside the subset (a tag outside the three rides the `unsupported_tag` notice and the task draws as the plain task).
+- The mermaid fence draws the ER diagrams (`erDiagram`) through the same layered placement as the flowcharts: the entity boxes with the name header and the attribute table (the type, the name and the PK/FK/UK keys), the relation lines with the crow's foot ends of the eight cardinality pairs, the dotted `..` lines and the `direction TB|TD|LR|RL|BT` axis.
+- `diagram` answers the `sections`/`tasks` counts of the gantt charts and the `entities`/`relations` counts of the ER diagrams, `diagnose --checks mermaid` observes the new words under the same finding kinds, and `render_mermaid` accepts both subsets.
+
+### Changed
+
+- `gantt` and `erDiagram` draw now and no longer answer `unsupported_diagram_type`.
+
 ## [0.30.0] - 2026-12-23
 
 ### Added

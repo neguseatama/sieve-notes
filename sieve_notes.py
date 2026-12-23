@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.30.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.31.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -113,6 +113,7 @@ Text decoding: UTF-8 with BOM, then strict UTF-8, then strict CP932, then reject
 implemented with the standard library alone.
 """
 
+import datetime
 import errno
 import fnmatch
 import hashlib
@@ -129,7 +130,7 @@ from fractions import Fraction
 from math import ceil, cos, floor, isqrt, radians, sin
 from pathlib import Path
 
-__version__ = "0.30.0"
+__version__ = "0.31.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -3345,7 +3346,7 @@ def _self_check():
                     (MERMAID_FINDING_KINDS, 2),
                     (DIAGRAM_INPUT_WORDS, 8),
                     (MERMAID_LANGS, 2),
-                    (MERMAID_DIAGRAM_TYPE_WORDS, 17)):
+                    (MERMAID_DIAGRAM_TYPE_WORDS, 15)):
                 if len(words) != expected or len(set(words)) != expected:
                     return 1, f"vocabulary {words[0]}"
             for word_key, words in MERMAID_WORDS.items():
@@ -3651,6 +3652,80 @@ def _self_check():
                 if b'language-chart' not in plain_body or \
                         b'<figure class="diagram">' in plain_body:
                     return 1, "export chart off"
+            # ---- 0.31.0: the gantt charts and the ER diagrams (the
+            # closed words, the design values)
+            for words, expected in (
+                    (GANTT_TAGS, 3),
+                    (GANTT_UNSUPPORTED_TAGS, 2),
+                    (GANTT_DIRECTIVE_HEADS, 9),
+                    (GANTT_ERROR_WORDS, 9),
+                    (GANTT_NOTICE_WORDS, 3),
+                    (ER_DIRECTIONS, 5),
+                    (ER_KEY_WORDS, 3),
+                    (ER_ERROR_WORDS, 8),
+                    (ER_NOTICE_WORDS, 5)):
+                if len(words) != expected or len(set(words)) != expected:
+                    return 1, f"vocabulary {words[0]}"
+            gantt_code = ("gantt\n"
+                          "title Plan\n"
+                          "dateFormat YYYY-MM-DD\n"
+                          "section A\n"
+                          "Design :a1, 2026-01-05, 5d\n"
+                          "Build :after a1, 7d\n"
+                          "section B\n"
+                          "Test :crit, 2026-01-20, 3d\n")
+            gantt = render_mermaid(gantt_code)
+            if gantt["errors"] or gantt["notices"] or \
+                    gantt["sections"] != 2 or gantt["tasks"] != 3:
+                return 1, "gantt design"
+            gsvg = gantt["svg"]
+            if gsvg.count('class="task"') != 2 or \
+                    gsvg.count('class="task task-crit"') != 1 or \
+                    gsvg.count('class="gantt-grid"') != 6 or \
+                    gsvg.count('class="gantt-section"') != 2 or \
+                    gsvg.count('class="gantt-label"') != 3 or \
+                    'width="80.0"' not in gsvg or \
+                    'width="112.0"' not in gsvg or \
+                    'width="48.0"' not in gsvg or \
+                    ">2026-01-05<" not in gsvg or \
+                    ">2026-01-12<" not in gsvg or \
+                    ">2026-01-19<" not in gsvg or \
+                    'aria-label="ガントチャート Plan"' not in gsvg:
+                return 1, "gantt geometry"
+            if gsvg != render_mermaid(gantt_code)["svg"]:
+                return 1, "gantt bytes"
+            er_code = ("erDiagram\n"
+                       "CUSTOMER ||--o{ ORDER : places\n"
+                       "ORDER ||--|{ ITEM : contains\n"
+                       "CUSTOMER {\n"
+                       "string name\n"
+                       "int id PK\n"
+                       "}\n")
+            er = render_mermaid(er_code)
+            if er["errors"] or er["notices"] or \
+                    er["entities"] != 3 or er["relations"] != 2:
+                return 1, "er design"
+            esvg = er["svg"]
+            if esvg.count('<path class="edge"') != 2 or \
+                    esvg.count('class="node entity"') != 3 or \
+                    esvg.count('class="entity-name"') != 3 or \
+                    esvg.count('class="entity-attr"') != 5 or \
+                    esvg.count("<line") != 11 or \
+                    esvg.count("<circle") != 1 or \
+                    "stroke-dasharray" in esvg or \
+                    'width="160.0"' not in esvg or \
+                    'height="72.0"' not in esvg or \
+                    'width="72.0"' not in esvg or \
+                    'height="32.0"' not in esvg or \
+                    'width="64.0"' not in esvg:
+                return 1, "er geometry"
+            if esvg != render_mermaid(er_code)["svg"]:
+                return 1, "er bytes"
+            er_st = _er_parse(er_code)
+            er_layers = _mermaid_layers(er_st,
+                                        _mermaid_back_edges(er_st))
+            if [er_layers[nid] for nid in er_st.node_order] != [0, 1, 2]:
+                return 1, "er layers"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -4961,7 +5036,7 @@ MERMAID_LINK_STYLES = ("solid", "dotted", "thick")
 # 0.30.0)
 MERMAID_DIAGRAM_TYPE_WORDS = (
     "sequenceDiagram", "classDiagram",
-    "erDiagram", "journey", "gantt", "mindmap", "timeline",
+    "journey", "mindmap", "timeline",
     "zenuml", "sankey", "xychart", "quadrantChart", "requirementDiagram",
     "gitGraph", "block-beta", "flowchart-v2", "C4Context", "C4Container",
 )
@@ -4989,6 +5064,8 @@ MERMAID_FINDING_KINDS = ("mermaid_syntax_error", "mermaid_unsupported")
 MERMAID_WORDS = {
     "aria": {"ja": "ノード %d、線 %d の図", "en": "diagram with %d nodes "
              "and %d edges"},
+    "aria-gantt": {"ja": "ガントチャート", "en": "Gantt chart"},
+    "aria-er": {"ja": "ER図", "en": "ER diagram"},
     "note": {"ja": "%d 行は描いていません", "en": "%d line(s) are not drawn"},
 }
 MERMAID_LANGS = ("ja", "en")
@@ -5467,17 +5544,23 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
 
     The flowcharts keep the subset of 0.28.0; since 0.30.0 the state
     diagrams (`stateDiagram`, `stateDiagram-v2`) and the pie charts
-    (`pie`) ride their own subsets through the same engine.
+    (`pie`) ride their own subsets through the same engine, and since
+    0.31.0 the gantt charts (`gantt`) and the ER diagrams (`erDiagram`)
+    do too.
 
     Returns {"svg", "notices", "errors", "nodes", "edges"} for the
-    flowcharts and the state diagrams and {"svg", "notices", "errors",
-    "series", "points"} for the pie charts: the `svg` is None when an
-    error word stopped the render, `notices` and `errors` carry the
-    closed words with the 1-based line inside the code, and the counts
-    ride the keys of the shape.  `lang` is `ja` or `en` and picks the
-    fixed words of the SVG label.  `marker_id` names the arrow marker
-    the SVG defines and references (the exports pass the per-document
-    number, the standalone SVG keeps the default)."""
+    flowcharts and the state diagrams, {"svg", "notices", "errors",
+    "series", "points"} for the pie charts, {"svg", "notices", "errors",
+    "sections", "tasks"} for the gantt charts and {"svg", "notices",
+    "errors", "entities", "relations"} for the ER diagrams: the `svg` is
+    None when an error word stopped the render, `notices` and `errors`
+    carry the closed words with the 1-based line inside the code, and
+    the counts ride the keys of the shape.  `lang` is `ja` or `en` and
+    picks the fixed words of the SVG label.  `marker_id` names the arrow
+    marker the SVG defines and references (the exports pass the
+    per-document number, the standalone SVG keeps the default; the
+    gantt and the ER diagrams carry no marker, so the SVG keeps no
+    `id`)."""
     if lang not in MERMAID_LANGS:
         raise ValueError("unknown language")
     word, word_line, word_notices = _mermaid_first_word(text)
@@ -5490,6 +5573,22 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
                   "edges": len(st.edges)}
         if not st.errors:
             result["svg"] = _state_svg(st, lang, marker_id)
+        return result
+    if word == "gantt":
+        st = _gantt_parse(text)
+        result = {"svg": None, "notices": st.notices,
+                  "errors": st.errors, "sections": len(st.sections),
+                  "tasks": len(st.tasks)}
+        if not st.errors:
+            result["svg"] = _gantt_svg(st, lang)
+        return result
+    if word == "erDiagram":
+        st = _er_parse(text)
+        result = {"svg": None, "notices": st.notices,
+                  "errors": st.errors, "entities": len(st.nodes),
+                  "relations": len(st.edges)}
+        if not st.errors:
+            result["svg"] = _er_svg(st, lang, marker_id)
         return result
     if word not in ("flowchart", "graph"):
         reason = ("unsupported_diagram_type"
@@ -7048,6 +7147,899 @@ def _mermaid_first_word(text):
     return word, line_no, notices
 
 
+# ------------------------------------- 0.31.0: the gantt charts and the
+# ER diagrams of the mermaid fence
+#
+# Two more closed subsets of the ` ```mermaid ` fence ride the same
+# engine rules as the flowcharts: the `gantt` header draws the task bars
+# of one plan (the day width rides the whole period, the rows carry the
+# section and the task names) and the `erDiagram` header draws the
+# entity boxes and the relation lines (the layered placement of 0.28.0
+# places the boxes, the crow's foot marks close the line ends).  Both
+# keep the fixed width table, `currentColor`, the closed words and the
+# one-decimal coordinates, and neither SVG carries a script, a
+# `foreignObject`, an external reference, a timestamp, randomness or an
+# `id`.
+
+GANTT_TAGS = ("done", "active", "crit")
+GANTT_UNSUPPORTED_TAGS = ("milestone", "vert")
+GANTT_DIRECTIVE_HEADS = ("axisFormat", "tickInterval", "excludes",
+                         "includes", "todayMarker", "weekday", "weekend",
+                         "inclusiveEndDates", "topAxis")
+GANTT_ERROR_WORDS = ("missing_header", "unsupported_date_format",
+                     "bad_task", "bad_date", "bad_duration", "unknown_id",
+                     "duplicate_id", "no_tasks", "too_large")
+GANTT_NOTICE_WORDS = ("unsupported_directive", "unsupported_click",
+                      "unsupported_tag")
+GANTT_LIMIT_TASKS = 100
+GANTT_LIMIT_SECTIONS = 20
+GANTT_LIMIT_DAYS = 2000
+GANTT_LIMIT_TEXT = 60    # one name: the title, a section, a task, an id
+GANTT_ROW = 28.0         # the height of one axis, section or task row
+GANTT_BAR_H = 16.0       # the height of one task bar
+GANTT_BAR_RX = 3.0       # the corner radius of one task bar
+GANTT_DAY_WIDTHS = ((60, 16.0), (120, 8.0), (240, 4.0))
+GANTT_DAY_WIDTH_LONG = 2.0   # the day width past 240 days
+GANTT_TICK_STEPS = {16.0: 7, 8.0: 14, 4.0: 28, 2.0: 56}
+GANTT_LABEL_PAD = 16.0   # the padding of the label column
+GANTT_LABEL_MIN = 40.0   # the column keeps the first date text inside
+GANTT_DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+GANTT_ID_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+GANTT_AFTER_RE = re.compile(r"after\s+(\S+)")
+GANTT_DURATION_RE = re.compile(r"([0-9]+)([dw])")
+# the items that try to be a length with another unit (the bare number,
+# the fraction, the `h`/`m`/`M`/`y` and the rest)
+GANTT_BAD_DURATION_RE = re.compile(r"[0-9]+(?:\.[0-9]+)?[A-Za-z]*")
+
+
+class _GanttParse:
+    """The mutable state of one gantt parse."""
+
+    def __init__(self):
+        self.title = ""
+        self.sections = []    # the section names in order
+        self.rows = []        # the ("section", name) and ("task", task) rows
+        self.tasks = []       # the task dicts in document order
+        self.ends = {}        # the id -> the end coordinate (exclusive)
+        self.notices = []     # {"kind", "line"}
+        self.errors = []      # the first fatal error only
+        self.noticed = set()
+        self.header_line = 1
+
+    def notice(self, kind, line):
+        if (kind, line) not in self.noticed:
+            self.noticed.add((kind, line))
+            self.notices.append({"kind": kind, "line": line})
+
+    def error(self, word, line):
+        if not self.errors:
+            self.errors.append({"word": word, "line": line})
+
+
+def _gantt_date(text, st, line):
+    """One `YYYY-MM-DD` calendar date; a date the calendar does not
+    carry is the closed word."""
+    try:
+        return datetime.date(int(text[0:4]), int(text[5:7]),
+                             int(text[8:10]))
+    except ValueError:
+        st.error("bad_date", line)
+        return None
+
+
+def _gantt_task_line(st, line, idx, section_index):
+    """One task line `名前 : 項目, 項目, …`; the items ride the fixed
+    order (the tags, the id, the start, the end or the length)."""
+    colon = line.find(":")
+    if colon == -1:
+        st.error("bad_task", idx)
+        return
+    name = line[:colon].strip()
+    if not name:
+        st.error("bad_task", idx)
+        return
+    if len(name) > GANTT_LIMIT_TEXT:
+        st.error("too_large", idx)
+        return
+    items = [item.strip() for item in line[colon + 1:].split(",")]
+    kinds = []
+    for item in items:
+        if not item:
+            st.error("bad_task", idx)
+            return
+        if item in GANTT_TAGS:
+            kinds.append(("tag", item))
+            continue
+        if item in GANTT_UNSUPPORTED_TAGS:
+            # an unsupported tag draws as the plain task (the notice
+            # rides, the tag itself rides out)
+            st.notice("unsupported_tag", idx)
+            kinds.append(("tag", None))
+            continue
+        m = GANTT_DURATION_RE.fullmatch(item)
+        if m is not None:
+            # the weeks ride seven days each
+            kinds.append(("dur", int(m.group(1))
+                          * (7 if m.group(2) == "w" else 1)))
+            continue
+        if GANTT_DATE_RE.fullmatch(item):
+            kinds.append(("date", item))
+            continue
+        m = GANTT_AFTER_RE.fullmatch(item)
+        if m is not None:
+            kinds.append(("after", m.group(1)))
+            continue
+        if GANTT_BAD_DURATION_RE.fullmatch(item):
+            # the length with another unit (or without one) asks for the
+            # length words
+            st.error("bad_duration", idx)
+            return
+        if GANTT_ID_RE.fullmatch(item):
+            kinds.append(("id", item))
+            continue
+        st.error("bad_task", idx)
+        return
+    tags = []
+    pos = 0
+    while pos < len(kinds) and kinds[pos][0] == "tag":
+        if kinds[pos][1] is not None:
+            tags.append(kinds[pos][1])
+        pos += 1
+    task_id = None
+    if pos < len(kinds) and kinds[pos][0] == "id":
+        task_id = kinds[pos][1]
+        pos += 1
+    start = None
+    if pos < len(kinds) and kinds[pos][0] in ("date", "after") and \
+            any(k[0] in ("date", "dur") for k in kinds[pos + 1:]):
+        # the first date is the start when an end form follows it (a
+        # single date or a single length is the end, and the start
+        # rides the previous task)
+        start = kinds[pos]
+        pos += 1
+    end = None
+    if pos < len(kinds) and kinds[pos][0] in ("date", "dur"):
+        end = kinds[pos]
+        pos += 1
+    if end is None or pos != len(kinds):
+        st.error("bad_task", idx)
+        return
+    if task_id is not None and task_id in st.ends:
+        st.error("duplicate_id", idx)
+        return
+    if start is None:
+        # the omitted start rides the end of the previous task; the
+        # first task cannot omit it (the length alone omits it too)
+        if not st.tasks:
+            st.error("bad_task", idx)
+            return
+        start_day = st.tasks[-1]["end"]
+    elif start[0] == "after":
+        ref = start[1]
+        if not GANTT_ID_RE.fullmatch(ref):
+            st.error("bad_task", idx)
+            return
+        if ref not in st.ends:
+            st.error("unknown_id", idx)
+            return
+        start_day = st.ends[ref]
+    else:
+        start_day = _gantt_date(start[1], st, idx)
+        if start_day is None:
+            return
+    if end[0] == "dur":
+        days = end[1]
+        if days < 1:
+            st.error("bad_duration", idx)
+            return
+        if days > GANTT_LIMIT_DAYS:
+            st.error("too_large", idx)
+            return
+        if start_day.toordinal() + days > datetime.date.max.toordinal():
+            # the end date the length names does not exist
+            st.error("bad_date", idx)
+            return
+        end_day = start_day + datetime.timedelta(days=days)
+    else:
+        end_day = _gantt_date(end[1], st, idx)
+        if end_day is None:
+            return
+        if end_day <= start_day:
+            st.error("bad_task", idx)
+            return
+    if len(st.tasks) >= GANTT_LIMIT_TASKS:
+        st.error("too_large", idx)
+        return
+    task = {"name": name, "tags": tags, "id": task_id,
+            "start": start_day, "end": end_day, "section": section_index}
+    st.tasks.append(task)
+    st.rows.append(("task", task))
+    if task_id is not None:
+        st.ends[task_id] = end_day
+    first = min(t["start"] for t in st.tasks)
+    last = max(t["end"] for t in st.tasks)
+    if (last - first).days > GANTT_LIMIT_DAYS:
+        st.error("too_large", idx)
+
+
+def _gantt_parse(text):
+    """Parse one gantt code text under the closed subset.
+
+    Returns the state: the `title`, the `sections`, the `rows` (the
+    section and the task rows in document order), the `tasks` (each with
+    the name, the tags, the id, the start and the exclusive end), the
+    notices and the first fatal error.  The fatal error stops the walk;
+    the notices ride."""
+    st = _GanttParse()
+    lines = _normalize_text(text).split("\n")
+    started = False
+    for idx, raw in enumerate(lines, 1):
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("%%"):
+            if line.startswith("%%{"):
+                st.notice("unsupported_directive", idx)
+            continue
+        if not started:
+            if line == "gantt":
+                started = True
+                st.header_line = idx
+                continue
+            head = line.split(None, 1)[0]
+            if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
+                    ("pie", "stateDiagram", "stateDiagram-v2", "erDiagram"):
+                st.error("unsupported_diagram_type", idx)
+            else:
+                st.error("missing_header", idx)
+            return st
+        head = line.split(None, 1)[0]
+        if head == "title":
+            st.title = line[5:].strip()
+            if len(st.title) > GANTT_LIMIT_TEXT:
+                st.error("too_large", idx)
+                return st
+            continue
+        if head == "dateFormat":
+            if line[len("dateFormat"):].strip() != "YYYY-MM-DD":
+                st.error("unsupported_date_format", idx)
+                return st
+            continue
+        if head == "section":
+            name = line[len("section"):].strip()
+            if not name:
+                st.error("bad_task", idx)
+                return st
+            if len(name) > GANTT_LIMIT_TEXT:
+                st.error("too_large", idx)
+                return st
+            if len(st.sections) >= GANTT_LIMIT_SECTIONS:
+                st.error("too_large", idx)
+                return st
+            st.sections.append(name)
+            st.rows.append(("section", name))
+            continue
+        if head in GANTT_DIRECTIVE_HEADS:
+            st.notice("unsupported_directive", idx)
+            continue
+        if head == "click":
+            st.notice("unsupported_click", idx)
+            continue
+        _gantt_task_line(st, line, idx,
+                         len(st.sections) - 1 if st.sections else None)
+        if st.errors:
+            return st
+    if not started:
+        st.error("missing_header", 1)
+        return st
+    if not st.tasks:
+        st.error("no_tasks", st.header_line)
+    return st
+
+
+def _gantt_day_width(days):
+    """The width of one day: the fixed step of the whole period."""
+    for limit, width in GANTT_DAY_WIDTHS:
+        if days <= limit:
+            return width
+    return GANTT_DAY_WIDTH_LONG
+
+
+def _gantt_task_fill(st, task):
+    """The fill color of one task bar: the color of its section (the
+    eight colors ride the sections in order), the first color for the
+    tasks before the first section."""
+    if task["section"] is None:
+        return CHART_COLORS[0]
+    return CHART_COLORS[task["section"] % len(CHART_COLORS)]
+
+
+def _gantt_aria(st, lang):
+    """The fixed `aria-label` text: the gantt word, then the title."""
+    word = MERMAID_WORDS["aria-gantt"][lang]
+    return word + " " + st.title if st.title else word
+
+
+def _gantt_svg(st, lang):
+    """The deterministic SVG of one parsed gantt (the fixed classes
+    `gantt-grid`, `gantt-section`, `gantt-label`, `task` and the tag
+    classes; `currentColor` on the grid, the strokes and the texts, the
+    fixed eight-color cycle on the section fills)."""
+    first_day = min(t["start"] for t in st.tasks)
+    last_day = max(t["end"] for t in st.tasks)
+    days = (last_day - first_day).days
+    day_width = _gantt_day_width(days)
+    plot_w = days * day_width
+    tick_step = GANTT_TICK_STEPS[day_width]
+    ticks = list(range(0, days + 1, tick_step))
+    margin = MERMAID_CANVAS_MARGIN
+    label_w = 0.0
+    for kind, row in st.rows:
+        text = row if kind == "section" else row["name"]
+        label_w = max(label_w, float(_mermaid_text_width([text])))
+    label_w = max(label_w + GANTT_LABEL_PAD, GANTT_LABEL_MIN)
+    plot_left = margin + label_w
+    # the last date text (the dates ride ten fixed characters) stays
+    # inside the canvas
+    content_w = max(float(plot_w), ticks[-1] * day_width + 40.0)
+    canvas_w = margin + label_w + content_w + margin
+    canvas_h = margin + GANTT_ROW * (len(st.rows) + 1) + margin
+    rows_top = margin + GANTT_ROW
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(canvas_w), _m1(canvas_h), _m1(canvas_w), _m1(canvas_h),
+              _html_escape(_gantt_aria(st, lang), with_quote=True))]
+    for offset in ticks:
+        x = plot_left + offset * day_width
+        out.append('<line class="gantt-grid" x1="%s" y1="%s" x2="%s" '
+                   'y2="%s" stroke="currentColor"/>'
+                   % (_m1(x), _m1(rows_top), _m1(x),
+                      _m1(rows_top + GANTT_ROW * len(st.rows))))
+        out.append('<text class="gantt-grid" x="%s" y="%s" '
+                   'text-anchor="middle" fill="currentColor" '
+                   'font-size="14">%s</text>'
+                   % (_m1(x), _m1(margin + 19.0),
+                      _html_escape((first_day
+                                    + datetime.timedelta(days=offset))
+                                   .isoformat())))
+    for row_index, (kind, row) in enumerate(st.rows):
+        if kind != "task":
+            continue
+        y = rows_top + row_index * GANTT_ROW \
+            + (GANTT_ROW - GANTT_BAR_H) / 2.0
+        classes = "task"
+        fill = _gantt_task_fill(st, row)
+        extra = ""
+        tail = ""
+        if "done" in row["tags"]:
+            classes += " task-done"
+            extra += ' fill-opacity="0.4"'
+        if "active" in row["tags"]:
+            classes += " task-active"
+            tail = ' stroke-width="2"'
+        if "crit" in row["tags"]:
+            classes += " task-crit"
+            fill = "#D55E00"
+        out.append('<rect class="%s" x="%s" y="%s" width="%s" '
+                   'height="%s" rx="%s" fill="%s"%s '
+                   'stroke="currentColor"%s/>'
+                   % (classes,
+                      _m1(plot_left + (row["start"] - first_day).days
+                          * day_width),
+                      _m1(y),
+                      _m1((row["end"] - row["start"]).days * day_width),
+                      _m1(GANTT_BAR_H), _m1(GANTT_BAR_RX), fill, extra,
+                      tail))
+    for row_index, (kind, row) in enumerate(st.rows):
+        y = rows_top + row_index * GANTT_ROW + 19.0
+        if kind == "section":
+            out.append('<text class="gantt-section" x="%s" y="%s" '
+                       'fill="currentColor" font-size="14">%s</text>'
+                       % (_m1(margin), _m1(y), _html_escape(row)))
+        else:
+            out.append('<text class="gantt-label" x="%s" y="%s" '
+                       'fill="currentColor" font-size="14">%s</text>'
+                       % (_m1(margin), _m1(y), _html_escape(row["name"])))
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+ER_DIRECTIONS = ("tb", "td", "lr", "rl", "bt")
+# the crow's foot ends: the left and the right cards name the same four
+# marks (the two ticks, the tick and the open circle, the crow's foot
+# with the open circle, the crow's foot with one tick)
+ER_LEFT_ENDS = {"||": "one", "|o": "zero_one",
+                "}o": "zero_many", "}|": "one_many"}
+ER_RIGHT_ENDS = {"||": "one", "o|": "zero_one",
+                 "o{": "zero_many", "|{": "one_many"}
+ER_ERROR_WORDS = ("missing_header", "bad_direction", "bad_entity",
+                  "bad_relation", "bad_cardinality", "unclosed_block",
+                  "bad_attribute", "too_large")
+ER_NOTICE_WORDS = ("unsupported_style", "unsupported_click",
+                   "unsupported_directive", "unsupported_attribute_comment",
+                   "self_loop_skipped")
+ER_LIMIT_ENTITIES = 100
+ER_LIMIT_RELATIONS = 200
+ER_LIMIT_ATTRS = 50       # the attributes of one entity
+ER_LIMIT_TEXT = 60        # one name, label, type or key text
+ER_ENTITY_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
+ER_KEY_WORDS = ("PK", "FK", "UK")
+ER_ENTITY_HEADER_H = 32.0
+ER_ATTR_ROW_H = 20.0
+ER_COL_GAP = 16.0         # the room between two columns
+ER_BOX_PAD_X = 16.0       # one side of the table padding
+ER_FOOT_APEX = 10.0       # the crow's foot apex from the box edge
+ER_FOOT_SPREAD = 4.0      # the half spread of the foot at the box edge
+ER_TICK_HALF = 4.0        # the half length of one tick
+ER_TICK_NEAR = 4.0        # the tick next to the box
+ER_TICK_FAR = 8.0         # the second tick of the `||` pair
+ER_TICK_ONE = 14.0        # the tick past the foot of `}|` and `|{`
+ER_CIRCLE_R = 3.0
+ER_CIRCLE_ZERO = 10.0     # the open circle of `|o` and `o|`
+ER_CIRCLE_MANY = 16.0     # the open circle of `}o` and `o{`
+ER_DASHARRAY = "4 3"      # the dotted line of `..`
+
+
+class _ERParse(_MermaidParse):
+    """The mutable state of one ER parse (the node and the edge limits
+    ride the ER numbers; the edges carry the end marks and no arrow)."""
+
+    def __init__(self):
+        super().__init__()
+        self.attrs = {}          # the entity -> the attribute rows
+        self.open_entity = None
+        self.open_line = 1
+
+    def node(self, node_id, lines, shape, line):
+        if node_id not in self.nodes:
+            self.node_order.append(node_id)
+            self.nodes[node_id] = {"lines": lines, "shape": shape}
+            if len(self.nodes) > ER_LIMIT_ENTITIES:
+                self.error("too_large", line)
+                return False
+        elif lines is not None:
+            self.nodes[node_id] = {"lines": lines, "shape": shape}
+        return True
+
+    def edge(self, src, dst, style, label, line, end_src, end_dst):
+        if src == dst:
+            self.notice("self_loop_skipped", line)
+            return True
+        if len(self.edges) >= ER_LIMIT_RELATIONS:
+            self.error("too_large", line)
+            return False
+        self.edges.append({"src": src, "dst": dst, "style": style,
+                           "arrow": False, "label": label,
+                           "end_src": end_src, "end_dst": end_dst})
+        return True
+
+
+def _er_scan_entity(s, pos):
+    """One entity name at `pos` (the bare form, the quoted form and the
+    optional alias bracket).  Returns (name, end, word): the word is the
+    closed defect when the token does not read."""
+    n = len(s)
+    if pos < n and s[pos] == '"':
+        end = s.find('"', pos + 1)
+        if end == -1:
+            return None, n, "bad_entity"
+        name = s[pos + 1:end]
+        pos = end + 1
+        if not name:
+            return None, pos, "bad_entity"
+    else:
+        m = ER_ENTITY_NAME_RE.match(s, pos)
+        if m is None:
+            return None, pos, "bad_entity"
+        name = m.group(0)
+        pos = m.end()
+    if len(name) > ER_LIMIT_TEXT:
+        return None, pos, "too_large"
+    if pos < n and s[pos] == "[":
+        # the alias bracket (`id[名前]`) rides the directive words; the
+        # id itself stays
+        close = s.find("]", pos + 1)
+        if close == -1:
+            return None, pos, "bad_entity"
+        pos = close + 1
+    return name, pos, None
+
+
+def _er_entity_token(s, pos, st, line):
+    """The recording entity token: the scan, the closed word and the
+    alias notice."""
+    name, end, word = _er_scan_entity(s, pos)
+    if word is not None:
+        st.error(word, line)
+        return None, end, word
+    if end < len(s) and s[end - 1] == "]" and "[" in s[pos:end]:
+        st.notice("unsupported_directive", line)
+    return name, end, None
+
+
+def _er_relation_line(s, st, line):
+    """One relation line `A 左 線 右 B : ラベル`; returns the error word
+    or None.  The layering rides the appearance order (the earlier
+    entity carries the edge source)."""
+    name_a, pos, err = _er_entity_token(s, 0, st, line)
+    if err is not None:
+        return err
+    n = len(s)
+    while pos < n and s[pos] in " \t":
+        pos += 1
+    if pos >= n or s[pos] not in "|}o":
+        st.error("bad_relation", line)
+        return "bad_relation"
+    two = s[pos:pos + 2]
+    if two not in ER_LEFT_ENDS:
+        st.error("bad_cardinality", line)
+        return "bad_cardinality"
+    end_left = ER_LEFT_ENDS[two]
+    pos += 2
+    while pos < n and s[pos] in " \t":
+        pos += 1
+    if s[pos:pos + 2] not in ("--", ".."):
+        st.error("bad_relation", line)
+        return "bad_relation"
+    style = "solid" if s[pos:pos + 2] == "--" else "dotted"
+    pos += 2
+    while pos < n and s[pos] in " \t":
+        pos += 1
+    if pos >= n or s[pos] not in "|o{}":
+        st.error("bad_relation", line)
+        return "bad_relation"
+    two = s[pos:pos + 2]
+    if two not in ER_RIGHT_ENDS:
+        st.error("bad_cardinality", line)
+        return "bad_cardinality"
+    end_right = ER_RIGHT_ENDS[two]
+    pos += 2
+    while pos < n and s[pos] in " \t":
+        pos += 1
+    name_b, pos, err = _er_entity_token(s, pos, st, line)
+    if err is not None:
+        return err
+    while pos < n and s[pos] in " \t":
+        pos += 1
+    if pos >= n or s[pos] != ":":
+        st.error("bad_relation", line)
+        return "bad_relation"
+    pos += 1
+    while pos < n and s[pos] in " \t":
+        pos += 1
+    if pos >= n:
+        st.error("bad_relation", line)
+        return "bad_relation"
+    if s[pos] == '"':
+        close = s.find('"', pos + 1)
+        if close == -1:
+            st.error("bad_relation", line)
+            return "bad_relation"
+        label = s[pos + 1:close]
+        pos = close + 1
+    else:
+        label = re.match(r"\S+", s[pos:]).group(0)
+        pos += len(label)
+    if len(label) > ER_LIMIT_TEXT:
+        st.error("too_large", line)
+        return "too_large"
+    if s[pos:].strip():
+        st.error("bad_relation", line)
+        return "bad_relation"
+    if not st.node(name_a, [name_a], None, line):
+        return "too_large"
+    if not st.node(name_b, [name_b], None, line):
+        return "too_large"
+    if st.node_order.index(name_a) <= st.node_order.index(name_b):
+        src, dst = name_a, name_b
+        end_src, end_dst = end_left, end_right
+    else:
+        src, dst = name_b, name_a
+        end_src, end_dst = end_right, end_left
+    if not st.edge(src, dst, style, [label], line, end_src, end_dst):
+        return "too_large"
+    return None
+
+
+def _er_attribute_line(st, text, idx):
+    """One attribute line `型 名前 [PK|FK|UK[, …]] ["コメント"]`; the
+    comment draws nothing and rides the notice words."""
+    m = re.match(r"^(\S+)\s+(\S+)(?:\s+(.*))?$", text)
+    if m is None:
+        st.error("bad_attribute", idx)
+        return
+    ptype = m.group(1)
+    pname = m.group(2)
+    rest = (m.group(3) or "").strip()
+    if not ER_ENTITY_NAME_RE.fullmatch(ptype) or \
+            not ER_ENTITY_NAME_RE.fullmatch(pname):
+        st.error("bad_attribute", idx)
+        return
+    if len(ptype) > ER_LIMIT_TEXT or len(pname) > ER_LIMIT_TEXT:
+        st.error("too_large", idx)
+        return
+    keys = []
+    while rest:
+        m2 = re.match(r"^(PK|FK|UK)(?![A-Za-z0-9_])", rest)
+        if m2 is None:
+            break
+        keys.append(m2.group(1))
+        rest = rest[m2.end():].lstrip()
+        if rest.startswith(","):
+            rest = rest[1:].lstrip()
+            if not rest:
+                st.error("bad_attribute", idx)
+                return
+    if rest:
+        m3 = re.fullmatch(r'"([^"]*)"', rest)
+        if m3 is None:
+            st.error("bad_attribute", idx)
+            return
+        if len(m3.group(1)) > ER_LIMIT_TEXT:
+            st.error("too_large", idx)
+            return
+        st.notice("unsupported_attribute_comment", idx)
+    rows = st.attrs.setdefault(st.open_entity, [])
+    if len(rows) >= ER_LIMIT_ATTRS:
+        st.error("too_large", idx)
+        return
+    rows.append({"type": ptype, "name": pname, "keys": keys})
+
+
+def _er_parse(text):
+    """Parse one ER diagram code text under the closed subset.
+
+    Returns the state: the `nodes` (the entities in the order they
+    appear), the `edges` (the relations; the layering runs from the
+    earlier entity to the later one), the attribute rows per entity, the
+    notices and the first fatal error.  The fatal error stops the walk;
+    the notices ride."""
+    st = _ERParse()
+    st.direction = "lr"
+    lines = _normalize_text(text).split("\n")
+    started = False
+    for idx, raw in enumerate(lines, 1):
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("%%"):
+            if line.startswith("%%{"):
+                st.notice("unsupported_directive", idx)
+            continue
+        if not started:
+            if line == "erDiagram":
+                started = True
+                continue
+            head = line.split(None, 1)[0]
+            if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
+                    ("pie", "stateDiagram", "stateDiagram-v2", "gantt"):
+                st.error("unsupported_diagram_type", idx)
+            else:
+                st.error("missing_header", idx)
+            return st
+        if st.open_entity is not None:
+            if line == "}":
+                st.open_entity = None
+                continue
+            _er_attribute_line(st, line, idx)
+            if st.errors:
+                return st
+            continue
+        if line == "}":
+            st.error("bad_attribute", idx)
+            return st
+        head = line.split(None, 1)[0]
+        if head == "direction":
+            m = re.match(r"^direction\s+(\S+)\s*$", line)
+            word = m.group(1).lower() if m else ""
+            if word == "tb":
+                word = "td"
+            if word not in ER_DIRECTIONS:
+                st.error("bad_direction", idx)
+                return st
+            st.direction = word
+            continue
+        if head in ("style", "classDef", "class"):
+            st.notice("unsupported_style", idx)
+            continue
+        if head == "click":
+            st.notice("unsupported_click", idx)
+            continue
+        if ":::" in line:
+            st.notice("unsupported_style", idx)
+            # the class word rides out too (the subject stays)
+            line = re.sub(r":::\s*[A-Za-z0-9_-]*", "", line).strip()
+            if not line:
+                continue
+        if line.endswith("{"):
+            head_text = line[:-1].rstrip()
+            name, end, word = _er_scan_entity(head_text, 0)
+            if word is None and end == len(head_text):
+                # the attribute block of one entity opens
+                if head_text.endswith("]"):
+                    st.notice("unsupported_directive", idx)
+                if not st.node(name, [name], None, idx):
+                    return st
+                st.attrs.setdefault(name, [])
+                st.open_entity = name
+                st.open_line = idx
+                continue
+        name, end, word = _er_scan_entity(line, 0)
+        if word is None and end == len(line):
+            # the bare entity definition (no attributes)
+            if line.endswith("]"):
+                st.notice("unsupported_directive", idx)
+            if not st.node(name, [name], None, idx):
+                return st
+            continue
+        err = _er_relation_line(line, st, idx)
+        if err is not None:
+            return st
+    if not started:
+        st.error("missing_header", 1)
+        return st
+    if st.open_entity is not None:
+        st.error("unclosed_block", st.open_line)
+        return st
+    return st
+
+
+def _er_box_size(st, nid):
+    """The box of one entity: the header (the name and its padding)
+    against the attribute table (the columns type, name and key, the
+    gaps of 16 and the padding of 16 on one side)."""
+    rows = st.attrs.get(nid, [])
+    header_w = _mermaid_text_width([nid]) + 2 * ER_BOX_PAD_X
+    if not rows:
+        return float(header_w), ER_ENTITY_HEADER_H
+    w_type = max(_mermaid_text_width([r["type"]]) for r in rows)
+    w_name = max(_mermaid_text_width([r["name"]]) for r in rows)
+    table_w = ER_BOX_PAD_X + w_type + ER_COL_GAP + w_name
+    key_rows = [", ".join(r["keys"]) for r in rows if r["keys"]]
+    if key_rows:
+        table_w += ER_COL_GAP + max(_mermaid_text_width([k])
+                                    for k in key_rows)
+    table_w += ER_BOX_PAD_X
+    return float(max(header_w, table_w)), \
+        ER_ENTITY_HEADER_H + ER_ATTR_ROW_H * len(rows)
+
+
+def _er_end_marks(point, other, kind):
+    """The marks of one line end: `point` sits on the box edge and
+    `other` is the next point of the line (away from the box).  The two
+    ticks, the crow's foot lines and the open circles carry the edge
+    class."""
+    dx = other[0] - point[0]
+    dy = other[1] - point[1]
+    length = (dx * dx + dy * dy) ** 0.5
+    if length == 0:
+        dx, dy, length = 0.0, 1.0, 1.0
+    ux, uy = dx / length, dy / length
+    px, py = -uy, ux
+
+    def at(t, s):
+        return (point[0] + ux * t + px * s, point[1] + uy * t + py * s)
+
+    def line(a, b):
+        return ('<line class="edge" x1="%s" y1="%s" x2="%s" y2="%s" '
+                'stroke="currentColor"/>'
+                % (_m1(a[0]), _m1(a[1]), _m1(b[0]), _m1(b[1])))
+
+    def circle(center):
+        return ('<circle class="edge" cx="%s" cy="%s" r="%s" '
+                'fill="none" stroke="currentColor"/>'
+                % (_m1(center[0]), _m1(center[1]), _m1(ER_CIRCLE_R)))
+
+    out = []
+    if kind == "one":
+        for t in (ER_TICK_NEAR, ER_TICK_FAR):
+            out.append(line(at(t, -ER_TICK_HALF), at(t, ER_TICK_HALF)))
+    elif kind == "zero_one":
+        out.append(line(at(ER_TICK_NEAR, -ER_TICK_HALF),
+                        at(ER_TICK_NEAR, ER_TICK_HALF)))
+        out.append(circle(at(ER_CIRCLE_ZERO, 0.0)))
+    else:
+        apex = at(ER_FOOT_APEX, 0.0)
+        out.append(line(apex, at(0.0, -ER_FOOT_SPREAD)))
+        out.append(line(apex, at(0.0, 0.0)))
+        out.append(line(apex, at(0.0, ER_FOOT_SPREAD)))
+        if kind == "zero_many":
+            out.append(circle(at(ER_CIRCLE_MANY, 0.0)))
+        else:
+            out.append(line(at(ER_TICK_ONE, -ER_TICK_HALF),
+                            at(ER_TICK_ONE, ER_TICK_HALF)))
+    return out
+
+
+def _er_entity_box(box, st):
+    """The SVG elements of one entity box (the name header and the
+    attribute rows; the box keeps `currentColor` and no fill)."""
+    nid = box[4]
+    x, y, w, h = box[0], box[1], box[2], box[3]
+    rows = st.attrs.get(nid, [])
+    out = ['<g class="node entity">',
+           '<rect x="%s" y="%s" width="%s" height="%s" fill="none" '
+           'stroke="currentColor"/>'
+           % (_m1(x), _m1(y), _m1(w), _m1(h)),
+           '<text class="entity-name" x="%s" y="%s" text-anchor="middle" '
+           'fill="currentColor" font-size="14">%s</text>'
+           % (_m1(x + w / 2.0), _m1(y + ER_ENTITY_HEADER_H / 2.0 + 5.0),
+              _html_escape(nid))]
+    if rows:
+        w_type = max(_mermaid_text_width([r["type"]]) for r in rows)
+        w_name = max(_mermaid_text_width([r["name"]]) for r in rows)
+        has_keys = any(r["keys"] for r in rows)
+        x_type = x + ER_BOX_PAD_X
+        x_name = x_type + w_type + ER_COL_GAP
+        x_key = x_name + w_name + ER_COL_GAP
+        for i, row in enumerate(rows):
+            base = y + ER_ENTITY_HEADER_H + i * ER_ATTR_ROW_H \
+                + ER_ATTR_ROW_H / 2.0 + 5.0
+            out.append('<text class="entity-attr" x="%s" y="%s" '
+                       'fill="currentColor" font-size="14">%s</text>'
+                       % (_m1(x_type), _m1(base), _html_escape(row["type"])))
+            out.append('<text class="entity-attr" x="%s" y="%s" '
+                       'fill="currentColor" font-size="14">%s</text>'
+                       % (_m1(x_name), _m1(base), _html_escape(row["name"])))
+            if has_keys and row["keys"]:
+                out.append('<text class="entity-attr" x="%s" y="%s" '
+                           'fill="currentColor" font-size="14">%s</text>'
+                           % (_m1(x_key), _m1(base),
+                              _html_escape(", ".join(row["keys"]))))
+    out.append("</g>")
+    return out
+
+
+def _er_svg(st, lang, marker_id="arrow"):
+    """The deterministic SVG of one parsed ER diagram (the layered
+    placement of 0.28.0 places the entity boxes; the relation lines
+    close with the crow's foot marks and no marker, so the SVG carries
+    no `id`)."""
+    for nid in st.node_order:
+        w, h = _er_box_size(st, nid)
+        st.nodes[nid]["fixed"] = (w, h)
+    layout = _mermaid_layout(st, st.direction in ("lr", "rl"))
+    (boxes_by_id, _layer_of, _rows, _band_bottom, _mid, extent_within,
+     extent_layer, points, grow) = layout
+    extent_layer = extent_layer + grow
+    boxes, points, canvas_w, canvas_h = _mermaid_transform(
+        st.direction, [boxes_by_id[nid] for nid in st.node_order],
+        points, extent_within, extent_layer)
+    canvas_w = canvas_w + 2 * MERMAID_CANVAS_MARGIN
+    canvas_h = canvas_h + 2 * MERMAID_CANVAS_MARGIN
+    for box in boxes:
+        box[0] = box[0] + MERMAID_CANVAS_MARGIN
+        box[1] = box[1] + MERMAID_CANVAS_MARGIN
+    points = [[(p[0] + MERMAID_CANVAS_MARGIN, p[1] + MERMAID_CANVAS_MARGIN)
+               for p in run] for run in points]
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(canvas_w), _m1(canvas_h), _m1(canvas_w), _m1(canvas_h),
+              _html_escape(MERMAID_WORDS["aria-er"][lang],
+                           with_quote=True))]
+    for edge, run in zip(st.edges, points):
+        d = "M%s %s" % (_m1(run[0][0]), _m1(run[0][1]))
+        for p in run[1:]:
+            d += " L%s %s" % (_m1(p[0]), _m1(p[1]))
+        attrs = ['<path class="edge" d="%s" fill="none" '
+                 'stroke="currentColor"' % d]
+        if edge["style"] == "dotted":
+            attrs.append(' stroke-dasharray="%s"' % ER_DASHARRAY)
+        out.append("".join(attrs) + "/>")
+        out.extend(_er_end_marks(run[0], run[1], edge["end_src"]))
+        out.extend(_er_end_marks(run[-1], run[-2], edge["end_dst"]))
+        if edge["label"]:
+            mid = _mermaid_polyline_mid(run)
+            out.append(_mermaid_text_element(edge["label"], mid[0],
+                                             mid[1] + 5.0, "edge-label"))
+    for box in boxes:
+        out.extend(_er_entity_box(box, st))
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
 def _chart_check_findings(note):
     """The chart findings of one note.
 
@@ -7197,7 +8189,16 @@ def _run_diagram_command(rest, fmt):
                 "ok": not result["errors"] and not result["notices"],
                 "notices": len(result["notices"]),
                 "errors": len(result["errors"])}
-        if "series" in result:
+        if "sections" in result:
+            # 0.31.0: the gantt carries the section and the task counts
+            data["sections"] = result["sections"]
+            data["tasks"] = result["tasks"]
+        elif "entities" in result:
+            # 0.31.0: the ER diagram carries the entity and the relation
+            # counts
+            data["entities"] = result["entities"]
+            data["relations"] = result["relations"]
+        elif "series" in result:
             # 0.30.0: the chart and the pie carry the data counts (the
             # flowcharts and the state diagrams keep the node counts)
             data["series"] = result["series"]

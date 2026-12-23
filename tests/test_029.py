@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.30.0: the math conversion covers the wider
+"""Tests for Sieve Notes 0.31.0: the math conversion covers the wider
 closed command set (the fixed Unicode tables, the structures, the
 environments, the equation tag and the macro definitions), a failed
 conversion names its command, `diagnose --checks math` observes the
