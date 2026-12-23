@@ -112,6 +112,14 @@ jobs:
           cp docs/math.md "$RUNNER_TEMP/wheel-math/docs/"
           cd "$RUNNER_TEMP/wheel-math"
           "$GITHUB_WORKSPACE/.fresh-venv/bin/python" -m unittest test_029 -v
+      - name: wheel feature check (the chart and state diagrams run from the installed wheel)
+        run: |
+          mkdir -p "$RUNNER_TEMP/wheel-charts/tests/fixtures"
+          cp tests/test_030.py "$RUNNER_TEMP/wheel-charts/test_030.py"
+          cp tests/fixtures/mermaid_029.json \
+            "$RUNNER_TEMP/wheel-charts/tests/fixtures/"
+          cd "$RUNNER_TEMP/wheel-charts"
+          "$GITHUB_WORKSPACE/.fresh-venv/bin/python" -m unittest test_030 -v
       - name: verify METADATA (no runtime deps)
         run: |
           VERSION=$(python -c 'import re; print(re.search(r"(?m)^version = \"([^\"]+)\"", open("pyproject.toml").read()).group(1))')

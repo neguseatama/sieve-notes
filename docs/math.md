@@ -79,7 +79,7 @@ summary with `--json`.
 
 ## The math check
 
-`diagnose --checks math` (with `markdown`, `attachments`, `duplicates`, `mermaid`, `math` as the full list) adds one
+`diagnose --checks math` (with `markdown`, `attachments`, `duplicates`, `mermaid`, `math`, `chart` as the full list) adds one
 `math_not_rendered` finding per expression the conversion cannot render:
 the note, the note line, the `reason` and the `command`. The body of the
 expression is not reported. The counts and the findings ride the report

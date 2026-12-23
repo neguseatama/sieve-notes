@@ -422,7 +422,7 @@ class T07_ExistingCommandsUnchanged(unittest.TestCase):
 
     def test_version_string(self):
         proc = run_cli(["--version"])
-        self.assertEqual(proc.stdout, "sieve-notes 0.29.0\n")
+        self.assertEqual(proc.stdout, "sieve-notes 0.30.0\n")
 
 
 class T08_HtmlFeatures(unittest.TestCase):
@@ -505,16 +505,16 @@ class T09_NewVocabularyAndVersionPins(unittest.TestCase):
     """The 0.18.0 vocabulary and version pins."""
 
     def test_version_pins(self):
-        self.assertEqual(sieve_notes.__version__, "0.29.0")
+        self.assertEqual(sieve_notes.__version__, "0.30.0")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.29.0"', pyproject)
+        self.assertIn('version = "0.30.0"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.29.0]"))
+        self.assertTrue(changelog.startswith("## [0.30.0]"))
 
     def test_new_constants(self):
         self.assertEqual(sieve_notes.DIAGNOSE_CHECKS,
                          ("markdown", "attachments", "duplicates",
-                          "mermaid", "math"))
+                          "mermaid", "math", "chart"))
         self.assertEqual(sieve_notes.TASK_KINDS, ("open", "done", "other"))
         self.assertEqual(sieve_notes.EXPORT_HTML_ON_EXISTS,
                          ("error", "overwrite", "alias"))
@@ -536,7 +536,8 @@ class T09_NewVocabularyAndVersionPins(unittest.TestCase):
                           "property_key_variant",
                           "mermaid_syntax_error",
                           "mermaid_unsupported",
-                          "math_not_rendered"))
+                          "math_not_rendered", "chart_syntax_error",
+                          "chart_unsupported"))
 
     def test_public_api(self):
         for name in ("tasks_vault", "render_html_body", "export_html"):
