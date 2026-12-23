@@ -679,7 +679,7 @@ class TestVocabularyAndDistribution(unittest.TestCase):
     def test_constants(self):
         self.assertEqual(sieve_notes.DIAGNOSE_CHECKS,
                          ("markdown", "attachments", "duplicates",
-                          "mermaid"))
+                          "mermaid", "math"))
         self.assertEqual(sieve_notes.FINDING_KINDS, (
             "broken_link", "ambiguous_link", "fragment_missing",
             "orphan_note", "duplicate_name", "empty_note", "skipped_file",
@@ -687,7 +687,8 @@ class TestVocabularyAndDistribution(unittest.TestCase):
             "unreferenced_attachment", "duplicate_note_content",
             "property_missing_required", "property_type_mismatch",
             "property_value_not_allowed", "property_key_variant",
-            "mermaid_syntax_error", "mermaid_unsupported"))
+            "mermaid_syntax_error", "mermaid_unsupported",
+            "math_not_rendered"))
 
     def test_target_functions_accept_aliases(self):
         for name in ("index_vault", "diagnose_vault", "graph_vault",
@@ -739,7 +740,7 @@ class TestVocabularyAndDistribution(unittest.TestCase):
                         capture_output=True, encoding="utf-8")
 
                 self.assertEqual(in_wheel_cli(
-                    ["--version"]).stdout, "sieve-notes 0.28.0\n")
+                    ["--version"]).stdout, "sieve-notes 0.29.0\n")
                 self.assertEqual(in_wheel_cli(["--self-check"]).stdout,
                                  "self-check ok\n")
                 sig = subprocess.run(
@@ -753,7 +754,7 @@ class TestVocabularyAndDistribution(unittest.TestCase):
                     capture_output=True, encoding="utf-8")
                 self.assertEqual(sig.stdout,
                                  "True\n('markdown', 'attachments', "
-                                 "'duplicates', 'mermaid')\n")
+                                 "'duplicates', 'mermaid', 'math')\n")
                 with tempfile.TemporaryDirectory() as td:
                     v = Path(td) / "v"
                     write_vault(v, {"a.md": INDEX_MD,
@@ -811,13 +812,13 @@ class TestVocabularyAndDistribution(unittest.TestCase):
 
 class TestVersion(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(sieve_notes.__version__, "0.28.0")
+        self.assertEqual(sieve_notes.__version__, "0.29.0")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.28.0"', pyproject)
+        self.assertIn('version = "0.29.0"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.28.0]"))
+        self.assertTrue(changelog.startswith("## [0.29.0]"))
         proc = run_cli(["--version"])
-        self.assertEqual(proc.stdout, "sieve-notes 0.28.0\n")
+        self.assertEqual(proc.stdout, "sieve-notes 0.29.0\n")
 
 
 if __name__ == "__main__":

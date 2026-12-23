@@ -46,7 +46,7 @@ class TestBlankAskValue(unittest.TestCase):
 class TestVersionBump(unittest.TestCase):
     def test_version_is_0110(self):
         import sieve_notes
-        self.assertEqual(sieve_notes.__version__, "0.28.0")
+        self.assertEqual(sieve_notes.__version__, "0.29.0")
 
 
 if __name__ == "__main__":

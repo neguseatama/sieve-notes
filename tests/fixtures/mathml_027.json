@@ -1,0 +1,662 @@
+[
+ {
+  "latex": "x",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>x</mi><annotation encoding=\"application/x-tex\">x</annotation></semantics></math>"
+ },
+ {
+  "latex": "y_1",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><msub><mi>y</mi><mn>1</mn></msub><annotation encoding=\"application/x-tex\">y_1</annotation></semantics></math>"
+ },
+ {
+  "latex": "f(x, y) = 123",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>f</mi><mo fence=\"true\" stretchy=\"false\">(</mo><mi>x</mi><mo separator=\"true\">,</mo><mi>y</mi><mo fence=\"true\" stretchy=\"false\">)</mo><mo>=</mo><mn>123</mn></mrow><annotation encoding=\"application/x-tex\">f(x, y) = 123</annotation></semantics></math>"
+ },
+ {
+  "latex": "a+b-c",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>+</mo><mi>b</mi><mo>−</mo><mi>c</mi></mrow><annotation encoding=\"application/x-tex\">a+b-c</annotation></semantics></math>"
+ },
+ {
+  "latex": "2 \\cdot 3 \\times 4",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mn>2</mn><mo>⋅</mo><mn>3</mn><mo>×</mo><mn>4</mn></mrow><annotation encoding=\"application/x-tex\">2 \\cdot 3 \\times 4</annotation></semantics></math>"
+ },
+ {
+  "latex": "1 < 2 > 0",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mn>1</mn><mo>&lt;</mo><mn>2</mn><mo>&gt;</mo><mn>0</mn></mrow><annotation encoding=\"application/x-tex\">1 &lt; 2 &gt; 0</annotation></semantics></math>"
+ },
+ {
+  "latex": "a / b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>/</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a / b</annotation></semantics></math>"
+ },
+ {
+  "latex": "p | q",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>p</mi><mo>|</mo><mi>q</mi></mrow><annotation encoding=\"application/x-tex\">p | q</annotation></semantics></math>"
+ },
+ {
+  "latex": "n! !",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>n</mi><mo>!</mo><mo>!</mo></mrow><annotation encoding=\"application/x-tex\">n! !</annotation></semantics></math>"
+ },
+ {
+  "latex": "f'(x)",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>f</mi><mo>'</mo><mo fence=\"true\" stretchy=\"false\">(</mo><mi>x</mi><mo fence=\"true\" stretchy=\"false\">)</mo></mrow><annotation encoding=\"application/x-tex\">f'(x)</annotation></semantics></math>"
+ },
+ {
+  "latex": "a * b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>∗</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a * b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a; b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo separator=\"true\">;</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a; b</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\alpha",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>α</mi><annotation encoding=\"application/x-tex\">\\alpha</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\beta",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>β</mi><annotation encoding=\"application/x-tex\">\\beta</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\gamma",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>γ</mi><annotation encoding=\"application/x-tex\">\\gamma</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\delta",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>δ</mi><annotation encoding=\"application/x-tex\">\\delta</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\epsilon",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>ε</mi><annotation encoding=\"application/x-tex\">\\epsilon</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\varepsilon",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>ε</mi><annotation encoding=\"application/x-tex\">\\varepsilon</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\zeta",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>ζ</mi><annotation encoding=\"application/x-tex\">\\zeta</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\eta",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>η</mi><annotation encoding=\"application/x-tex\">\\eta</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\theta",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>θ</mi><annotation encoding=\"application/x-tex\">\\theta</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\vartheta",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>ϑ</mi><annotation encoding=\"application/x-tex\">\\vartheta</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\iota",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>ι</mi><annotation encoding=\"application/x-tex\">\\iota</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\kappa",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>κ</mi><annotation encoding=\"application/x-tex\">\\kappa</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\lambda",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>λ</mi><annotation encoding=\"application/x-tex\">\\lambda</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\mu",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>μ</mi><annotation encoding=\"application/x-tex\">\\mu</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\nu",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>ν</mi><annotation encoding=\"application/x-tex\">\\nu</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\xi",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>ξ</mi><annotation encoding=\"application/x-tex\">\\xi</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\pi",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>π</mi><annotation encoding=\"application/x-tex\">\\pi</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\varpi",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>ϖ</mi><annotation encoding=\"application/x-tex\">\\varpi</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\rho",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>ρ</mi><annotation encoding=\"application/x-tex\">\\rho</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\varrho",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>ϱ</mi><annotation encoding=\"application/x-tex\">\\varrho</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\sigma",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>σ</mi><annotation encoding=\"application/x-tex\">\\sigma</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\varsigma",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>ς</mi><annotation encoding=\"application/x-tex\">\\varsigma</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\tau",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>τ</mi><annotation encoding=\"application/x-tex\">\\tau</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\upsilon",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>υ</mi><annotation encoding=\"application/x-tex\">\\upsilon</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\phi",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>φ</mi><annotation encoding=\"application/x-tex\">\\phi</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\varphi",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>ϕ</mi><annotation encoding=\"application/x-tex\">\\varphi</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\chi",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>χ</mi><annotation encoding=\"application/x-tex\">\\chi</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\psi",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>ψ</mi><annotation encoding=\"application/x-tex\">\\psi</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\omega",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>ω</mi><annotation encoding=\"application/x-tex\">\\omega</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\Gamma",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>Γ</mi><annotation encoding=\"application/x-tex\">\\Gamma</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\Delta",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>Δ</mi><annotation encoding=\"application/x-tex\">\\Delta</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\Theta",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>Θ</mi><annotation encoding=\"application/x-tex\">\\Theta</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\Lambda",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>Λ</mi><annotation encoding=\"application/x-tex\">\\Lambda</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\Xi",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>Ξ</mi><annotation encoding=\"application/x-tex\">\\Xi</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\Pi",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>Π</mi><annotation encoding=\"application/x-tex\">\\Pi</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\Sigma",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>Σ</mi><annotation encoding=\"application/x-tex\">\\Sigma</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\Upsilon",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>Υ</mi><annotation encoding=\"application/x-tex\">\\Upsilon</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\Phi",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>Φ</mi><annotation encoding=\"application/x-tex\">\\Phi</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\Psi",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>Ψ</mi><annotation encoding=\"application/x-tex\">\\Psi</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\Omega",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>Ω</mi><annotation encoding=\"application/x-tex\">\\Omega</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\alpha + \\Omega",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>α</mi><mo>+</mo><mi>Ω</mi></mrow><annotation encoding=\"application/x-tex\">\\alpha + \\Omega</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\times b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>×</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\times b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\cdot b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>⋅</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\cdot b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\div b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>÷</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\div b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\pm b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>±</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\pm b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\mp b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>∓</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\mp b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\le b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>≤</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\le b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\leq b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>≤</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\leq b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\ge b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>≥</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\ge b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\geq b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>≥</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\geq b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\ne b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>≠</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\ne b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\neq b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>≠</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\neq b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\approx b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>≈</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\approx b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\equiv b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>≡</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\equiv b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\sim b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>∼</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\sim b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\to b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>→</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\to b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\rightarrow b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>→</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\rightarrow b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\Rightarrow b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>⇒</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\Rightarrow b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\leftarrow b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>←</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\leftarrow b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\leftrightarrow b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>↔</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\leftrightarrow b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\implies b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>⟹</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\implies b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\iff b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>⟺</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\iff b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\in b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>∈</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\in b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\notin b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>∉</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\notin b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\subset b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>⊂</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\subset b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\subseteq b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>⊆</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\subseteq b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\supseteq b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>⊇</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\supseteq b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\cup b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>∪</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\cup b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\cap b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>∩</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\cap b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\setminus b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>∖</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\setminus b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\mid b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>∣</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\mid b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\land b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>∧</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\land b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\wedge b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>∧</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\wedge b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\lor b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>∨</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\lor b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\vee b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>∨</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\vee b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\neg b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>¬</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\neg b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\lnot b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>¬</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\lnot b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\emptyset b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>∅</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\emptyset b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\varnothing b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>∅</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\varnothing b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\forall b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>∀</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\forall b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\exists b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>∃</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\exists b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\ldots b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>…</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\ldots b</annotation></semantics></math>"
+ },
+ {
+  "latex": "a \\cdots b",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mo>⋯</mo><mi>b</mi></mrow><annotation encoding=\"application/x-tex\">a \\cdots b</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\infty \\partial \\nabla",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>∞</mi><mi>∂</mi><mi>∇</mi></mrow><annotation encoding=\"application/x-tex\">\\infty \\partial \\nabla</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\sin(x)",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi mathvariant=\"normal\">sin</mi><mo fence=\"true\" stretchy=\"false\">(</mo><mi>x</mi><mo fence=\"true\" stretchy=\"false\">)</mo></mrow><annotation encoding=\"application/x-tex\">\\sin(x)</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\cos(x)",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi mathvariant=\"normal\">cos</mi><mo fence=\"true\" stretchy=\"false\">(</mo><mi>x</mi><mo fence=\"true\" stretchy=\"false\">)</mo></mrow><annotation encoding=\"application/x-tex\">\\cos(x)</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\tan(x)",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi mathvariant=\"normal\">tan</mi><mo fence=\"true\" stretchy=\"false\">(</mo><mi>x</mi><mo fence=\"true\" stretchy=\"false\">)</mo></mrow><annotation encoding=\"application/x-tex\">\\tan(x)</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\log(x)",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi mathvariant=\"normal\">log</mi><mo fence=\"true\" stretchy=\"false\">(</mo><mi>x</mi><mo fence=\"true\" stretchy=\"false\">)</mo></mrow><annotation encoding=\"application/x-tex\">\\log(x)</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\ln(x)",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi mathvariant=\"normal\">ln</mi><mo fence=\"true\" stretchy=\"false\">(</mo><mi>x</mi><mo fence=\"true\" stretchy=\"false\">)</mo></mrow><annotation encoding=\"application/x-tex\">\\ln(x)</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\exp(x)",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi mathvariant=\"normal\">exp</mi><mo fence=\"true\" stretchy=\"false\">(</mo><mi>x</mi><mo fence=\"true\" stretchy=\"false\">)</mo></mrow><annotation encoding=\"application/x-tex\">\\exp(x)</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\lim(x)",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi mathvariant=\"normal\">lim</mi><mo fence=\"true\" stretchy=\"false\">(</mo><mi>x</mi><mo fence=\"true\" stretchy=\"false\">)</mo></mrow><annotation encoding=\"application/x-tex\">\\lim(x)</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\max(x)",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi mathvariant=\"normal\">max</mi><mo fence=\"true\" stretchy=\"false\">(</mo><mi>x</mi><mo fence=\"true\" stretchy=\"false\">)</mo></mrow><annotation encoding=\"application/x-tex\">\\max(x)</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\min(x)",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi mathvariant=\"normal\">min</mi><mo fence=\"true\" stretchy=\"false\">(</mo><mi>x</mi><mo fence=\"true\" stretchy=\"false\">)</mo></mrow><annotation encoding=\"application/x-tex\">\\min(x)</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\sup(x)",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi mathvariant=\"normal\">sup</mi><mo fence=\"true\" stretchy=\"false\">(</mo><mi>x</mi><mo fence=\"true\" stretchy=\"false\">)</mo></mrow><annotation encoding=\"application/x-tex\">\\sup(x)</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\inf(x)",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi mathvariant=\"normal\">inf</mi><mo fence=\"true\" stretchy=\"false\">(</mo><mi>x</mi><mo fence=\"true\" stretchy=\"false\">)</mo></mrow><annotation encoding=\"application/x-tex\">\\inf(x)</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\det(x)",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi mathvariant=\"normal\">det</mi><mo fence=\"true\" stretchy=\"false\">(</mo><mi>x</mi><mo fence=\"true\" stretchy=\"false\">)</mo></mrow><annotation encoding=\"application/x-tex\">\\det(x)</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\gcd(x)",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi mathvariant=\"normal\">gcd</mi><mo fence=\"true\" stretchy=\"false\">(</mo><mi>x</mi><mo fence=\"true\" stretchy=\"false\">)</mo></mrow><annotation encoding=\"application/x-tex\">\\gcd(x)</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\lim_{x \\to 0} f(x)",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><msub><mi mathvariant=\"normal\">lim</mi><mrow><mi>x</mi><mo>→</mo><mn>0</mn></mrow></msub><mi>f</mi><mo fence=\"true\" stretchy=\"false\">(</mo><mi>x</mi><mo fence=\"true\" stretchy=\"false\">)</mo></mrow><annotation encoding=\"application/x-tex\">\\lim_{x \\to 0} f(x)</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\sum_{i=1}^{n} a_i",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><msub><mi>a</mi><mi>i</mi></msub></mrow><annotation encoding=\"application/x-tex\">\\sum_{i=1}^{n} a_i</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\prod_{k} b_k",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><munder><mo>∏</mo><mi>k</mi></munder><msub><mi>b</mi><mi>k</mi></msub></mrow><annotation encoding=\"application/x-tex\">\\prod_{k} b_k</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\int_0^1 x \\, dx",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><msubsup><mo>∫</mo><mn>0</mn><mn>1</mn></msubsup><mi>x</mi><mspace width=\"0.1667em\"></mspace><mi>d</mi><mi>x</mi></mrow><annotation encoding=\"application/x-tex\">\\int_0^1 x \\, dx</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\oint_C \\mathbf{F} \\cdot d\\mathbf{r}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><msub><mo>∮</mo><mi>C</mi></msub><mi mathvariant=\"bold\">F</mi><mo>⋅</mo><mi>d</mi><mi mathvariant=\"bold\">r</mi></mrow><annotation encoding=\"application/x-tex\">\\oint_C \\mathbf{F} \\cdot d\\mathbf{r}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\bigcup_{i} A_i",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><munder><mo>⋃</mo><mi>i</mi></munder><msub><mi>A</mi><mi>i</mi></msub></mrow><annotation encoding=\"application/x-tex\">\\bigcup_{i} A_i</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\bigcap_{j} B_j",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><munder><mo>⋂</mo><mi>j</mi></munder><msub><mi>B</mi><mi>j</mi></msub></mrow><annotation encoding=\"application/x-tex\">\\bigcap_{j} B_j</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\sum_{i=1}^{n}\\prod_{j=1}^{m} x_{ij}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><munderover><mo>∏</mo><mrow><mi>j</mi><mo>=</mo><mn>1</mn></mrow><mi>m</mi></munderover><msub><mi>x</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub></mrow><annotation encoding=\"application/x-tex\">\\sum_{i=1}^{n}\\prod_{j=1}^{m} x_{ij}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\frac{a}{b}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mfrac><mi>a</mi><mi>b</mi></mfrac><annotation encoding=\"application/x-tex\">\\frac{a}{b}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\frac{a+b}{c+d}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mfrac><mrow><mi>a</mi><mo>+</mo><mi>b</mi></mrow><mrow><mi>c</mi><mo>+</mo><mi>d</mi></mrow></mfrac><annotation encoding=\"application/x-tex\">\\frac{a+b}{c+d}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\frac{1}{2}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mfrac><mn>1</mn><mn>2</mn></mfrac><annotation encoding=\"application/x-tex\">\\frac{1}{2}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\sqrt{x}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><msqrt><mi>x</mi></msqrt><annotation encoding=\"application/x-tex\">\\sqrt{x}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\sqrt[3]{x+1}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mroot><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow><mn>3</mn></mroot><annotation encoding=\"application/x-tex\">\\sqrt[3]{x+1}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\sqrt{\\frac{a}{b}}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><msqrt><mfrac><mi>a</mi><mi>b</mi></mfrac></msqrt><annotation encoding=\"application/x-tex\">\\sqrt{\\frac{a}{b}}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\frac{\\sqrt{2}}{2}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mfrac><msqrt><mn>2</mn></msqrt><mn>2</mn></mfrac><annotation encoding=\"application/x-tex\">\\frac{\\sqrt{2}}{2}</annotation></semantics></math>"
+ },
+ {
+  "latex": "x^2",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><msup><mi>x</mi><mn>2</mn></msup><annotation encoding=\"application/x-tex\">x^2</annotation></semantics></math>"
+ },
+ {
+  "latex": "x^{n+1}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><msup><mi>x</mi><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msup><annotation encoding=\"application/x-tex\">x^{n+1}</annotation></semantics></math>"
+ },
+ {
+  "latex": "a_i^2",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><msubsup><mi>a</mi><mi>i</mi><mn>2</mn></msubsup><annotation encoding=\"application/x-tex\">a_i^2</annotation></semantics></math>"
+ },
+ {
+  "latex": "x_{i}^{2}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><msubsup><mi>x</mi><mi>i</mi><mn>2</mn></msubsup><annotation encoding=\"application/x-tex\">x_{i}^{2}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\alpha_{1} + \\beta_{2}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><msub><mi>α</mi><mn>1</mn></msub><mo>+</mo><msub><mi>β</mi><mn>2</mn></msub></mrow><annotation encoding=\"application/x-tex\">\\alpha_{1} + \\beta_{2}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\left( x \\right)",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mo fence=\"true\" stretchy=\"true\">(</mo><mi>x</mi><mo fence=\"true\" stretchy=\"true\">)</mo></mrow><annotation encoding=\"application/x-tex\">\\left( x \\right)</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\left[ y \\right]",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mo fence=\"true\" stretchy=\"true\">[</mo><mi>y</mi><mo fence=\"true\" stretchy=\"true\">]</mo></mrow><annotation encoding=\"application/x-tex\">\\left[ y \\right]</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\left| w \\right|",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mo fence=\"true\" stretchy=\"true\">|</mo><mi>w</mi><mo fence=\"true\" stretchy=\"true\">|</mo></mrow><annotation encoding=\"application/x-tex\">\\left| w \\right|</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\left\\langle t \\right\\rangle",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mo fence=\"true\" stretchy=\"true\">⟨</mo><mi>t</mi><mo fence=\"true\" stretchy=\"true\">⟩</mo></mrow><annotation encoding=\"application/x-tex\">\\left\\langle t \\right\\rangle</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\left(a+b\\right)^2",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><msup><mrow><mo fence=\"true\" stretchy=\"true\">(</mo><mi>a</mi><mo>+</mo><mi>b</mi><mo fence=\"true\" stretchy=\"true\">)</mo></mrow><mn>2</mn></msup><annotation encoding=\"application/x-tex\">\\left(a+b\\right)^2</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\{1, 2\\}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mo fence=\"true\" stretchy=\"false\">{</mo><mn>1</mn><mo separator=\"true\">,</mo><mn>2</mn><mo fence=\"true\" stretchy=\"false\">}</mo></mrow><annotation encoding=\"application/x-tex\">\\{1, 2\\}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\lbrace n \\rbrace",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mo fence=\"true\" stretchy=\"false\">{</mo><mi>n</mi><mo fence=\"true\" stretchy=\"false\">}</mo></mrow><annotation encoding=\"application/x-tex\">\\lbrace n \\rbrace</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\mathrm{d}x",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi mathvariant=\"normal\">d</mi><mi>x</mi></mrow><annotation encoding=\"application/x-tex\">\\mathrm{d}x</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\mathrm{abc}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi mathvariant=\"normal\"><mi>a</mi><mi>b</mi><mi>c</mi></mi><annotation encoding=\"application/x-tex\">\\mathrm{abc}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\mathbf{v}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi mathvariant=\"bold\">v</mi><annotation encoding=\"application/x-tex\">\\mathbf{v}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\mathbb{R}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi>ℝ</mi><annotation encoding=\"application/x-tex\">\\mathbb{R}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\operatorname{sgn}(x)",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi mathvariant=\"normal\">sgn</mi><mo fence=\"true\" stretchy=\"false\">(</mo><mi>x</mi><mo fence=\"true\" stretchy=\"false\">)</mo></mrow><annotation encoding=\"application/x-tex\">\\operatorname{sgn}(x)</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\operatorname{Var}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mi mathvariant=\"normal\">Var</mi><annotation encoding=\"application/x-tex\">\\operatorname{Var}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\text{if } x > 0",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mtext>if </mtext><mi>x</mi><mo>&gt;</mo><mn>0</mn></mrow><annotation encoding=\"application/x-tex\">\\text{if } x &gt; 0</annotation></semantics></math>"
+ },
+ {
+  "latex": "A \\text{(mod } p\\text{)}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>A</mi><mtext>(mod </mtext><mi>p</mi><mtext>)</mtext></mrow><annotation encoding=\"application/x-tex\">A \\text{(mod } p\\text{)}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\hat{x}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mover accent=\"true\"><mi>x</mi><mo>^</mo></mover><annotation encoding=\"application/x-tex\">\\hat{x}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\bar{y}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mover accent=\"true\"><mi>y</mi><mo>¯</mo></mover><annotation encoding=\"application/x-tex\">\\bar{y}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\overline{z}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mover accent=\"true\"><mi>z</mi><mo>¯</mo></mover><annotation encoding=\"application/x-tex\">\\overline{z}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\vec{v}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mover accent=\"true\"><mi>v</mi><mo>→</mo></mover><annotation encoding=\"application/x-tex\">\\vec{v}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\tilde{w}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mover accent=\"true\"><mi>w</mi><mo>~</mo></mover><annotation encoding=\"application/x-tex\">\\tilde{w}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\hat{\\theta}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mover accent=\"true\"><mi>θ</mi><mo>^</mo></mover><annotation encoding=\"application/x-tex\">\\hat{\\theta}</annotation></semantics></math>"
+ },
+ {
+  "latex": "a\\,b\\:c\\;d\\ e",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mspace width=\"0.1667em\"></mspace><mi>b</mi><mspace width=\"0.2222em\"></mspace><mi>c</mi><mspace width=\"0.2778em\"></mspace><mi>d</mi><mspace width=\"0.25em\"></mspace><mi>e</mi></mrow><annotation encoding=\"application/x-tex\">a\\,b\\:c\\;d\\ e</annotation></semantics></math>"
+ },
+ {
+  "latex": "a\\quad b\\qquad c",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>a</mi><mspace width=\"1em\"></mspace><mi>b</mi><mspace width=\"2em\"></mspace><mi>c</mi></mrow><annotation encoding=\"application/x-tex\">a\\quad b\\qquad c</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\begin{matrix} a & b \\\\ c & d \\end{matrix}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mtable><mtr><mtd><mi>a</mi></mtd><mtd><mi>b</mi></mtd></mtr><mtr><mtd><mi>c</mi></mtd><mtd><mi>d</mi></mtd></mtr></mtable><annotation encoding=\"application/x-tex\">\\begin{matrix} a &amp; b \\\\ c &amp; d \\end{matrix}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mo fence=\"true\" stretchy=\"true\">(</mo><mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>2</mn></mtd></mtr><mtr><mtd><mn>3</mn></mtd><mtd><mn>4</mn></mtd></mtr></mtable><mo fence=\"true\" stretchy=\"true\">)</mo></mrow><annotation encoding=\"application/x-tex\">\\begin{pmatrix} 1 &amp; 2 \\\\ 3 &amp; 4 \\end{pmatrix}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\begin{bmatrix} x \\\\ y \\end{bmatrix}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mo fence=\"true\" stretchy=\"true\">[</mo><mtable><mtr><mtd><mi>x</mi></mtd></mtr><mtr><mtd><mi>y</mi></mtd></mtr></mtable><mo fence=\"true\" stretchy=\"true\">]</mo></mrow><annotation encoding=\"application/x-tex\">\\begin{bmatrix} x \\\\ y \\end{bmatrix}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\begin{vmatrix} a & b \\\\ c & d \\end{vmatrix}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mo fence=\"true\" stretchy=\"true\">|</mo><mtable><mtr><mtd><mi>a</mi></mtd><mtd><mi>b</mi></mtd></mtr><mtr><mtd><mi>c</mi></mtd><mtd><mi>d</mi></mtd></mtr></mtable><mo fence=\"true\" stretchy=\"true\">|</mo></mrow><annotation encoding=\"application/x-tex\">\\begin{vmatrix} a &amp; b \\\\ c &amp; d \\end{vmatrix}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\begin{cases} x & x > 0 \\\\ -x & x < 0 \\end{cases}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mo fence=\"true\" stretchy=\"true\">{</mo><mtable columnalign=\"left\"><mtr><mtd><mi>x</mi></mtd><mtd><mrow><mi>x</mi><mo>&gt;</mo><mn>0</mn></mrow></mtd></mtr><mtr><mtd><mrow><mo>−</mo><mi>x</mi></mrow></mtd><mtd><mrow><mi>x</mi><mo>&lt;</mo><mn>0</mn></mrow></mtd></mtr></mtable></mrow><annotation encoding=\"application/x-tex\">\\begin{cases} x &amp; x &gt; 0 \\\\ -x &amp; x &lt; 0 \\end{cases}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\begin{aligned} a &= b \\\\ c &= d \\end{aligned}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mtable columnalign=\"right left\"><mtr><mtd><mi>a</mi></mtd><mtd><mrow><mo>=</mo><mi>b</mi></mrow></mtd></mtr><mtr><mtd><mi>c</mi></mtd><mtd><mrow><mo>=</mo><mi>d</mi></mrow></mtd></mtr></mtable></mrow><annotation encoding=\"application/x-tex\">\\begin{aligned} a &amp;= b \\\\ c &amp;= d \\end{aligned}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\begin{aligned} a &= b \\\\ &\\quad c \\end{aligned}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mtable columnalign=\"right left\"><mtr><mtd><mi>a</mi></mtd><mtd><mrow><mo>=</mo><mi>b</mi></mrow></mtd></mtr><mtr><mtd></mtd><mtd><mrow><mspace width=\"1em\"></mspace><mi>c</mi></mrow></mtd></mtr></mtable></mrow><annotation encoding=\"application/x-tex\">\\begin{aligned} a &amp;= b \\\\ &amp;\\quad c \\end{aligned}</annotation></semantics></math>"
+ },
+ {
+  "latex": "E = mc^2",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>E</mi><mo>=</mo><mi>m</mi><msup><mi>c</mi><mn>2</mn></msup></mrow><annotation encoding=\"application/x-tex\">E = mc^2</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mfrac><mrow><mo>−</mo><mi>b</mi><mo>±</mo><msqrt><mrow><msup><mi>b</mi><mn>2</mn></msup><mo>−</mo><mn>4</mn><mi>a</mi><mi>c</mi></mrow></msqrt></mrow><mrow><mn>2</mn><mi>a</mi></mrow></mfrac><annotation encoding=\"application/x-tex\">\\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}</annotation></semantics></math>"
+ },
+ {
+  "latex": "f(x) = \\sum_{n=0}^{\\infty} \\frac{f^{(n)}(0)}{n!} x^n",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>f</mi><mo fence=\"true\" stretchy=\"false\">(</mo><mi>x</mi><mo fence=\"true\" stretchy=\"false\">)</mo><mo>=</mo><munderover><mo>∑</mo><mrow><mi>n</mi><mo>=</mo><mn>0</mn></mrow><mi>∞</mi></munderover><mfrac><mrow><msup><mi>f</mi><mrow><mo fence=\"true\" stretchy=\"false\">(</mo><mi>n</mi><mo fence=\"true\" stretchy=\"false\">)</mo></mrow></msup><mo fence=\"true\" stretchy=\"false\">(</mo><mn>0</mn><mo fence=\"true\" stretchy=\"false\">)</mo></mrow><mrow><mi>n</mi><mo>!</mo></mrow></mfrac><msup><mi>x</mi><mi>n</mi></msup></mrow><annotation encoding=\"application/x-tex\">f(x) = \\sum_{n=0}^{\\infty} \\frac{f^{(n)}(0)}{n!} x^n</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\log_{2} 8 = 3",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><msub><mi mathvariant=\"normal\">log</mi><mn>2</mn></msub><mn>8</mn><mo>=</mo><mn>3</mn></mrow><annotation encoding=\"application/x-tex\">\\log_{2} 8 = 3</annotation></semantics></math>"
+ },
+ {
+  "latex": "P(A \\mid B) = \\frac{P(A \\cap B)}{P(B)}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mi>P</mi><mo fence=\"true\" stretchy=\"false\">(</mo><mi>A</mi><mo>∣</mo><mi>B</mi><mo fence=\"true\" stretchy=\"false\">)</mo><mo>=</mo><mfrac><mrow><mi>P</mi><mo fence=\"true\" stretchy=\"false\">(</mo><mi>A</mi><mo>∩</mo><mi>B</mi><mo fence=\"true\" stretchy=\"false\">)</mo></mrow><mrow><mi>P</mi><mo fence=\"true\" stretchy=\"false\">(</mo><mi>B</mi><mo fence=\"true\" stretchy=\"false\">)</mo></mrow></mfrac></mrow><annotation encoding=\"application/x-tex\">P(A \\mid B) = \\frac{P(A \\cap B)}{P(B)}</annotation></semantics></math>"
+ },
+ {
+  "latex": "\\begin{pmatrix} \\cos\\theta & -\\sin\\theta \\\\ \\sin\\theta & \\cos\\theta \\end{pmatrix}",
+  "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mo fence=\"true\" stretchy=\"true\">(</mo><mtable><mtr><mtd><mrow><mi mathvariant=\"normal\">cos</mi><mi>θ</mi></mrow></mtd><mtd><mrow><mo>−</mo><mi mathvariant=\"normal\">sin</mi><mi>θ</mi></mrow></mtd></mtr><mtr><mtd><mrow><mi mathvariant=\"normal\">sin</mi><mi>θ</mi></mrow></mtd><mtd><mrow><mi mathvariant=\"normal\">cos</mi><mi>θ</mi></mrow></mtd></mtr></mtable><mo fence=\"true\" stretchy=\"true\">)</mo></mrow><annotation encoding=\"application/x-tex\">\\begin{pmatrix} \\cos\\theta &amp; -\\sin\\theta \\\\ \\sin\\theta &amp; \\cos\\theta \\end{pmatrix}</annotation></semantics></math>"
+ }
+]

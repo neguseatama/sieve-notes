@@ -388,7 +388,7 @@ class TestChapter1Vocabulary(unittest.TestCase):
                           "fragment_missing"))
         self.assertEqual(sieve_notes.MATHML_REASON_WORDS,
                          ("unsupported_command", "unsupported_environment",
-                          "unbalanced", "empty"))
+                          "unbalanced", "empty", "macro_recursion"))
 
     def test_target_functions_accept_embeds(self):
         for name in ("export_html", "export_vault"):
