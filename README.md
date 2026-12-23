@@ -1,4 +1,4 @@
-# Sieve Notes v0.28.0
+# Sieve Notes v0.29.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -381,6 +381,19 @@ B -->|yes| C(Done)
 B -->|no| D[Retry]
 D --> A
 ```
+
+The math conversion (`--math mathml`) carries the wider command set: the
+symbols and the fences, the font commands (`\mathcal`, `\mathfrak`,
+`\boldsymbol` and friends, drawn from the fixed Unicode tables), the
+accents and the lines, the structures (`\binom`, `\dfrac`,
+`\underbrace`, `\xrightarrow`, `\overset`, the brace groups and the
+infix fractions), the `array`, `split` and `gather` environments, the
+equation tag and the `\newcommand` definitions of one formula. An
+expression the conversion cannot render keeps the raw code form, and
+`diagnose --checks math` reports each one with its note, line, reason
+and command; `latex_to_unicode` turns a simple expression into the
+Unicode text for the surfaces without MathML. `docs/math.md` carries
+the command tables.
 
 The tags of the bundled example vault (`examples/vault_tags`):
 

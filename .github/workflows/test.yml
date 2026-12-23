@@ -101,6 +101,17 @@ jobs:
           cp tests/test_028.py "$RUNNER_TEMP/wheel-diagrams/test_028.py"
           cd "$RUNNER_TEMP/wheel-diagrams"
           "$GITHUB_WORKSPACE/.fresh-venv/bin/python" -m unittest test_028 -v
+      - name: wheel feature check (the math conversion runs from the installed wheel)
+        run: |
+          mkdir -p "$RUNNER_TEMP/wheel-math/tests/fixtures" \
+            "$RUNNER_TEMP/wheel-math/tools" "$RUNNER_TEMP/wheel-math/docs"
+          cp tests/test_029.py "$RUNNER_TEMP/wheel-math/test_029.py"
+          cp tests/fixtures/mathml_027.json \
+            "$RUNNER_TEMP/wheel-math/tests/fixtures/"
+          cp tools/math_tables.py "$RUNNER_TEMP/wheel-math/tools/"
+          cp docs/math.md "$RUNNER_TEMP/wheel-math/docs/"
+          cd "$RUNNER_TEMP/wheel-math"
+          "$GITHUB_WORKSPACE/.fresh-venv/bin/python" -m unittest test_029 -v
       - name: verify METADATA (no runtime deps)
         run: |
           VERSION=$(python -c 'import re; print(re.search(r"(?m)^version = \"([^\"]+)\"", open("pyproject.toml").read()).group(1))')

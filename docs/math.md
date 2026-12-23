@@ -8,45 +8,39 @@ with `<math>` elements; an expression that is not rendered keeps the raw
 form. The original LaTeX is preserved in an `<annotation>` inside the
 MathML.
 
-## Supported notation
+## The commands
 
-The closed notation set covers:
+The conversion accepts the closed set below and nothing else (one row
+per group, the names the engine reads):
 
-- letters, digits and the single characters `+ - = < > / | ! ' * ( ) [ ] ,
-  ;` and the ones the parser passes through
-- Greek letters (`\alpha` through `\Omega`, including the `var` forms)
-- symbols: `\times \cdot \div \pm \mp \le \leq \ge \geq \ne \neq \approx
-  \equiv \sim \to \rightarrow \Rightarrow \leftarrow \leftrightarrow
-  \implies \iff \in \notin \subset \subseteq \supseteq \cup \cap
-  \setminus \mid \land \wedge \lor \vee \neg \lnot \emptyset
-  \varnothing \forall \exists \ldots \cdots \infty \partial \nabla`
-- function names: `\sin \cos \tan \cot \sec \csc \arcsin \arccos \arctan
-  \sinh \cosh \tanh \log \ln \exp \lim \max \min \sup \inf \det \gcd`
-- big operators: `\sum \prod \int \oint \bigcup \bigcap` (the operators
-  that take limits carry them as `munder`/`mover`)
-- fractions `\frac{a}{b}`, roots `\sqrt{x}` and `\sqrt[n]{x}`
-- subscripts and superscripts (`x^2`, `\alpha_1`, `x_i^2` on one base)
-- fences `\left( ... \right)` with `(`, `[`, `\{`, `|`, `\|`, `\langle`,
-  `\rangle` and `.` (the invisible fence)
-- the brace commands `\{ \} \lbrace \rbrace`, each one as a
-  non-stretching `<mo>` fence
-- font variants `\mathrm{...}`, `\mathbf{...}`, `\mathbb{...}` (uppercase
-  letters and `\mathbb`'s letter set)
-- text `\text{...}` (escaped, emitted as `mtext`) and the upright
-  operator name `\operatorname{...}` (escaped, emitted as
-  `<mi mathvariant="normal">`, the same form the function names take)
-- accents `\hat \bar \overline \vec \tilde`
-- spaces `\,` `\:` `\;` `\ ` (the control space, `0.25em`)
-  `\quad` `\qquad`
-- environments `matrix`, `pmatrix`, `bmatrix`, `vmatrix`, `cases` and
-  `aligned` inside `\begin{...} ... \end{...}` (rows split on `\\`, cells
-  split on `&`, emitted as an `mtable`)
+| Group | Commands |
+|---|---|
+| Greek letters | `\Delta`, `\Gamma`, `\Lambda`, `\Omega`, `\Phi`, `\Pi`, `\Psi`, `\Sigma`, `\Theta`, `\Upsilon`, `\Xi`, `\alpha`, `\beta`, `\chi`, `\delta`, `\epsilon`, `\eta`, `\gamma`, `\iota`, `\kappa`, `\lambda`, `\mu`, `\nu`, `\omega`, `\phi`, `\pi`, `\psi`, `\rho`, `\sigma`, `\tau`, `\theta`, `\upsilon`, `\varepsilon`, `\varphi`, `\varpi`, `\varrho`, `\varsigma`, `\vartheta`, `\xi`, `\zeta` |
+| Symbols | `\Rightarrow`, `\angle`, `\approx`, `\because`, `\cap`, `\cdot`, `\cdots`, `\circ`, `\cong`, `\cup`, `\ddots`, `\div`, `\emptyset`, `\equiv`, `\exists`, `\forall`, `\ge`, `\geq`, `\gg`, `\iff`, `\implies`, `\in`, `\land`, `\ldots`, `\le`, `\leftarrow`, `\leftrightarrow`, `\leq`, `\ll`, `\lnot`, `\lor`, `\mapsto`, `\mid`, `\mp`, `\ne`, `\neg`, `\neq`, `\notin`, `\parallel`, `\perp`, `\pm`, `\propto`, `\rightarrow`, `\setminus`, `\sim`, `\simeq`, `\subset`, `\subseteq`, `\supseteq`, `\therefore`, `\times`, `\to`, `\varnothing`, `\vdots`, `\vee`, `\wedge` |
+| Letter names | `\infty`, `\nabla`, `\partial`, `\Im`, `\Re`, `\aleph`, `\ell`, `\hbar`, `\imath`, `\jmath` |
+| Function names | `\arccos`, `\arcsin`, `\arctan`, `\cos`, `\cosh`, `\cot`, `\csc`, `\det`, `\dim`, `\exp`, `\gcd`, `\inf`, `\lim`, `\ln`, `\log`, `\max`, `\min`, `\sec`, `\sin`, `\sinh`, `\sup`, `\tan`, `\tanh` |
+| Big operators | `\bigcap`, `\bigcup`, `\int`, `\oint`, `\prod`, `\sum` |
+| Accents and lines | `\bar`, `\ddot`, `\dot`, `\hat`, `\overleftarrow`, `\overline`, `\overrightarrow`, `\tilde`, `\underline`, `\vec`, `\widehat`, `\widetilde` |
+| Fences | `\lbrace`, `\rbrace`, `\lVert`, `\langle`, `\lceil`, `\lfloor`, `\rVert`, `\rangle`, `\rceil`, `\rfloor` |
+| Fonts | `\mathrm`, `\mathbf`, `\mathbb`, `\boldsymbol`, `\mathcal`, `\mathfrak`, `\mathit`, `\mathscr`, `\mathsf`, `\mathtt` |
+| Structures | `\atop`, `\binom`, `\bmod`, `\choose`, `\dbinom`, `\dfrac`, `\displaystyle`, `\hspace`, `\limits`, `\mathop`, `\newcommand`, `\nolimits`, `\not`, `\over`, `\overbrace`, `\overset`, `\phantom`, `\pmod`, `\pod`, `\renewcommand`, `\stackrel`, `\substack`, `\tag`, `\tbinom`, `\textstyle`, `\tfrac`, `\underbrace`, `\underset`, `\xleftarrow`, `\xrightarrow` |
+| Forms | `\begin`, `\end`, `\frac`, `\left`, `\operatorname`, `\right`, `\sqrt`, `\text` |
+| Spaces | `\\ `, `\,`, `\:`, `\;`, `\quad`, `\qquad`, `\!`, `\hspace{..}` |
+| Environments | `Bmatrix`, `aligned`, `array`, `bmatrix`, `cases`, `gather`, `gathered`, `matrix`, `pmatrix`, `split`, `vmatrix` |
+
+The font commands (`\mathit` through `\mathfrak`) rewrite their letters
+onto the fixed tables of the Unicode mathematical alphanumerics; the
+script and the fraktur capitals the letterlike forms carry (`\mathcal{L}`
+is `ℒ`) and the italic small `h` ride the same tables. The refused
+commands below render nothing (the raw form stays, the report names the
+command): `\bcancel`, `\boxed`, `\cancel`, `\color`, `\colorbox`, `\fbox`, `\href`, `\includegraphics`, `\require`, `\sout`, `\textcolor`, `\url`, `\verb`, any command whose name starts with `html`, the
+environments `CD` and every command outside the two tables.
 
 Anything outside the set is not rendered.
 
-## The four reason words
+## The reason words
 
-An expression that is not rendered is counted under one of four reason
+An expression that is not rendered is counted under one of five reason
 words:
 
 - `empty` — the expression is empty or blank
@@ -54,6 +48,17 @@ words:
   argument is missing
 - `unsupported_command` — a command outside the set above
 - `unsupported_environment` — an environment outside the set above
+- `macro_recursion` — a `\newcommand` body that expands itself
+
+## The result
+
+`latex_to_mathml(latex)` returns a dict with the keys `command`, `mathml`,
+`reason` and `state`: `command` names the first command or environment
+that stopped the render (`None` for the other reasons), `mathml` is the
+element (empty when not rendered), `reason` carries one of the five words
+above (or `None`) and `state` is `rendered` or `not_rendered`. The macro
+definitions (`\newcommand`, `\renewcommand`) of one formula ride that
+formula only; a body that expands itself stops with `macro_recursion`.
 
 ## The `math` summary
 
@@ -66,9 +71,30 @@ With `math='mathml'`, `export_html`, `export_vault`, `export_slides` and
              "unsupported_command": n, "unsupported_environment": n}}
 ```
 
-`export_vault` and `export_epub` sum the counts over all pages and
-chapters. With `math='raw'` (the default) the return value carries no
-`math` key. The CLI prints the summary with `--json`.
+A formula that stops under `macro_recursion` rides the same summary (the
+reason count appears when it occurs). `export_vault` and `export_epub`
+sum the counts over all pages and chapters. With `math='raw'` (the
+default) the return value carries no `math` key. The CLI prints the
+summary with `--json`.
+
+## The math check
+
+`diagnose --checks math` (with `markdown`, `attachments`, `duplicates`, `mermaid`, `math` as the full list) adds one
+`math_not_rendered` finding per expression the conversion cannot render:
+the note, the note line, the `reason` and the `command`. The body of the
+expression is not reported. The counts and the findings ride the report
+only when the check runs; without the check the output is byte-identical
+to the report without it.
+
+## The unicode fallback
+
+`latex_to_unicode(latex)` turns a simple expression into the Unicode
+text (the surfaces without MathML): the Greek letters, the symbols, the
+superscript and subscript digits and letters (`x^2` is `x²`, `a_i` is
+`aᵢ`), `\sqrt{..}` as `√(..)` and the fractions whose numerator
+and denominator reduce to one character (`\frac{1}{2}` is `1/2`). The
+whole expression converts or nothing does; the return value is
+`{"text", "state"}` with `state` `"converted"` or `"not_converted"`.
 
 ## The annotation
 

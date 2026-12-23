@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.28.0 are limited to the
+The words that appear in the output of Sieve Notes 0.29.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -569,7 +569,32 @@ The ` ```mermaid ` fence renders under a closed subset; see
   `aria-label` of the SVG (`ノード N、線 M の図` /
   `diagram with N nodes and M edges`) and the one line under a figure
   with notices (`N 行は描いていません` / `N line(s) are not drawn`).
+- The marker id of the figure SVGs: the per-document number in document
+  order (`arrow-1`, `arrow-2`, ...); the standalone `diagram` SVG keeps
+  `arrow`.
 - The fixed classes of the SVG: `node` (one group per node), `edge` (one
   path per edge) and `edge-label` (one text per labeled edge); the
   colors ride `currentColor` and `none`, and every coordinate carries
   one decimal.
+
+## Math words (0.29.0, closed sets)
+
+The math conversion turns one `$...$` or `$$...$$` expression into
+MathML; see `docs/math.md`.
+
+- The reason words (exactly five): `unsupported_command`,
+  `unsupported_environment`, `unbalanced`, `empty`, `macro_recursion`.
+- The finding kind of `diagnose --checks math` (exactly one, the last of
+  `FINDING_KINDS`): `math_not_rendered` (the finding carries the note,
+  the note line, the `reason` and the `command`; the body of the
+  expression is not reported).
+- The checks of `diagnose --checks` (exactly five): `markdown`,
+  `attachments`, `duplicates`, `mermaid`, `math`.
+- The return value of `latex_to_mathml`: the keys `command` (the name of
+  the first command or environment that stopped the render, `null` for
+  the other reasons), `mathml`, `reason` and `state`.
+- The return value of `latex_to_unicode`: the keys `text` and `state`
+  (`converted` or `not_converted`; no partial conversion).
+- The marker id of the diagram figures rides the document numbering
+  above; the `diagram` command with `--json -o FILE` writes the SVG file
+  and prints the JSON summary.

@@ -1,6 +1,6 @@
 # Diagrams: the mermaid fence as an SVG
 
-Many notes carry a ` ```mermaid ` fence. Sieve Notes 0.28.0 reads a
+Many notes carry a ` ```mermaid ` fence. Sieve Notes 0.29.0 reads a
 closed subset of the flowchart grammar of that fence and renders it as a
 deterministic inline SVG: the same input always produces the same bytes,
 the colors ride `currentColor` (the stroke and the text) and `none` (the
@@ -118,7 +118,11 @@ unsupported diagram type stops keeps the plain
 without it, that page stays byte for byte the same. Without the flag
 every page stays byte for byte the same as before. The book export
 declares the `svg` property of every chapter that carries a figure, and
-the book passes the EPUB validation with zero findings.
+the book passes the EPUB validation with zero findings. The arrow marker
+of every figure carries the per-document number (`arrow-1`, `arrow-2`,
+... in document order), so the ids stay unique when one document holds
+several figures; the standalone SVG of the `diagram` command keeps the
+plain `arrow` id.
 
 ## The diagnose check
 

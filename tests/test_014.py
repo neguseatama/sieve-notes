@@ -103,9 +103,10 @@ class TestLatexToMathml(unittest.TestCase):
         self.assertEqual(r["reason"], "unsupported_command")
 
     def test_not_rendered_unsupported_env(self):
-        r = latex_to_mathml("\\begin{array}{c}1\\end{array}")
+        r = latex_to_mathml("\\begin{CD}\\A\\longrightarrow\\B\\end{CD}")
         self.assertEqual(r["state"], "not_rendered")
         self.assertEqual(r["reason"], "unsupported_environment")
+        self.assertEqual(r["command"], "CD")
 
     def test_not_rendered_unbalanced(self):
         r = latex_to_mathml("\\frac{a}{b")
@@ -187,7 +188,7 @@ class TestSlidesCssFix(unittest.TestCase):
 class TestVersion(unittest.TestCase):
     def test_version(self):
         import sieve_notes
-        self.assertEqual(sieve_notes.__version__, "0.28.0")
+        self.assertEqual(sieve_notes.__version__, "0.29.0")
 
 
 if __name__ == "__main__":
