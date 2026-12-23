@@ -1,7 +1,7 @@
 # Properties: the metadata region at the top of a note
 
 Many notes carry a metadata region at the top: a `---` block of YAML
-lines or a `+++` block of TOML lines. Sieve Notes 0.29.0 reads that
+lines or a `+++` block of TOML lines. Sieve Notes 0.30.0 reads that
 region, reports the keys with a closed type list, aggregates the keys of
 a vault, and rewrites single keys with `props-apply` under byte rules:
 only the lines of the touched keys change, the comment of a touched line

@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.29.0 are limited to the
+The words that appear in the output of Sieve Notes 0.30.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -553,15 +553,16 @@ The ` ```mermaid ` fence renders under a closed subset; see
 - Node shapes (exactly five): `square`, `round`, `stadium`, `diamond`,
   `circle` (the shapes outside the list draw as squares).
 - Link styles (exactly three): `solid`, `dotted`, `thick`.
-- Error words (exactly seven, no SVG): `missing_header`, `bad_direction`,
+- Error words (exactly nine, no SVG): `missing_header`, `bad_direction`,
   `unclosed_label`, `bad_edge`, `bad_node`, `too_large`,
-  `unsupported_diagram_type`.
+  `unsupported_diagram_type`, `bad_slice`, `bad_value` (the last two
+  answer the mermaid pie).
 - Notice words (exactly eight, the render continues):
   `unsupported_subgraph`, `unsupported_style`, `unsupported_click`,
   `unsupported_shape`, `unsupported_link_type`, `unsupported_directive`,
   `unsupported_label_markup`, `self_loop_skipped`.
-- The finding kinds of `diagnose --checks mermaid` (exactly two, the last
-  two of `FINDING_KINDS`): `mermaid_syntax_error`, `mermaid_unsupported`.
+- The finding kinds of `diagnose --checks mermaid` (exactly two):
+  `mermaid_syntax_error`, `mermaid_unsupported`.
 - The input error words of the `diagram` command: `input_not_found`,
   `not_a_directory`, `block_not_found`, `output_exists`,
   `unsupported_encoding`, `too_large`, `unreadable`, `invalid_option`.
@@ -584,12 +585,12 @@ MathML; see `docs/math.md`.
 
 - The reason words (exactly five): `unsupported_command`,
   `unsupported_environment`, `unbalanced`, `empty`, `macro_recursion`.
-- The finding kind of `diagnose --checks math` (exactly one, the last of
-  `FINDING_KINDS`): `math_not_rendered` (the finding carries the note,
+- The finding kind of `diagnose --checks math` (exactly one):
+  `math_not_rendered` (the finding carries the note,
   the note line, the `reason` and the `command`; the body of the
   expression is not reported).
-- The checks of `diagnose --checks` (exactly five): `markdown`,
-  `attachments`, `duplicates`, `mermaid`, `math`.
+- The checks of `diagnose --checks` (exactly six): `markdown`,
+  `attachments`, `duplicates`, `mermaid`, `math`, `chart`.
 - The return value of `latex_to_mathml`: the keys `command` (the name of
   the first command or environment that stopped the render, `null` for
   the other reasons), `mathml`, `reason` and `state`.
@@ -598,3 +599,38 @@ MathML; see `docs/math.md`.
 - The marker id of the diagram figures rides the document numbering
   above; the `diagram` command with `--json -o FILE` writes the SVG file
   and prints the JSON summary.
+
+## Chart words (0.30.0, closed sets)
+
+The ` ```chart ` fence renders the bar, the line and the pie charts
+under a closed notation; see `docs/diagrams.md`.
+
+- The chart kinds (exactly three): `bar`, `line`, `pie`.
+- The error words (exactly eleven, no SVG): `missing_type`, `bad_type`,
+  `missing_labels`, `missing_values`, `length_mismatch`, `bad_number`,
+  `bad_value`, `bad_line`, `unclosed_list`, `mixed_values_and_series`,
+  `too_large`.
+- The notice words (exactly two, the render continues):
+  `unsupported_key`, `duplicate_key` (the later line of one key wins).
+- The finding kinds of `diagnose --checks chart` (exactly two, the last
+  two of `FINDING_KINDS`): `chart_syntax_error`, `chart_unsupported`.
+- The limits: 24 labels, 6 series, 12 pie elements, 60 characters for
+  one label, title, unit or series name.
+- The data colors (exactly eight, in order): `#0072B2`, `#E69F00`,
+  `#009E73`, `#D55E00`, `#CC79A7`, `#56B4E9`, `#F0E442`, `#999999` (the
+  ninth element rides the first again); the point shapes of the line
+  series (exactly six, in order): `circle`, `square`, `triangle`,
+  `diamond`, `plus`, `cross`.
+- The fixed classes of the SVG: `chart-title`, `chart-axis`,
+  `chart-grid`, `chart-label`, `chart-value`, `chart-legend`,
+  `chart-bar`, `chart-line`, `chart-point`, `chart-slice`; the SVG
+  carries no `id`, no script and no marker.
+- The fixed human words (Japanese and English, `--lang ja|en`): the
+  `aria-label` of the SVG (`棒グラフ` / `bar chart`, `折れ線グラフ` /
+  `line chart`, `円グラフ` / `pie chart`; the title follows). The note
+  line under a figure rides the diagram word above.
+- The return values of `render_chart`: the keys `svg`, `notices`,
+  `errors`, `series` and `points`; `find_chart_blocks` returns `index`,
+  `start`, `end` and `body`. `render_mermaid` answers the state diagrams
+  with the `nodes`/`edges` shape and the pie charts with the
+  `series`/`points` shape.

@@ -1,3 +1,19 @@
+## [0.30.0] - 2026-12-23
+
+### Added
+
+- The ` ```chart ` fence draws the bar, the line and the pie charts as a deterministic inline SVG in its own closed notation: the `type`, `title`, `unit`, `labels`, `values` and `series` keys, the 1-2-5 ticks, the fixed eight-color cycle with the point shapes, the legend of the multi-series lines and the pie shares, and the closed words for the lines outside the notation (`unsupported_key` and `duplicate_key` ride with a notice).
+- The mermaid fence draws the state diagrams (`stateDiagram`, `stateDiagram-v2`) through the same layered placement as the flowcharts (the rounded state boxes, one start and one end circle, the composites flattened with a notice) and the pie charts (`pie`) through the chart pie renderer.
+- `diagram` counts the mermaid and the chart fences of one note together and answers the `series`/`points` counts of the charts and the pies, `diagnose --checks chart` reports the `chart_syntax_error` and `chart_unsupported` findings, the library grows `render_chart` and `find_chart_blocks`, and `render_mermaid` accepts the state diagrams and the pie charts.
+
+### Changed
+
+- `stateDiagram`, `stateDiagram-v2` and `pie` draw now and no longer answer `unsupported_diagram_type`.
+
+### Fixed
+
+- A diagram without any node and an edge whose run crosses a band one full-width box carries stopped the render with an internal error; the empty canvas draws and the run takes the straight line between the two centers now.
+
 ## [0.29.0] - 2026-12-23
 
 ### Added
