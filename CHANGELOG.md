@@ -1,3 +1,16 @@
+## [0.29.0] - 2026-12-23
+
+### Added
+
+- The math conversion (`latex_to_mathml`, `--math mathml`) covers the wider closed command set: the relation and arrow symbols, the floor, ceiling and angle fences, the font commands drawn from the fixed Unicode tables (`\mathit`, `\mathsf`, `\mathtt`, `\boldsymbol`, `\mathcal`, `\mathscr`, `\mathfrak`), the accents and lines, the structures (`\binom` and `{n \choose k}`, `\dfrac`/`\tfrac`, the infix fractions, `\overset`/`\underset`, the brace groups, `\xrightarrow`, `\substack` and the rest), the `array`, `split`, `gather` and `Bmatrix` environments, the equation tag, and the `\newcommand`/`\renewcommand` definitions of one formula (a body that expands itself stops with the `macro_recursion` reason).
+- A formula the conversion cannot render names the command or the environment: `latex_to_mathml` returns `command` alongside the reason, and `diagnose --checks math` adds one `math_not_rendered` finding per unrendered expression with the note, the note line, the reason and the command (the body of the expression is not reported).
+- `latex_to_unicode(latex)` turns a simple expression into the Unicode text for the surfaces without MathML (Greek letters, symbols, super/subscripts, `\sqrt{..}`, one-character fractions); the whole expression converts or nothing does.
+
+### Fixed
+
+- The diagram figures of the exports carry the per-document marker id (`arrow-1`, `arrow-2`, ... in document order), so a document with several diagrams passes the EPUB validation with zero findings; the standalone SVG of `diagram` keeps the plain `arrow` id.
+- The `diagram` command with `--json` and `-o` writes the SVG file and prints the JSON summary; an existing destination still refuses with exit code 2.
+
 ## [0.28.0] - 2026-12-22
 
 ### Added

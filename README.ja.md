@@ -1,4 +1,4 @@
-# Sieve Notes v0.28.0
+# Sieve Notes v0.29.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -303,6 +303,17 @@ B -->|yes| C(Done)
 B -->|no| D[Retry]
 D --> A
 ```
+
+数式の変換（`--math mathml`）は、対応する記法を広げました。記号と括弧、
+書体のコマンド（`\mathcal`・`\mathfrak`・`\boldsymbol` など。固定の
+Unicode の表で置き換えます）、アクセントと線、構造（`\binom`・
+`\dfrac`・`\underbrace`・`\xrightarrow`・`\overset`、`{n \choose k}` の
+中置の分数）、`array`・`split`・`gather` の環境、式番号（`\tag`）、同じ
+数式の中の `\newcommand` の置き換えです。描けなかった式は従来どおり
+コードのままで残り、`diagnose --checks math` がノート・行・理由・
+コマンドの名前を報告します。MathML を使えない画面のために、
+`latex_to_unicode` が簡単な式を Unicode の文字列にします。
+`docs/math.md` にコマンドの表があります。
 
 ```console
 $ sieve-notes tags examples/vault_tags
