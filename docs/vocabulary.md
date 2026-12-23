@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.30.0 are limited to the
+The words that appear in the output of Sieve Notes 0.31.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -568,7 +568,8 @@ The ` ```mermaid ` fence renders under a closed subset; see
   `unsupported_encoding`, `too_large`, `unreadable`, `invalid_option`.
 - The fixed human words (Japanese and English, `--lang ja|en`): the
   `aria-label` of the SVG (`ノード N、線 M の図` /
-  `diagram with N nodes and M edges`) and the one line under a figure
+  `diagram with N nodes and M edges`, `ガントチャート` / `Gantt chart`,
+  `ER図` / `ER diagram`) and the one line under a figure
   with notices (`N 行は描いていません` / `N line(s) are not drawn`).
 - The marker id of the figure SVGs: the per-document number in document
   order (`arrow-1`, `arrow-2`, ...); the standalone `diagram` SVG keeps
@@ -632,5 +633,47 @@ under a closed notation; see `docs/diagrams.md`.
 - The return values of `render_chart`: the keys `svg`, `notices`,
   `errors`, `series` and `points`; `find_chart_blocks` returns `index`,
   `start`, `end` and `body`. `render_mermaid` answers the state diagrams
-  with the `nodes`/`edges` shape and the pie charts with the
-  `series`/`points` shape.
+  with the `nodes`/`edges` shape, the pie charts with the
+  `series`/`points` shape, the gantt charts with the `sections`/`tasks`
+  shape and the ER diagrams with the `entities`/`relations` shape.
+
+## Gantt and ER words (0.31.0, closed sets)
+
+The ` ```mermaid ` fence draws the gantt charts and the ER diagrams
+under two closed subsets; see `docs/diagrams.md`.
+
+- The gantt tags (exactly three): `done`, `active`, `crit`; the tags
+  outside the list (e.g. `milestone`, `vert`) ride the notice
+  `unsupported_tag` and the task draws as the plain task.
+- The gantt directive heads that ride the notice
+  `unsupported_directive` (exactly nine): `axisFormat`, `tickInterval`,
+  `excludes`, `includes`, `todayMarker`, `weekday`, `weekend`,
+  `inclusiveEndDates`, `topAxis`.
+- The gantt error words (exactly nine, no SVG): `missing_header`,
+  `unsupported_date_format`, `bad_task`, `bad_date`, `bad_duration`,
+  `unknown_id`, `duplicate_id`, `no_tasks`, `too_large`.
+- The gantt notice words (exactly three, the render continues):
+  `unsupported_directive`, `unsupported_click`, `unsupported_tag`.
+- The gantt limits: 100 tasks, 20 sections, 2000 days of the whole
+  period, 60 characters for one name (the title, a section, a task, an
+  id). The day widths ride the period (16, 8, 4, 2 per day) and the
+  ticks sit 7, 14, 28 or 56 days apart.
+- The ER directions (exactly five): `tb`, `td`, `lr`, `rl`, `bt` (`tb`
+  reads as `td`; the default is `lr`).
+- The ER error words (exactly eight, no SVG): `missing_header`,
+  `bad_direction`, `bad_entity`, `bad_relation`, `bad_cardinality`,
+  `unclosed_block`, `bad_attribute`, `too_large`.
+- The ER notice words (exactly five, the render continues):
+  `unsupported_style`, `unsupported_click`, `unsupported_directive`,
+  `unsupported_attribute_comment`, `self_loop_skipped`.
+- The ER cardinality pairs (exactly four on one side): `||`, `|o`, `}o`,
+  `}|` on the left and `||`, `o|`, `o{`, `|{` on the right; the line
+  rides `--` (solid) or `..` (dotted, `stroke-dasharray="4 3"`).
+- The ER limits: 100 entities, 200 relations, 50 attributes of one
+  entity, 60 characters for one name, label, type or key text.
+- The fixed classes of the two SVGs: `gantt-grid`, `gantt-section`,
+  `gantt-label`, `task` (with `task-done`, `task-active`, `task-crit`)
+  and `node entity`, `entity-name`, `entity-attr`, `edge`,
+  `edge-label`; the two SVGs carry no marker and no `id`.
+- The `--json` counts of `diagram`: the gantt answers `sections` and
+  `tasks`, the ER diagram answers `entities` and `relations`.

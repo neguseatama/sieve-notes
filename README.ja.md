@@ -1,4 +1,4 @@
-# Sieve Notes v0.30.0
+# Sieve Notes v0.31.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -291,9 +291,12 @@ note.md
 SVG として描けます。閉じたフローチャートの記法は 5 つのノードの形・
 ラベルつきの 6 つの線・連鎖・`&` の束ね・5 つの向きを担い、閉じた状態
 遷移図の記法は同じ配置で状態と開始と終了とラベルつきの遷移を描き、
-mermaid の円グラフは chart 側の描き方に乗ります。chart の囲みは自分の
-記法で棒・折れ線・円を描き（1-2-5 の目盛り・固定の 8 色・凡例）、同じ
-入力は常に同じバイトに描かれ、囲みのコード自身は変わりません。
+mermaid の円グラフは chart 側の描き方に乗ります。閉じたガントの記法は
+計画のタスクの棒を描き（1 日の幅は全体の期間で決まり、セクションの色は
+固定の巡回に乗り、タグがクラスを担います）、閉じた ER 図の記法は同じ
+層の配置で実体の箱と関係の線をカラスの足つきで描きます。chart の囲みは
+自分の記法で棒・折れ線・円を描き（1-2-5 の目盛り・固定の 8 色・凡例）、
+同じ入力は常に同じバイトに描かれ、囲みのコード自身は変わりません。
 `diagram note.md` が 1 つのブロックを標準出力に描き、`--diagrams` が
 3 つの書き出しの囲みを `<figure class="diagram">` に置き換え（描けない
 囲みは従来どおりのコードのまま）、`diagnose --checks mermaid` と
@@ -314,6 +317,27 @@ stateDiagram-v2
 Idle --> Running : start
 Running --> Idle : stop
 Running --> [*]
+```
+
+```mermaid
+gantt
+title Plan
+dateFormat YYYY-MM-DD
+section A
+Design :a1, 2026-01-05, 5d
+Build :after a1, 7d
+section B
+Test :crit, 2026-01-20, 3d
+```
+
+```mermaid
+erDiagram
+CUSTOMER ||--o{ ORDER : places
+ORDER ||--|{ ITEM : contains
+CUSTOMER {
+string name
+int id PK
+}
 ```
 
 ```chart

@@ -1,4 +1,4 @@
-# Sieve Notes v0.30.0
+# Sieve Notes v0.31.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -370,15 +370,19 @@ node shapes, the six link forms with their labels, the chains, the `&`
 groups and the five directions; the closed state diagram subset draws
 the states, the start and the end and the labeled transitions through
 the same placement, and the mermaid pie rides the chart renderer. The
-chart fence draws the bar, the line and the pie charts in its own
-notation (the 1-2-5 ticks, the fixed eight colors, the legend); the
-same input always renders to the same bytes, and the fence itself never
-changes. `diagram note.md` shows one block on the standard output,
-`--diagrams` replaces the fences of the three exports with
-`<figure class="diagram">` (a fence the subsets cannot draw keeps the
-plain code form), and `diagnose --checks mermaid` and `--checks chart`
-report the closed words of the lines they skip. The example figures of
-`docs/diagrams.md`:
+closed gantt subset draws the task bars of a plan (the day width rides
+the whole period, the section colors ride the fixed cycle, the tags
+carry the classes) and the closed ER subset draws the entity boxes and
+the relation lines with the crow's foot ends through the same layered
+placement. The chart fence draws the bar, the line and the pie charts
+in its own notation (the 1-2-5 ticks, the fixed eight colors, the
+legend); the same input always renders to the same bytes, and the
+fence itself never changes. `diagram note.md` shows one block on the
+standard output, `--diagrams` replaces the fences of the three exports
+with `<figure class="diagram">` (a fence the subsets cannot draw keeps
+the plain code form), and `diagnose --checks mermaid` and
+`--checks chart` report the closed words of the lines they skip. The
+example figures of `docs/diagrams.md`:
 
 ```mermaid
 flowchart LR
@@ -394,6 +398,27 @@ stateDiagram-v2
 Idle --> Running : start
 Running --> Idle : stop
 Running --> [*]
+```
+
+```mermaid
+gantt
+title Plan
+dateFormat YYYY-MM-DD
+section A
+Design :a1, 2026-01-05, 5d
+Build :after a1, 7d
+section B
+Test :crit, 2026-01-20, 3d
+```
+
+```mermaid
+erDiagram
+CUSTOMER ||--o{ ORDER : places
+ORDER ||--|{ ITEM : contains
+CUSTOMER {
+string name
+int id PK
+}
 ```
 
 ```chart
