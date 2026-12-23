@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.28.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.29.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -128,7 +128,7 @@ import zipfile
 from math import isqrt
 from pathlib import Path
 
-__version__ = "0.28.0"
+__version__ = "0.29.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -152,7 +152,7 @@ FINDING_KINDS = ("broken_link", "ambiguous_link", "fragment_missing",
                  "duplicate_note_content", "property_missing_required",
                  "property_type_mismatch", "property_value_not_allowed",
                  "property_key_variant", "mermaid_syntax_error",
-                 "mermaid_unsupported")
+                 "mermaid_unsupported", "math_not_rendered")
 LINK_REASONS = ("no_such_note", "no_such_attachment", "empty_target",
                 "no_such_block_id", "heading_missing", "block_id_missing",
                 "several_notes", "several_attachments",
@@ -210,7 +210,8 @@ RECOVERY_REJECTS = ("recovery_inside_vault",)
 RENAME_ERROR_WORDS = ("not_found", "case_only", "target_exists")
 
 # ---- 0.10.0: the markdown-checks, tasks and export-html vocabulary
-DIAGNOSE_CHECKS = ("markdown", "attachments", "duplicates", "mermaid")
+DIAGNOSE_CHECKS = ("markdown", "attachments", "duplicates", "mermaid",
+                   "math")
 TASK_KINDS = ("open", "done", "other")
 EXPORT_HTML_ON_EXISTS = ("error", "overwrite", "alias")
 EXPORT_HTML_ERROR_WORDS = ("input_not_found", "not_a_directory",
@@ -2996,7 +2997,7 @@ def _self_check():
             if again_back["output_text"].encode("utf-8") != \
                     back["output_text"].encode("utf-8"):
                 return 1, "P2 fixed point mismatch"
-            for words, expected in ((FINDING_KINDS, 18), (LINK_REASONS, 9),
+            for words, expected in ((FINDING_KINDS, 19), (LINK_REASONS, 9),
                                     (NOTE_DIFF_STATES, 4),
                                     (ROUND_TRIP_RESULTS, 2),
                                     (ACTION_WORDS, 5),
@@ -3269,7 +3270,7 @@ def _self_check():
                 return 1, f"reply quote types {qtypes}"
             # ---- 0.10.0: the markdown-checks, tasks and export-html
             # vocabulary counts, plus one tasks count and one html render
-            for words, expected in ((DIAGNOSE_CHECKS, 4),
+            for words, expected in ((DIAGNOSE_CHECKS, 5),
                                     (TASK_KINDS, 3),
                                     (EXPORT_HTML_ON_EXISTS, 3),
                                     (EXPORT_HTML_ERROR_WORDS, 5)):
@@ -3417,6 +3418,83 @@ def _self_check():
                 if b'<figure class="diagram">' in plain or \
                         b'language-mermaid' not in plain:
                     return 1, "export diagrams off"
+            # ---- 0.29.0: the wider math set (the closed words, the
+            # design values and the per-document diagram marker ids)
+            for words, expected in (
+                    (MATHML_REASON_WORDS, 5),
+                    (MATH_FINDING_KINDS, 1),
+                    (MATH_FONT_COMMANDS, 7),
+                    (MATH_ACCENT_COMMANDS, 7),
+                    (MATH_STRUCTURE_COMMANDS, 30),
+                    (MATH_SYMBOL_COMMANDS, 21),
+                    (MATH_FORM_COMMANDS, 8),
+                    (MATH_FENCE_COMMANDS, 8),
+                    (MATH_REFUSED_COMMANDS, 13),
+                    (MATH_REFUSED_ENVS, 1),
+                    (MATH_EXTRA_ENVS, 5),
+                    (DIAGNOSE_CHECKS, 5)):
+                if len(words) != expected or len(set(words)) != expected:
+                    return 1, f"vocabulary {words[0]}"
+            for style, table in MATH_ALNUM_TABLES.items():
+                if len(set(table.values())) != len(table):
+                    return 1, f"math table {style}"
+            for latex, char in (
+                    ("\\boldsymbol{\\alpha}", "\U0001d736"),
+                    ("\\mathcal{L}", "\u2112"),
+                    ("\\mathcal{A}", "\U0001d49c"),
+                    ("\\mathfrak{g}", "\U0001d524"),
+                    ("\\mathit{x}", "\U0001d465"),
+                    ("\\mathsf{A}", "\U0001d5a0"),
+                    ("\\mathtt{x}", "\U0001d6a1")):
+                drawn = latex_to_mathml(latex)
+                if drawn["state"] != "rendered" or \
+                        char not in drawn["mathml"]:
+                    return 1, f"math font {latex}"
+            refused = latex_to_mathml("\\foobar{x}")
+            if refused["reason"] != "unsupported_command" or \
+                    refused["command"] != "foobar":
+                return 1, "math command name"
+            env_fail = latex_to_mathml("\\begin{CD}\\A\\to\\B\\end{CD}")
+            if env_fail["reason"] != "unsupported_environment" or \
+                    env_fail["command"] != "CD":
+                return 1, "math environment name"
+            loop = latex_to_mathml("\\newcommand{\\a}{\\a} \\a")
+            if loop["reason"] != "macro_recursion":
+                return 1, "math macro_recursion"
+            defined = latex_to_mathml("\\newcommand{\\R}{\\mathbb{R}} \\R")
+            if defined["state"] != "rendered" or \
+                    "\u211d" not in defined["mathml"]:
+                return 1, "math newcommand"
+            unic = latex_to_unicode("\\alpha+\\beta")
+            if unic != {"text": "\u03b1+\u03b2", "state": "converted"}:
+                return 1, "latex_to_unicode"
+            if latex_to_unicode("\\frac{a+b}{c}")["state"] != "not_converted":
+                return 1, "latex_to_unicode partial"
+            first_svg = render_mermaid("flowchart LR\nA --> B\n",
+                                       marker_id="arrow-1")["svg"]
+            second_svg = render_mermaid("flowchart LR\nA --> B\n",
+                                        marker_id="arrow-2")["svg"]
+            if 'id="arrow-1"' not in first_svg or \
+                    'url(#arrow-1)' not in first_svg or \
+                    'id="arrow-2"' not in second_svg or \
+                    'id="arrow"' in first_svg:
+                return 1, "diagram marker ids"
+            write_vault_files(root, {
+                "two-diagrams.md": (
+                    "```mermaid\nflowchart TD\nA --> B\n```\n"
+                    "\nmore\n\n```mermaid\nflowchart LR\nC --> D\n```\n"),
+            })
+            with tempfile.TemporaryDirectory() as hd:
+                out_root = Path(hd)
+                exp3 = export_html(str(root), "two-diagrams.md",
+                                   str(out_root), diagrams=True)
+                if exp3.get("error"):
+                    return 1, "export two diagrams"
+                page2 = (out_root / "two-diagrams.html").read_bytes()
+                if page2.count(b'id="arrow-1"') != 1 or \
+                        page2.count(b'id="arrow-2"') != 1 or \
+                        b'url(#arrow)' in page2:
+                    return 1, "diagram marker ids export"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -5225,14 +5303,16 @@ def _mermaid_parse(text):
     return st
 
 
-def render_mermaid(text, lang="ja"):
+def render_mermaid(text, lang="ja", marker_id="arrow"):
     """Render one mermaid code text under the closed subset.
 
     Returns {"svg", "notices", "errors", "nodes", "edges"}: the `svg`
     is None when an error word stopped the render, `notices` and
     `errors` carry the closed words with the 1-based line inside the
     code, and `nodes`/`edges` are the counts.  `lang` is `ja` or `en`
-    and picks the fixed words of the SVG label."""
+    and picks the fixed words of the SVG label.  `marker_id` names the
+    arrow marker the SVG defines and references (the exports pass the
+    per-document number, the standalone SVG keeps the default)."""
     if lang not in MERMAID_LANGS:
         raise ValueError("unknown language")
     st = _mermaid_parse(text)
@@ -5240,7 +5320,7 @@ def render_mermaid(text, lang="ja"):
               "nodes": len(st.nodes), "edges": len(st.edges)}
     if st.errors:
         return result
-    result["svg"] = _mermaid_svg(st, lang)
+    result["svg"] = _mermaid_svg(st, lang, marker_id)
     return result
 
 
@@ -5577,7 +5657,7 @@ def _mermaid_text_element(lines, cx, cy, cls=None):
     return opened + "".join(spans) + "</text>"
 
 
-def _mermaid_svg(st, lang):
+def _mermaid_svg(st, lang, marker_id="arrow"):
     """The deterministic SVG of one parsed diagram (the classes stay
     fixed: `node`, `edge`, `edge-label`; the colors ride `currentColor`
     and the coordinates carry one decimal)."""
@@ -5603,11 +5683,12 @@ def _mermaid_svg(st, lang):
                            % (len(st.nodes), len(st.edges)),
                            with_quote=True))]
     out.append("<defs>")
-    out.append('<marker id="arrow" viewBox="0.0 0.0 8.0 8.0" refX="8.0" '
+    out.append('<marker id="%s" viewBox="0.0 0.0 8.0 8.0" refX="8.0" '
                'refY="4.0" markerWidth="8.0" markerHeight="8.0" '
                'orient="auto">'
                '<path d="M0.0 0.0 L8.0 4.0 L0.0 8.0 Z" '
-               'fill="currentColor"/></marker>')
+               'fill="currentColor"/></marker>'
+               % _html_escape(marker_id, with_quote=True))
     out.append("</defs>")
     for edge, run in zip(st.edges, points):
         d = "M%s %s" % (_m1(run[0][0]), _m1(run[0][1]))
@@ -5620,7 +5701,8 @@ def _mermaid_svg(st, lang):
         if edge["style"] == "dotted":
             attrs.append(' stroke-dasharray="4 3"')
         if edge["arrow"]:
-            attrs.append(' marker-end="url(#arrow)"')
+            attrs.append(' marker-end="url(#%s)"'
+                         % _html_escape(marker_id, with_quote=True))
         out.append("".join(attrs) + "/>")
         if edge["label"]:
             mid = _mermaid_polyline_mid(run)
@@ -5648,14 +5730,14 @@ def _fence_info_word(first_line):
     return info[0] if info else ""
 
 
-def _mermaid_figure(node, lang):
+def _mermaid_figure(node, lang, marker_id="arrow"):
     """One ` ```mermaid ` fence as the `<figure class="diagram">` that
     carries the inline SVG (and, with notices, the one fixed line under
     it).  Returns None when an error word stops the render, so the
     caller keeps the plain code form."""
     inner = node["lines"][1:-1] if len(node["lines"]) >= 2 else []
     result = render_mermaid("\n".join(inner),
-                            "en" if lang == "en" else "ja")
+                            "en" if lang == "en" else "ja", marker_id)
     if result["errors"]:
         return None
     figure = ['<figure class="diagram">', result["svg"].rstrip("\n")]
@@ -5776,6 +5858,11 @@ def _run_diagram_command(rest, fmt):
                 "notices": len(result["notices"]),
                 "errors": len(result["errors"]),
                 "nodes": result["nodes"], "edges": result["edges"]}
+        # 0.29.0: the output path rides along the JSON form too (the
+        # SVG file is written when the block drew, the summary stays on
+        # the standard output)
+        if out_path is not None and result["svg"] is not None:
+            Path(out_path).write_bytes(result["svg"].encode("utf-8"))
         _write_out(_dump_json(data))
     elif result["svg"] is not None:
         if out_path is not None:
@@ -6506,6 +6593,8 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
         active_kinds.extend(PROP_FINDING_KINDS)
     if "mermaid" in checks:
         active_kinds.extend(MERMAID_FINDING_KINDS)
+    if "math" in checks:
+        active_kinds.extend(MATH_FINDING_KINDS)
     files, excluded_dirs, symlink_skipped, symlink_rels = _walk_vault(
         root, include_hidden_dirs)
     truncated = []
@@ -6600,6 +6689,11 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
             if "lines" not in note:
                 continue
             findings.extend(_mermaid_check_findings(note))
+    if "math" in checks:
+        for note in vault.notes:
+            if "lines" not in note:
+                continue
+            findings.extend(_math_check_findings(note))
     if attachments_check:
         refs = _referenced_attachments(vault)
         for rel in sorted(refs):
@@ -6642,6 +6736,85 @@ def _mermaid_check_findings(note):
                         "line": block["start"] + notice["line"],
                         "kind": "mermaid_unsupported",
                         "name": notice["kind"]})
+    return out
+
+
+_MATH_CODE_SPAN_RE = re.compile(r"`[^`]*`")
+
+
+def _inline_math_findings(note, lineno, line):
+    """The `math_not_rendered` findings of the inline math of one line:
+    the code spans and the hidden pairs mask away first, then the
+    `$$...$$` and the `$...$` pairs follow the same boundary rules the
+    inline renderer runs (no blank at the edges, no digit right after
+    the closing dollar)."""
+    work = _MATH_CODE_SPAN_RE.sub(lambda m: " " * len(m.group(0)), line)
+    work = _PERCENT_PAIR_RE.sub(lambda m: " " * len(m.group(0)), work)
+    spans = []
+    i = 0
+    n = len(work)
+    while i < n:
+        if work.startswith("$$", i):
+            close = work.find("$$", i + 2)
+            if close == -1:
+                i += 2
+                continue
+            if work[i + 2:close].strip():
+                spans.append(work[i + 2:close])
+            i = close + 2
+            continue
+        if work[i] == "$":
+            j = work.find("$", i + 1)
+            if j == -1:
+                i += 1
+                continue
+            if j == i + 1 or work[i + 1] in " \t" or work[j - 1] in " \t" \
+                    or (j + 1 < n and work[j + 1].isdigit()):
+                i += 1
+                continue
+            spans.append(work[i + 1:j])
+            i = j + 1
+        else:
+            i += 1
+    out = []
+    for inner in spans:
+        r = latex_to_mathml(inner)
+        if r["state"] != "rendered":
+            out.append({"note": note["rel"], "line": lineno,
+                        "kind": "math_not_rendered",
+                        "reason": r["reason"], "command": r["command"]})
+    return out
+
+
+def _math_check_findings(note):
+    """The math findings of one note.
+
+    One `math_not_rendered` finding per display and inline math
+    expression `latex_to_mathml` cannot render; the finding carries the
+    note, the note line, the reason and the command name (the body of
+    the expression is not reported).  The verbatim ranges
+    (frontmatter, code, comment, html) and the display-math lines stay
+    out of the inline scan."""
+    text = "\n".join(note["lines"])
+    out = []
+    covered = set()
+    nodes, _lines = _parse_document(text)
+    for node in nodes:
+        if node["type"] in ("frontmatter", "code", "comment", "html"):
+            covered.update(range(node["start"], node["end"] + 1))
+        elif node["type"] == "math":
+            covered.update(range(node["start"], node["end"] + 1))
+            inner = _display_math_latex(node["lines"])
+            r = latex_to_mathml(inner, display=True)
+            if r["state"] != "rendered":
+                out.append({"note": note["rel"], "line": node["start"],
+                            "kind": "math_not_rendered",
+                            "reason": r["reason"], "command": r["command"]})
+    lines = _normalize_text(text).split("\n")
+    for idx, line in enumerate(lines, 1):
+        if idx in covered:
+            continue
+        out.extend(_inline_math_findings(note, idx, line))
     return out
 
 
@@ -11893,7 +12066,8 @@ class _HtmlInlineCtx:
                  "embed_chain", "embed_expand_counts", "skip_attachments",
                  "attachments_skipped", "embed_counter", "embed_id_prefix",
                  "block_anchors", "block_markers", "highlight_lang",
-                 "highlight_stats", "diagrams", "diagram_lang")
+                 "highlight_stats", "diagrams", "diagram_lang",
+                 "diagram_seq")
 
     def __init__(self, vault, selection, heading_ids, image_exts,
                  aliases=False, link_ext=".html", embeds="keep",
@@ -11926,6 +12100,9 @@ class _HtmlInlineCtx:
         # fences render to the inline SVG) and the word language
         self.diagrams = False
         self.diagram_lang = "ja"
+        # 0.29.0: the per-document diagram count (the marker ids of the
+        # figures stay unique inside one document: arrow-1, arrow-2, ...)
+        self.diagram_seq = 0
         self.link_counts = {s: 0 for s in EXPORT_SITE_LINK_STATES}
         self.embed_counts = {s: 0 for s in EXPORT_SITE_EMBED_STATES}
         self.embed_expand_counts = {
@@ -12475,7 +12652,8 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None,
                     else:
                         if math_stats is not None:
                             math_stats["not_rendered"] += 1
-                            math_stats["reasons"][r["reason"]] += 1
+                            math_stats["reasons"][r["reason"]] = \
+                                math_stats["reasons"].get(r["reason"], 0) + 1
                         out.append('<code class="math">' +
                                    _html_escape(text[i:close + 2]) +
                                    "</code>")
@@ -12511,7 +12689,8 @@ def _html_inline(text, ctx=None, math="raw", math_stats=None,
                     else:
                         if math_stats is not None:
                             math_stats["not_rendered"] += 1
-                            math_stats["reasons"][r["reason"]] += 1
+                            math_stats["reasons"][r["reason"]] = \
+                                math_stats["reasons"].get(r["reason"], 0) + 1
                         out.append('<code class="math">' +
                                    _html_escape(text[i:j + 1]) +
                                    "</code>")
@@ -13231,8 +13410,18 @@ _LATEX_SYMBOLS = {
     "emptyset": "\u2205", "varnothing": "\u2205",
     "forall": "\u2200", "exists": "\u2203",
     "ldots": "\u2026", "cdots": "\u22ef",
+    # 0.29.0: the wider relation and arrow symbols
+    "circ": "\u2218", "mapsto": "\u21a6", "perp": "\u22a5",
+    "parallel": "\u2225", "angle": "\u2220", "ll": "\u226a",
+    "gg": "\u226b", "simeq": "\u2243", "cong": "\u2245",
+    "propto": "\u221d", "therefore": "\u2234", "because": "\u2235",
+    "vdots": "\u22ee", "ddots": "\u22f1",
 }
 _LATEX_MI_SYMBOLS = {"infty": "\u221e", "partial": "\u2202", "nabla": "\u2207"}
+# 0.29.0: the letters that ride as names (an `<mi>` element each)
+_LATEX_MI_MORE = {"Re": "\u211c", "Im": "\u2111", "ell": "\u2113",
+                  "hbar": "\u210f", "aleph": "\u2135",
+                  "imath": "\u0131", "jmath": "\u0237"}
 _LATEX_FUNCS = frozenset([
     "sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan",
     "sinh", "cosh", "tanh", "log", "ln", "exp", "lim", "max", "min", "sup",
@@ -13243,14 +13432,22 @@ _LATEX_BIGOPS = {
 _LATEX_LIMITS = frozenset([
     "sum", "prod", "lim", "max", "min", "sup", "inf", "bigcup", "bigcap"])
 _LATEX_ACCENTS = {"hat": "^", "bar": "\u00af", "overline": "\u00af",
-                   "vec": "\u2192", "tilde": "~"}
+                   "vec": "\u2192", "tilde": "~",
+                   # 0.29.0: the wider accents (the wide forms draw the
+                   # same mark the base form carries)
+                   "dot": "\u02d9", "ddot": "\u00a8",
+                   "widehat": "^", "widetilde": "~",
+                   "overrightarrow": "\u2192",
+                   "overleftarrow": "\u2190"}
 _LATEX_SPACES = {",": "0.1667em", ":": "0.2222em", ";": "0.2778em",
                   " ": "0.25em",
                   "quad": "1em", "qquad": "2em"}
 _LATEX_MATHBB = {"C": "\u2102", "H": "\u210d", "N": "\u2115", "P": "\u2119",
                   "Q": "\u211a", "R": "\u211d", "Z": "\u2124"}
 _LATEX_ENVS = frozenset([
-    "matrix", "pmatrix", "bmatrix", "vmatrix", "cases", "aligned"])
+    "matrix", "pmatrix", "bmatrix", "vmatrix", "cases", "aligned",
+    # 0.29.0: the wider environments
+    "array", "split", "gather", "gathered", "Bmatrix"])
 _LATEX_FENCE = {
     "(": "(", ")": ")", "[": "[", "]": "]",
     "\\{": "{", "\\}": "}", "|": "|", "\\|": "\u2016",
@@ -13259,19 +13456,258 @@ _LATEX_FENCE = {
 # carry (non-stretching); the `\left`/`\right` fences keep their own
 # stretchy form
 _LATEX_BRACE_CMDS = {"lbrace": "{", "rbrace": "}"}
+# 0.29.0: the floor, ceiling and angle fence commands (the same
+# non-stretching `<mo>` form the brace commands carry) and the fences the
+# `\left`/`\right` pair accepts
+_LATEX_FENCE_CMDS = {"langle": "\u27e8", "rangle": "\u27e9",
+                     "lfloor": "\u230a", "rfloor": "\u230b",
+                     "lceil": "\u2308", "rceil": "\u2309",
+                     "lVert": "\u2016", "rVert": "\u2016"}
+_LATEX_LEFT_FENCES = {"langle": "\u27e8", "rangle": "\u27e9",
+                      "lfloor": "\u230a", "rfloor": "\u230b",
+                      "lceil": "\u2308", "rceil": "\u2309",
+                      "lVert": "\u2016", "rVert": "\u2016",
+                      "lbrace": "{", "rbrace": "}"}
+# the single fence characters that may follow the backslash of `\left`
+# or `\right` before a named fence
+_LATEX_LEFT_FENCE_CHARS = {"{": "{", "}": "}", "|": "\u2016"}
+# ---- 0.29.0: the wider math vocabulary (closed sets, see docs/math.md)
+MATH_FONT_COMMANDS = ("mathit", "mathsf", "mathtt", "boldsymbol",
+                      "mathcal", "mathscr", "mathfrak")
+MATH_FONT_TABLES = {"mathit": "mathit", "boldsymbol": "boldsymbol",
+                    "mathsf": "mathsf", "mathtt": "mathtt",
+                    "mathcal": "script", "mathscr": "script",
+                    "mathfrak": "fraktur"}
+MATH_ACCENT_COMMANDS = ("dot", "ddot", "underline", "widehat",
+                        "widetilde", "overrightarrow", "overleftarrow")
+MATH_STRUCTURE_COMMANDS = ("dfrac", "tfrac", "binom", "dbinom", "tbinom",
+                           "choose", "over", "atop", "overset", "underset",
+                           "stackrel", "underbrace", "overbrace", "substack",
+                           "xrightarrow", "xleftarrow", "limits", "nolimits",
+                           "mathop", "displaystyle", "textstyle", "phantom",
+                           "hspace", "bmod", "pmod", "pod", "tag",
+                           "newcommand", "renewcommand", "not")
+MATH_SYMBOL_COMMANDS = ("circ", "ell", "hbar", "aleph", "mapsto", "perp",
+                        "parallel", "angle", "ll", "gg", "simeq", "cong",
+                        "propto", "therefore", "because", "Re", "Im",
+                        "vdots", "ddots", "imath", "jmath")
+MATH_FORM_COMMANDS = ("frac", "sqrt", "text", "operatorname", "left",
+                      "right", "begin", "end")
+MATH_FENCE_COMMANDS = ("langle", "rangle", "lfloor", "rfloor",
+                       "lceil", "rceil", "lVert", "rVert")
+MATH_REFUSED_COMMANDS = ("color", "textcolor", "colorbox", "href", "url",
+                         "cancel", "bcancel", "sout", "boxed", "fbox",
+                         "includegraphics", "verb", "require")
+MATH_REFUSED_ENVS = ("CD",)
+MATH_EXTRA_ENVS = ("array", "split", "gather", "gathered", "Bmatrix")
+MATH_FINDING_KINDS = ("math_not_rendered",)
+# the fixed letter tables of the mathematical alphanumerics (the blocks
+# the font commands map onto; the letterlike exceptions ride the same
+# table: the script capitals the letterlike forms carry, the fraktur
+# capitals and the italic small h)
+MATH_ALNUM_TABLES = {
+    "mathit": {
+        "\u0041": "\U0001D434", "\u0042": "\U0001D435", "\u0043": "\U0001D436",
+        "\u0044": "\U0001D437", "\u0045": "\U0001D438", "\u0046": "\U0001D439",
+        "\u0047": "\U0001D43A", "\u0048": "\U0001D43B", "\u0049": "\U0001D43C",
+        "\u004A": "\U0001D43D", "\u004B": "\U0001D43E", "\u004C": "\U0001D43F",
+        "\u004D": "\U0001D440", "\u004E": "\U0001D441", "\u004F": "\U0001D442",
+        "\u0050": "\U0001D443", "\u0051": "\U0001D444", "\u0052": "\U0001D445",
+        "\u0053": "\U0001D446", "\u0054": "\U0001D447", "\u0055": "\U0001D448",
+        "\u0056": "\U0001D449", "\u0057": "\U0001D44A", "\u0058": "\U0001D44B",
+        "\u0059": "\U0001D44C", "\u005A": "\U0001D44D", "\u0061": "\U0001D44E",
+        "\u0062": "\U0001D44F", "\u0063": "\U0001D450", "\u0064": "\U0001D451",
+        "\u0065": "\U0001D452", "\u0066": "\U0001D453", "\u0067": "\U0001D454",
+        "\u0068": "\U0000210E", "\u0069": "\U0001D456", "\u006A": "\U0001D457",
+        "\u006B": "\U0001D458", "\u006C": "\U0001D459", "\u006D": "\U0001D45A",
+        "\u006E": "\U0001D45B", "\u006F": "\U0001D45C", "\u0070": "\U0001D45D",
+        "\u0071": "\U0001D45E", "\u0072": "\U0001D45F", "\u0073": "\U0001D460",
+        "\u0074": "\U0001D461", "\u0075": "\U0001D462", "\u0076": "\U0001D463",
+        "\u0077": "\U0001D464", "\u0078": "\U0001D465", "\u0079": "\U0001D466",
+        "\u007A": "\U0001D467", "\u0393": "\U0001D6E3", "\u0394": "\U0001D6E4",
+        "\u0398": "\U0001D6E5", "\u039B": "\U0001D6E7", "\u039E": "\U0001D6E9",
+        "\u03A0": "\U0001D6EB", "\u03A3": "\U0001D6EC", "\u03A5": "\U0001D6EE",
+        "\u03A6": "\U0001D6EF", "\u03A8": "\U0001D6F0", "\u03A9": "\U0001D6F1",
+        "\u03B1": "\U0001D6FC", "\u03B2": "\U0001D6FD", "\u03B3": "\U0001D6FE",
+        "\u03B4": "\U0001D6FF", "\u03B5": "\U0001D700", "\u03B6": "\U0001D701",
+        "\u03B7": "\U0001D702", "\u03B8": "\U0001D703", "\u03B9": "\U0001D704",
+        "\u03BA": "\U0001D705", "\u03BB": "\U0001D706", "\u03BC": "\U0001D707",
+        "\u03BD": "\U0001D708", "\u03BE": "\U0001D709", "\u03C0": "\U0001D70B",
+        "\u03C1": "\U0001D70C", "\u03C2": "\U0001D70D", "\u03C3": "\U0001D70E",
+        "\u03C4": "\U0001D70F", "\u03C5": "\U0001D710", "\u03C6": "\U0001D711",
+        "\u03C7": "\U0001D712", "\u03C8": "\U0001D713", "\u03C9": "\U0001D714",
+        "\u03D1": "\U0001D717", "\u03D5": "\U0001D719", "\u03D6": "\U0001D71B",
+        "\u03F1": "\U0001D71A",
+    },
+    "boldsymbol": {
+        "\u0041": "\U0001D468", "\u0042": "\U0001D469", "\u0043": "\U0001D46A",
+        "\u0044": "\U0001D46B", "\u0045": "\U0001D46C", "\u0046": "\U0001D46D",
+        "\u0047": "\U0001D46E", "\u0048": "\U0001D46F", "\u0049": "\U0001D470",
+        "\u004A": "\U0001D471", "\u004B": "\U0001D472", "\u004C": "\U0001D473",
+        "\u004D": "\U0001D474", "\u004E": "\U0001D475", "\u004F": "\U0001D476",
+        "\u0050": "\U0001D477", "\u0051": "\U0001D478", "\u0052": "\U0001D479",
+        "\u0053": "\U0001D47A", "\u0054": "\U0001D47B", "\u0055": "\U0001D47C",
+        "\u0056": "\U0001D47D", "\u0057": "\U0001D47E", "\u0058": "\U0001D47F",
+        "\u0059": "\U0001D480", "\u005A": "\U0001D481", "\u0061": "\U0001D482",
+        "\u0062": "\U0001D483", "\u0063": "\U0001D484", "\u0064": "\U0001D485",
+        "\u0065": "\U0001D486", "\u0066": "\U0001D487", "\u0067": "\U0001D488",
+        "\u0068": "\U0001D489", "\u0069": "\U0001D48A", "\u006A": "\U0001D48B",
+        "\u006B": "\U0001D48C", "\u006C": "\U0001D48D", "\u006D": "\U0001D48E",
+        "\u006E": "\U0001D48F", "\u006F": "\U0001D490", "\u0070": "\U0001D491",
+        "\u0071": "\U0001D492", "\u0072": "\U0001D493", "\u0073": "\U0001D494",
+        "\u0074": "\U0001D495", "\u0075": "\U0001D496", "\u0076": "\U0001D497",
+        "\u0077": "\U0001D498", "\u0078": "\U0001D499", "\u0079": "\U0001D49A",
+        "\u007A": "\U0001D49B", "\u0393": "\U0001D71D", "\u0394": "\U0001D71E",
+        "\u0398": "\U0001D71F", "\u039B": "\U0001D721", "\u039E": "\U0001D723",
+        "\u03A0": "\U0001D725", "\u03A3": "\U0001D726", "\u03A5": "\U0001D728",
+        "\u03A6": "\U0001D729", "\u03A8": "\U0001D72A", "\u03A9": "\U0001D72B",
+        "\u03B1": "\U0001D736", "\u03B2": "\U0001D737", "\u03B3": "\U0001D738",
+        "\u03B4": "\U0001D739", "\u03B5": "\U0001D73A", "\u03B6": "\U0001D73B",
+        "\u03B7": "\U0001D73C", "\u03B8": "\U0001D73D", "\u03B9": "\U0001D73E",
+        "\u03BA": "\U0001D73F", "\u03BB": "\U0001D740", "\u03BC": "\U0001D741",
+        "\u03BD": "\U0001D742", "\u03BE": "\U0001D743", "\u03C0": "\U0001D745",
+        "\u03C1": "\U0001D746", "\u03C2": "\U0001D747", "\u03C3": "\U0001D748",
+        "\u03C4": "\U0001D749", "\u03C5": "\U0001D74A", "\u03C6": "\U0001D74B",
+        "\u03C7": "\U0001D74C", "\u03C8": "\U0001D74D", "\u03C9": "\U0001D74E",
+        "\u03D1": "\U0001D751", "\u03D5": "\U0001D753", "\u03D6": "\U0001D755",
+        "\u03F1": "\U0001D754",
+    },
+    "mathsf": {
+        "\u0041": "\U0001D5A0", "\u0042": "\U0001D5A1", "\u0043": "\U0001D5A2",
+        "\u0044": "\U0001D5A3", "\u0045": "\U0001D5A4", "\u0046": "\U0001D5A5",
+        "\u0047": "\U0001D5A6", "\u0048": "\U0001D5A7", "\u0049": "\U0001D5A8",
+        "\u004A": "\U0001D5A9", "\u004B": "\U0001D5AA", "\u004C": "\U0001D5AB",
+        "\u004D": "\U0001D5AC", "\u004E": "\U0001D5AD", "\u004F": "\U0001D5AE",
+        "\u0050": "\U0001D5AF", "\u0051": "\U0001D5B0", "\u0052": "\U0001D5B1",
+        "\u0053": "\U0001D5B2", "\u0054": "\U0001D5B3", "\u0055": "\U0001D5B4",
+        "\u0056": "\U0001D5B5", "\u0057": "\U0001D5B6", "\u0058": "\U0001D5B7",
+        "\u0059": "\U0001D5B8", "\u005A": "\U0001D5B9", "\u0061": "\U0001D5BA",
+        "\u0062": "\U0001D5BB", "\u0063": "\U0001D5BC", "\u0064": "\U0001D5BD",
+        "\u0065": "\U0001D5BE", "\u0066": "\U0001D5BF", "\u0067": "\U0001D5C0",
+        "\u0068": "\U0001D5C1", "\u0069": "\U0001D5C2", "\u006A": "\U0001D5C3",
+        "\u006B": "\U0001D5C4", "\u006C": "\U0001D5C5", "\u006D": "\U0001D5C6",
+        "\u006E": "\U0001D5C7", "\u006F": "\U0001D5C8", "\u0070": "\U0001D5C9",
+        "\u0071": "\U0001D5CA", "\u0072": "\U0001D5CB", "\u0073": "\U0001D5CC",
+        "\u0074": "\U0001D5CD", "\u0075": "\U0001D5CE", "\u0076": "\U0001D5CF",
+        "\u0077": "\U0001D5D0", "\u0078": "\U0001D5D1", "\u0079": "\U0001D5D2",
+        "\u007A": "\U0001D5D3",
+    },
+    "mathtt": {
+        "\u0030": "\U0001D7F6", "\u0031": "\U0001D7F7", "\u0032": "\U0001D7F8",
+        "\u0033": "\U0001D7F9", "\u0034": "\U0001D7FA", "\u0035": "\U0001D7FB",
+        "\u0036": "\U0001D7FC", "\u0037": "\U0001D7FD", "\u0038": "\U0001D7FE",
+        "\u0039": "\U0001D7FF", "\u0041": "\U0001D670", "\u0042": "\U0001D671",
+        "\u0043": "\U0001D672", "\u0044": "\U0001D673", "\u0045": "\U0001D674",
+        "\u0046": "\U0001D675", "\u0047": "\U0001D676", "\u0048": "\U0001D677",
+        "\u0049": "\U0001D678", "\u004A": "\U0001D679", "\u004B": "\U0001D67A",
+        "\u004C": "\U0001D67B", "\u004D": "\U0001D67C", "\u004E": "\U0001D67D",
+        "\u004F": "\U0001D67E", "\u0050": "\U0001D67F", "\u0051": "\U0001D680",
+        "\u0052": "\U0001D681", "\u0053": "\U0001D682", "\u0054": "\U0001D683",
+        "\u0055": "\U0001D684", "\u0056": "\U0001D685", "\u0057": "\U0001D686",
+        "\u0058": "\U0001D687", "\u0059": "\U0001D688", "\u005A": "\U0001D689",
+        "\u0061": "\U0001D68A", "\u0062": "\U0001D68B", "\u0063": "\U0001D68C",
+        "\u0064": "\U0001D68D", "\u0065": "\U0001D68E", "\u0066": "\U0001D68F",
+        "\u0067": "\U0001D690", "\u0068": "\U0001D691", "\u0069": "\U0001D692",
+        "\u006A": "\U0001D693", "\u006B": "\U0001D694", "\u006C": "\U0001D695",
+        "\u006D": "\U0001D696", "\u006E": "\U0001D697", "\u006F": "\U0001D698",
+        "\u0070": "\U0001D699", "\u0071": "\U0001D69A", "\u0072": "\U0001D69B",
+        "\u0073": "\U0001D69C", "\u0074": "\U0001D69D", "\u0075": "\U0001D69E",
+        "\u0076": "\U0001D69F", "\u0077": "\U0001D6A0", "\u0078": "\U0001D6A1",
+        "\u0079": "\U0001D6A2", "\u007A": "\U0001D6A3",
+    },
+    "script": {
+        "\u0041": "\U0001D49C", "\u0042": "\U0000212C", "\u0043": "\U0001D49E",
+        "\u0044": "\U0001D49F", "\u0045": "\U00002130", "\u0046": "\U00002131",
+        "\u0047": "\U0001D4A2", "\u0048": "\U0000210B", "\u0049": "\U00002110",
+        "\u004A": "\U0001D4A5", "\u004B": "\U0001D4A6", "\u004C": "\U00002112",
+        "\u004D": "\U00002133", "\u004E": "\U0001D4A9", "\u004F": "\U0001D4AA",
+        "\u0050": "\U0001D4AB", "\u0051": "\U0001D4AC", "\u0052": "\U0000211B",
+        "\u0053": "\U0001D4AE", "\u0054": "\U0001D4AF", "\u0055": "\U0001D4B0",
+        "\u0056": "\U0001D4B1", "\u0057": "\U0001D4B2", "\u0058": "\U0001D4B3",
+        "\u0059": "\U0001D4B4", "\u005A": "\U0001D4B5", "\u0061": "\U0001D4B6",
+        "\u0062": "\U0001D4B7", "\u0063": "\U0001D4B8", "\u0064": "\U0001D4B9",
+        "\u0065": "\U0000212F", "\u0066": "\U0001D4BB", "\u0067": "\U0000210A",
+        "\u0068": "\U0001D4BD", "\u0069": "\U0001D4BE", "\u006A": "\U0001D4BF",
+        "\u006B": "\U0001D4C0", "\u006C": "\U0001D4C1", "\u006D": "\U0001D4C2",
+        "\u006E": "\U0001D4C3", "\u006F": "\U00002134", "\u0070": "\U0001D4C5",
+        "\u0071": "\U0001D4C6", "\u0072": "\U0001D4C7", "\u0073": "\U0001D4C8",
+        "\u0074": "\U0001D4C9", "\u0075": "\U0001D4CA", "\u0076": "\U0001D4CB",
+        "\u0077": "\U0001D4CC", "\u0078": "\U0001D4CD", "\u0079": "\U0001D4CE",
+        "\u007A": "\U0001D4CF",
+    },
+    "fraktur": {
+        "\u0041": "\U0001D504", "\u0042": "\U0001D505", "\u0043": "\U0000212D",
+        "\u0044": "\U0001D507", "\u0045": "\U0001D508", "\u0046": "\U0001D509",
+        "\u0047": "\U0001D50A", "\u0048": "\U0000210C", "\u0049": "\U00002111",
+        "\u004A": "\U0001D50D", "\u004B": "\U0001D50E", "\u004C": "\U0001D50F",
+        "\u004D": "\U0001D510", "\u004E": "\U0001D511", "\u004F": "\U0001D512",
+        "\u0050": "\U0001D513", "\u0051": "\U0001D514", "\u0052": "\U0000211C",
+        "\u0053": "\U0001D516", "\u0054": "\U0001D517", "\u0055": "\U0001D518",
+        "\u0056": "\U0001D519", "\u0057": "\U0001D51A", "\u0058": "\U0001D51B",
+        "\u0059": "\U0001D51C", "\u005A": "\U00002128", "\u0061": "\U0001D51E",
+        "\u0062": "\U0001D51F", "\u0063": "\U0001D520", "\u0064": "\U0001D521",
+        "\u0065": "\U0001D522", "\u0066": "\U0001D523", "\u0067": "\U0001D524",
+        "\u0068": "\U0001D525", "\u0069": "\U0001D526", "\u006A": "\U0001D527",
+        "\u006B": "\U0001D528", "\u006C": "\U0001D529", "\u006D": "\U0001D52A",
+        "\u006E": "\U0001D52B", "\u006F": "\U0001D52C", "\u0070": "\U0001D52D",
+        "\u0071": "\U0001D52E", "\u0072": "\U0001D52F", "\u0073": "\U0001D530",
+        "\u0074": "\U0001D531", "\u0075": "\U0001D532", "\u0076": "\U0001D533",
+        "\u0077": "\U0001D534", "\u0078": "\U0001D535", "\u0079": "\U0001D536",
+        "\u007A": "\U0001D537",
+    },
+}
+
+
+
+def _substitute_macro_body(body, args):
+    """One pass of the `#n` substitution of a macro body (a `##` is the
+    literal `#`; a number beyond the argument list keeps its `#`)."""
+    out = []
+    i = 0
+    while i < len(body):
+        c = body[i]
+        if c == "#" and i + 1 < len(body):
+            nxt = body[i + 1]
+            if nxt == "#":
+                out.append("#")
+                i += 2
+                continue
+            if nxt.isdigit() and nxt != "0" and int(nxt) <= len(args):
+                out.append(args[int(nxt) - 1])
+                i += 2
+                continue
+            out.append("#")
+            i += 1
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def _latex_text_escape(text):
+    """The escape the text elements (`mtext`) carry."""
+    return (text.replace("&", "&amp;").replace("<", "&lt;")
+            .replace(">", "&gt;"))
 
 
 class _LatexError(Exception):
-    def __init__(self, reason):
+    def __init__(self, reason, command=None):
         super().__init__(reason)
         self.reason = reason
+        self.command = command
 
 
 class _LatexParser:
-    def __init__(self, text):
+    def __init__(self, text, macros=None, macro_stack=None):
         self.t = text
         self.p = 0
         self.n = len(text)
+        # 0.29.0: the `\newcommand` definitions of one formula (the
+        # same dict rides the sub-parses, so a definition made at the
+        # top is visible inside the environments) and the expansion
+        # stack the recursion guard reads
+        self.macros = macros if macros is not None else {}
+        self.macro_stack = macro_stack if macro_stack is not None else []
 
     def parse(self):
         s = self.t.strip()
@@ -13283,6 +13719,105 @@ class _LatexParser:
         while self.p < self.n and self.t[self.p] in " \t\n\r":
             self.p += 1
 
+    def _peek_name(self):
+        """The command name the parser sits at (without consuming), or
+        None when the next token is not a named command."""
+        if self.p + 1 < self.n and self.t[self.p] == "\\":
+            j = self.p + 1
+            name = ""
+            while j < self.n and self.t[j].isalpha():
+                name += self.t[j]
+                j += 1
+            if name:
+                return name
+        return None
+
+    def _join_group_head(self, out):
+        """The elements collected so far as one element (the infix
+        numerator and the tagged formula); the list is emptied."""
+        elems = [e for e in out if e is not None]
+        out.clear()
+        if not elems:
+            return "<mrow></mrow>"
+        if len(elems) == 1:
+            return elems[0]
+        return "<mrow>" + "".join(elems) + "</mrow>"
+
+    def _forced_supsub(self, base, is_lim):
+        r"""The sub/superscripts that follow the base, with the limits
+        placement the `\limits`/`\nolimits` pair forces."""
+        self._sk()
+        subs = []
+        while self.p < self.n and self.t[self.p] in "^_":
+            is_sup = self.t[self.p] == "^"
+            self.p += 1
+            self._sk()
+            subs.append((is_sup, self._arg()))
+        if not subs:
+            return base
+        sub_a = sup_a = None
+        for is_sup, a in subs:
+            if is_sup:
+                sup_a = a
+            else:
+                sub_a = a
+        if is_lim:
+            if sub_a and sup_a:
+                return "<munderover>%s%s%s</munderover>" % (base, sub_a, sup_a)
+            if sub_a:
+                return "<munder>%s%s</munder>" % (base, sub_a)
+            return "<mover>%s%s</mover>" % (base, sup_a)
+        if sub_a and sup_a:
+            return "<msubsup>%s%s%s</msubsup>" % (base, sub_a, sup_a)
+        if sub_a:
+            return "<msub>%s%s</msub>" % (base, sub_a)
+        return "<msup>%s%s</msup>" % (base, sup_a)
+
+    def _infix_pre(self, pre, out, stop):
+        """The infix and scope commands the group loop answers before
+        the plain command dispatch (`\\over`, `\\choose`, `\\tag`, the
+        style switches, the limits placement).  True when handled."""
+        if pre in ("over", "atop", "choose"):
+            self.p += 1 + len(pre)
+            num = self._join_group_head(out)
+            den = self._arg()
+            if pre == "choose":
+                out.append('<mrow><mo fence="true" stretchy="true">(</mo>'
+                           '<mfrac linethickness="0">%s%s</mfrac>'
+                           '<mo fence="true" stretchy="true">)</mo></mrow>'
+                           % (num, den))
+            elif pre == "over":
+                out.append("<mfrac>%s%s</mfrac>" % (num, den))
+            else:
+                out.append('<mfrac linethickness="0">%s%s</mfrac>'
+                           % (num, den))
+            return True
+        if pre == "tag":
+            self.p += 4
+            formula = self._join_group_head(out)
+            tag_text = self._raw_group()
+            out.append('<mtable><mtr><mtd>%s</mtd><mtd><mtext>(%s)</mtext>'
+                       '</mtd></mtr></mtable>'
+                       % (formula, _latex_text_escape(tag_text)))
+            return True
+        if pre in ("displaystyle", "textstyle"):
+            self.p += 1 + len(pre)
+            rest = self._grp(stop)
+            body = rest[0] if len(rest) == 1 else (
+                "<mrow>" + "".join(rest) + "</mrow>" if rest
+                else "<mrow></mrow>")
+            out.append('<mstyle displaystyle="%s">%s</mstyle>'
+                       % ("true" if pre == "displaystyle" else "false",
+                          body))
+            return True
+        if pre in ("limits", "nolimits"):
+            self.p += 1 + len(pre)
+            if out and out[-1] is not None:
+                base = out.pop()
+                out.append(self._forced_supsub(base, pre == "limits"))
+            return True
+        return False
+
     def _grp(self, stop):
         out = []
         while self.p < self.n:
@@ -13293,6 +13828,9 @@ class _LatexParser:
             if stop is not None and c == stop:
                 break
             if c == "\\":
+                pre = self._peek_name()
+                if pre is not None and self._infix_pre(pre, out, stop):
+                    continue
                 el = self._cmd()
                 if el is not None:
                     out.append(el)
@@ -13410,6 +13948,71 @@ class _LatexParser:
                             out.append("<msup>%s%s</msup>" % (base, sup_a))
         return [e for e in out if e is not None]
 
+    def _raw_group(self):
+        """The raw text of one braced group (the escapes keep their
+        braces); the parser moves past the closing brace."""
+        self._sk()
+        if self.p >= self.n or self.t[self.p] != "{":
+            raise _LatexError("unbalanced")
+        depth = 0
+        i = self.p
+        start = self.p + 1
+        while i < self.n:
+            c = self.t[i]
+            if c == "\\":
+                i += 2
+                continue
+            if c == "{":
+                depth += 1
+            elif c == "}":
+                depth -= 1
+                if depth == 0:
+                    body = self.t[start:i]
+                    self.p = i + 1
+                    return body
+            i += 1
+        raise _LatexError("unbalanced")
+
+    def _parse_fragment(self, text, extra_stack=None):
+        """One text the caller extracted (an optional argument, a
+        substack row, a macro body) as one element; the macros and the
+        expansion stack ride along (`extra_stack` pushes one name)."""
+        stack = self.macro_stack
+        if extra_stack is not None:
+            stack = stack + [extra_stack]
+        sub = _LatexParser(text, self.macros, stack)
+        els = sub.parse()
+        if not els:
+            return "<mrow></mrow>"
+        return els[0] if len(els) == 1 else "<mrow>" + "".join(els) + "</mrow>"
+
+    def _expand_macro(self, name):
+        """One user macro call: the arguments ride the raw text, the
+        body re-parses with the definition on the stack (a definition
+        that expands itself stops with `macro_recursion`)."""
+        n_args, body = self.macros[name]
+        args = []
+        for _ in range(n_args):
+            self._sk()
+            if self.p >= self.n:
+                raise _LatexError("unbalanced")
+            c = self.t[self.p]
+            if c == "{":
+                args.append(self._raw_group())
+            elif c == "\\":
+                m = re.match(r"\\[A-Za-z]+|\\.", self.t[self.p:])
+                if not m:
+                    raise _LatexError("unbalanced")
+                args.append(m.group(0))
+                self.p += len(m.group(0))
+            else:
+                args.append(c)
+                self.p += 1
+        if name in self.macro_stack:
+            raise _LatexError("macro_recursion")
+        expanded = _substitute_macro_body(body, args)
+        return self._parse_fragment(expanded, extra_stack=name)
+
     def _arg(self):
         self._sk()
         if self.p >= self.n:
@@ -13456,12 +14059,23 @@ class _LatexParser:
             c = self.t[self.p]
             self.p += 1
             return ('<mo fence="true" stretchy="false">%s</mo>' % c)
+        # 0.29.0: the negative thin space and the double bar
+        if self.t[self.p] == "!":
+            self.p += 1
+            return '<mspace width="-0.1667em"></mspace>'
+        if self.t[self.p] == "|":
+            self.p += 1
+            return '<mo fence="true" stretchy="false">\u2016</mo>'
         name = ""
         while self.p < self.n and self.t[self.p].isalpha():
             name += self.t[self.p]
             self.p += 1
         if not name:
             raise _LatexError("unsupported_command")
+        # 0.29.0: the definitions `\newcommand` made ride first (the
+        # same formula only; `\renewcommand` overwrites)
+        if name in self.macros:
+            return self._expand_macro(name)
         if name in _LATEX_GREEK:
             return "<mi>%s</mi>" % _LATEX_GREEK[name]
         if name in _LATEX_SYMBOLS:
@@ -13469,14 +14083,36 @@ class _LatexParser:
         if name in _LATEX_BRACE_CMDS:
             return ('<mo fence="true" stretchy="false">%s</mo>'
                     % _LATEX_BRACE_CMDS[name])
+        if name in _LATEX_FENCE_CMDS:
+            return ('<mo fence="true" stretchy="false">%s</mo>'
+                    % _LATEX_FENCE_CMDS[name])
         if name in _LATEX_MI_SYMBOLS:
             return "<mi>%s</mi>" % _LATEX_MI_SYMBOLS[name]
+        if name in _LATEX_MI_MORE:
+            return "<mi>%s</mi>" % _LATEX_MI_MORE[name]
         if name in _LATEX_FUNCS:
             return '<mi mathvariant="normal">%s</mi>' % name
         if name in _LATEX_BIGOPS:
             return "<mo>%s</mo>" % _LATEX_BIGOPS[name]
+        if name == "not":
+            return self._parse_not()
         if name == "frac":
             return "<mfrac>%s%s</mfrac>" % (self._arg(), self._arg())
+        if name in ("dfrac", "tfrac"):
+            # 0.29.0: the display and the text style of the same fraction
+            return ('<mstyle displaystyle="%s"><mfrac>%s%s</mfrac></mstyle>'
+                    % ("true" if name == "dfrac" else "false",
+                       self._arg(), self._arg()))
+        if name in ("binom", "dbinom", "tbinom"):
+            top = self._arg()
+            bottom = self._arg()
+            form = ('<mfrac linethickness="0">%s%s</mfrac>' % (top, bottom))
+            inner = ('<mrow><mo fence="true" stretchy="true">(</mo>%s'
+                     '<mo fence="true" stretchy="true">)</mo></mrow>' % form)
+            if name == "binom":
+                return inner
+            return ('<mstyle displaystyle="%s">%s</mstyle>'
+                    % ("true" if name == "dbinom" else "false", inner))
         if name == "sqrt":
             self._sk()
             if self.p < self.n and self.t[self.p] == "[":
@@ -13488,10 +14124,95 @@ class _LatexParser:
                 if self.p >= self.n:
                     raise _LatexError("unbalanced")
                 self.p += 1
-                ie = _LatexParser(idx).parse()
+                ie = _LatexParser(idx, self.macros,
+                                  self.macro_stack).parse()
                 i = ie[0] if len(ie) == 1 else "<mrow>" + "".join(ie) + "</mrow>"
                 return "<mroot>%s%s</mroot>" % (self._arg(), i)
             return "<msqrt>%s</msqrt>" % self._arg()
+        if name in ("underbrace", "overbrace"):
+            inner = self._arg()
+            brace = "\u23df" if name == "underbrace" else "\u23de"
+            if name == "underbrace":
+                base = "<munder>%s<mo>%s</mo></munder>" % (inner, brace)
+            else:
+                base = "<mover>%s<mo>%s</mo></mover>" % (inner, brace)
+            # the script the brace carries nests around it (the label
+            # rides under the underbrace, over the overbrace)
+            self._sk()
+            marks = []
+            while self.p < self.n and self.t[self.p] in "^_":
+                is_sup = self.t[self.p] == "^"
+                self.p += 1
+                self._sk()
+                marks.append((is_sup, self._arg()))
+            sub_a = sup_a = None
+            for is_sup, a in marks:
+                if is_sup:
+                    sup_a = a
+                else:
+                    sub_a = a
+            if name == "underbrace":
+                if sub_a:
+                    base = "<munder>%s%s</munder>" % (base, sub_a)
+                if sup_a:
+                    base = "<mover>%s%s</mover>" % (base, sup_a)
+            else:
+                if sup_a:
+                    base = "<mover>%s%s</mover>" % (base, sup_a)
+                if sub_a:
+                    base = "<munder>%s%s</munder>" % (base, sub_a)
+            return base
+        if name in ("overset", "underset", "stackrel"):
+            first = self._arg()
+            second = self._arg()
+            if name == "underset":
+                return "<munder>%s%s</munder>" % (second, first)
+            return "<mover>%s%s</mover>" % (second, first)
+        if name in ("xrightarrow", "xleftarrow"):
+            arrow = "\u2192" if name == "xrightarrow" else "\u2190"
+            below = None
+            self._sk()
+            if self.p < self.n and self.t[self.p] == "[":
+                close = self.t.find("]", self.p)
+                if close == -1:
+                    raise _LatexError("unbalanced")
+                below = self._parse_fragment(self.t[self.p + 1:close])
+                self.p = close + 1
+            above = self._arg()
+            op = '<mo stretchy="true">%s</mo>' % arrow
+            if below is not None:
+                return "<munderover>%s%s%s</munderover>" % (op, below, above)
+            return "<mover>%s%s</mover>" % (op, above)
+        if name == "substack":
+            body = self._raw_group()
+            rows = re.split(r"\\\\", body)
+            trs = []
+            for rr in rows:
+                trs.append("<mtr><mtd>%s</mtd></mtr>"
+                           % self._parse_fragment(rr))
+            return '<mtable columnalign="center">%s</mtable>' % "".join(trs)
+        if name == "phantom":
+            return "<mphantom>%s</mphantom>" % self._arg()
+        if name == "mathop":
+            # 0.29.0: the operator class rides transparently (the
+            # elements carry the same content)
+            return self._arg()
+        if name == "hspace":
+            dim = self._raw_group().strip()
+            if re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)"
+                            r"(?:em|ex|px|pt|mm|cm|in|mu)", dim):
+                return '<mspace width="%s"></mspace>' % dim
+            raise _LatexError("unsupported_command", "hspace")
+        if name == "bmod":
+            return "<mo>mod</mo>"
+        if name in ("pmod", "pod"):
+            inner = self._arg()
+            body = ("<mo>mod</mo>"
+                    '<mspace width="0.2222em"></mspace>' + inner)
+            if name == "pod":
+                body = inner
+            return ('<mrow><mo fence="true" stretchy="false">(</mo>%s'
+                    '<mo fence="true" stretchy="false">)</mo></mrow>' % body)
         if name == "text":
             if self.p >= self.n or self.t[self.p] != "{":
                 raise _LatexError("unbalanced")
@@ -13544,6 +14265,8 @@ class _LatexParser:
             raise _LatexError("unbalanced")
         if name in _LATEX_ACCENTS:
             return '<mover accent="true">%s<mo>%s</mo></mover>' % (self._arg(), _LATEX_ACCENTS[name])
+        if name == "underline":
+            return "<munder>%s<mo>_</mo></munder>" % self._arg()
         if name == "mathrm":
             a = self._arg()
             m = re.match(r"<(?:mi|mrow)[^>]*>(.*)</(?:mi|mrow)>", a, re.S)
@@ -13552,6 +14275,14 @@ class _LatexParser:
             a = self._arg()
             m = re.match(r"<(?:mi|mrow)[^>]*>(.*)</(?:mi|mrow)>", a, re.S)
             inner = m.group(1) if m else a
+            # 0.29.0: the group the braces add may hold several `<mi>`
+            # children (the letters ride one after the other)
+            if inner.startswith("<"):
+                parts = re.findall(r"<mi>([^<]*)</mi>", inner)
+                if parts and "".join(parts) == re.sub(r"<[^>]*>", "", inner):
+                    inner = "".join(parts)
+                else:
+                    raise _LatexError("unsupported_command", "mathbb")
             r = ""
             for ch in inner:
                 if ch in _LATEX_MATHBB:
@@ -13559,20 +14290,125 @@ class _LatexParser:
                 elif ch.isalpha() and ch.isupper():
                     r += ch
                 else:
-                    raise _LatexError("unsupported_command")
+                    raise _LatexError("unsupported_command", "mathbb")
             return "<mi>%s</mi>" % r
         if name == "mathbf":
             a = self._arg()
             m = re.match(r"<(?:mi|mrow)[^>]*>(.*)</(?:mi|mrow)>", a, re.S)
             inner = m.group(1) if m else a
             return '<mi mathvariant="bold">%s</mi>' % inner
+        if name in MATH_FONT_COMMANDS:
+            table = MATH_ALNUM_TABLES[MATH_FONT_TABLES[name]]
+            kind, text_body = self._font_arg_text(name)
+            mapped = ""
+            for ch in text_body:
+                if ch not in table:
+                    raise _LatexError("unsupported_command", name)
+                mapped += table[ch]
+            return "<%s>%s</%s>" % (kind, mapped, kind)
         if name in _LATEX_SPACES:
             return '<mspace width="%s"></mspace>' % _LATEX_SPACES[name]
+        if name in ("newcommand", "renewcommand"):
+            return self._define_macro(name)
         if name == "begin":
             return self._env()
         if name == "end":
             raise _LatexError("unbalanced")
-        raise _LatexError("unsupported_command")
+        raise _LatexError("unsupported_command", name)
+
+    def _font_arg_text(self, cmd):
+        """The letters of one font-command argument: the argument
+        element must be a run of `<mi>` (or `<mn>`) children; the run
+        maps onto the fixed table as a whole."""
+        a = self._arg()
+        while True:
+            m = re.fullmatch(r"<mrow>(.*)</mrow>", a, re.S)
+            if not m:
+                break
+            a = m.group(1)
+        parts = []
+        i = 0
+        while i < len(a):
+            m = re.match(r"<(mi|mn)>([^<]*)</\1>", a[i:])
+            if not m:
+                raise _LatexError("unsupported_command", cmd)
+            parts.append((m.group(1), m.group(2)))
+            i += m.end()
+        if not parts or len({k for k, _ in parts}) != 1:
+            raise _LatexError("unsupported_command", cmd)
+        return parts[0][0], "".join(t for _, t in parts)
+
+    def _parse_not(self):
+        """The `\\not` overlay: the relation symbol right after carries
+        the combining solidus (`\\not=` is the same `≠` the `\\ne`
+        command draws)."""
+        self._sk()
+        if self.p >= self.n:
+            raise _LatexError("unbalanced")
+        if self.t[self.p] == "\\":
+            m = re.match(r"\\([A-Za-z]+)", self.t[self.p:])
+            if not m:
+                raise _LatexError("unsupported_command", "not")
+            target = m.group(1)
+            self.p += m.end()
+            ch = _LATEX_SYMBOLS.get(target)
+            if ch is None:
+                ch = _LATEX_GREEK.get(target)
+            if ch is None:
+                ch = _LATEX_MI_SYMBOLS.get(target)
+            if ch is None:
+                raise _LatexError("unsupported_command", "not")
+        else:
+            ch = self.t[self.p]
+            self.p += 1
+            if ch not in "=<>+-":
+                raise _LatexError("unsupported_command", "not")
+        if ch == "=":
+            return "<mo>\u2260</mo>"
+        if ch == "\u2208":
+            return "<mo>\u2209</mo>"
+        return "<mo>%s\u0338</mo>" % _latex_text_escape(ch)
+
+    def _define_macro(self, name):
+        """The `\\newcommand`/`\\renewcommand` definition: the name, the
+        argument count (0 to 9) and the body text ride this formula
+        only; the optional default of the first argument is not part of
+        the closed set."""
+        self._sk()
+        if self.p >= self.n:
+            raise _LatexError("unbalanced")
+        c = self.t[self.p]
+        if c == "{":
+            raw = self._raw_group().strip()
+            m = re.fullmatch(r"\\([A-Za-z]+)", raw)
+            if not m:
+                raise _LatexError("unsupported_command", name)
+            macro = m.group(1)
+        elif c == "\\":
+            m = re.match(r"\\([A-Za-z]+)", self.t[self.p:])
+            if not m:
+                raise _LatexError("unsupported_command", name)
+            macro = m.group(1)
+            self.p += m.end()
+        else:
+            raise _LatexError("unbalanced")
+        self._sk()
+        n_args = 0
+        if self.p < self.n and self.t[self.p] == "[":
+            close = self.t.find("]", self.p)
+            if close == -1:
+                raise _LatexError("unbalanced")
+            count = self.t[self.p + 1:close].strip()
+            if not count.isdigit() or not 1 <= int(count) <= 9:
+                raise _LatexError("unsupported_command", name)
+            n_args = int(count)
+            self.p = close + 1
+        self._sk()
+        if self.p < self.n and self.t[self.p] == "[":
+            raise _LatexError("unsupported_command", name)
+        body = self._raw_group()
+        self.macros[macro] = (n_args, body)
+        return None
 
     def _env(self):
         self._sk()
@@ -13592,7 +14428,26 @@ class _LatexParser:
             if self.p < self.n:
                 self.p += 1
         if env not in _LATEX_ENVS:
-            raise _LatexError("unsupported_environment")
+            raise _LatexError("unsupported_environment", env)
+        # 0.29.0: the array column spec (the `l` `c` `r` letters; the
+        # vertical bars stay as written but draw nothing)
+        cols = None
+        if env == "array":
+            self._sk()
+            if self.p >= self.n or self.t[self.p] != "{":
+                raise _LatexError("unbalanced")
+            spec = self._raw_group()
+            aligns = []
+            for ch in spec:
+                if ch == "|":
+                    continue
+                if ch not in "lcr":
+                    raise _LatexError("unsupported_environment", env)
+                aligns.append({"l": "left", "c": "center",
+                               "r": "right"}[ch])
+            if not aligns:
+                raise _LatexError("unsupported_environment", env)
+            cols = " ".join(aligns)
         bs = self.p
         d = 1
         while self.p < self.n:
@@ -13651,7 +14506,8 @@ class _LatexParser:
             for cell in cells:
                 cell = cell.strip()
                 if cell:
-                    ce = _LatexParser(cell).parse()
+                    ce = _LatexParser(cell, self.macros,
+                                      self.macro_stack).parse()
                     if len(ce) == 0:
                         parsed.append("<mtd></mtd>")
                     elif len(ce) == 1:
@@ -13661,28 +14517,32 @@ class _LatexParser:
                 else:
                     parsed.append("<mtd></mtd>")
             table_rows.append("<mtr>%s</mtr>" % "".join(parsed))
-        mt = "<mtable>%s</mtable>" % "".join(table_rows)
-        if env == "matrix":
+        table_open = "<mtable>" if cols is None else \
+            '<mtable columnalign="%s">' % cols
+        mt = "%s%s</mtable>" % (table_open, "".join(table_rows))
+        if env in ("matrix", "array"):
             return mt
         if env == "pmatrix":
             return '<mrow><mo fence="true" stretchy="true">(</mo>%s<mo fence="true" stretchy="true">)</mo></mrow>' % mt
-        if env == "bmatrix":
+        if env in ("bmatrix",):
             return '<mrow><mo fence="true" stretchy="true">[</mo>%s<mo fence="true" stretchy="true">]</mo></mrow>' % mt
+        if env == "Bmatrix":
+            return '<mrow><mo fence="true" stretchy="true">{</mo>%s<mo fence="true" stretchy="true">}</mo></mrow>' % mt
         if env == "vmatrix":
             return '<mrow><mo fence="true" stretchy="true">|</mo>%s<mo fence="true" stretchy="true">|</mo></mrow>' % mt
         if env == "cases":
             return '<mrow><mo fence="true" stretchy="true">{</mo><mtable columnalign="left">%s</mtable></mrow>' % "".join(table_rows)
-        if env == "aligned":
+        if env in ("aligned", "split"):
             return '<mrow><mtable columnalign="right left">%s</mtable></mrow>' % "".join(table_rows)
-        raise _LatexError("unsupported_environment")
+        if env in ("gather", "gathered"):
+            return '<mrow><mtable columnalign="center">%s</mtable></mrow>' % "".join(table_rows)
+        raise _LatexError("unsupported_environment", env)
 
     def _parse_left(self):
         """Parse \\left ... \\right ... and return an mrow with fences."""
         self._sk()
-        # Read the opening fence char
+        # Read the opening fence char (the invisible fence returns None)
         open_char = self._read_fence()
-        if open_char is None:
-            raise _LatexError("unbalanced")
         # Parse content until \right
         content = self._grp_stop_at_right()
         if content is None:
@@ -13708,23 +14568,21 @@ class _LatexParser:
             raise _LatexError("unbalanced")
         c = self.t[self.p]
         if c == "\\":
-            # \{ \} \| \langle \rangle
+            # \{ \} \| \langle \rangle \lfloor ... (the named fences and
+            # the three characters the backslash may carry directly)
             self.p += 1
+            if self.p < self.n and self.t[self.p] in _LATEX_LEFT_FENCE_CHARS:
+                fence = _LATEX_LEFT_FENCE_CHARS[self.t[self.p]]
+                self.p += 1
+                return fence
             name = ""
             while self.p < self.n and self.t[self.p].isalpha():
                 name += self.t[self.p]
                 self.p += 1
-            if name == "{":
-                return "{"
-            if name == "}":
-                return "}"
-            if name == "|":
-                return "\u2016"
-            if name == "langle":
-                return "\u27e8"
-            if name == "rangle":
-                return "\u27e9"
-            raise _LatexError("unsupported_command")
+            fence = _LATEX_LEFT_FENCES.get(name)
+            if fence is None:
+                raise _LatexError("unsupported_command")
+            return fence
         if c == ".":
             self.p += 1
             return None  # no fence
@@ -13742,6 +14600,14 @@ class _LatexParser:
                 return out
             c = self.t[self.p]
             if c == "\\":
+                pre = self._peek_name()
+                # the safe subset only: the style switches scope the
+                # rest of a group, which the `\right` scan cannot hand
+                # over
+                if pre is not None and pre not in ("displaystyle",
+                                                   "textstyle") and \
+                        self._infix_pre(pre, out, None):
+                    continue
                 el = self._cmd()
                 if el is not None:
                     out.append(el)
@@ -13833,7 +14699,7 @@ class _LatexParser:
 
 
 MATHML_REASON_WORDS = ("unsupported_command", "unsupported_environment",
-                       "unbalanced", "empty")
+                       "unbalanced", "empty", "macro_recursion")
 
 
 def _new_math_stats():
@@ -13861,17 +14727,22 @@ def _highlight_result(stats):
 def latex_to_mathml(latex, *, display=False):
     """Convert a LaTeX math expression to MathML.
 
-    Returns a dict with keys (sorted): ``mathml`` (string, empty if not
-    rendered), ``reason`` (string or None), ``state`` ("rendered" or
-    "not_rendered"). Standard library only. Deterministic. Pure function.
+    Returns a dict with keys (sorted): ``command`` (the name of the
+    first command or environment that stopped the render, ``None`` for
+    the other reasons), ``mathml`` (string, empty if not rendered),
+    ``reason`` (string or None) and ``state`` ("rendered" or
+    "not_rendered"). Standard library only. Deterministic. Pure
+    function.
     """
     if not latex or not latex.strip():
-        return {"mathml": "", "reason": "empty", "state": "not_rendered"}
+        return {"command": None, "mathml": "", "reason": "empty",
+                "state": "not_rendered"}
     try:
         parser = _LatexParser(latex)
         elements = parser.parse()
         if not elements:
-            return {"mathml": "", "reason": "empty", "state": "not_rendered"}
+            return {"command": None, "mathml": "", "reason": "empty",
+                    "state": "not_rendered"}
         if len(elements) == 1:
             inner = elements[0]
         else:
@@ -13881,15 +14752,248 @@ def latex_to_mathml(latex, *, display=False):
         if display:
             tag += ' display="block"'
         tag += ">"
-        return {"mathml": tag + "<semantics>" + inner +
+        return {"command": None,
+                "mathml": tag + "<semantics>" + inner +
                 '<annotation encoding="application/x-tex">' + esc +
                 "</annotation></semantics></math>",
                 "reason": None, "state": "rendered"}
     except _LatexError as e:
-        return {"mathml": "", "reason": e.reason, "state": "not_rendered"}
-    except Exception:
-        return {"mathml": "", "reason": "unsupported_command",
+        return {"command": e.command, "mathml": "", "reason": e.reason,
                 "state": "not_rendered"}
+    except Exception:
+        return {"command": None, "mathml": "", "reason": "unsupported_command",
+                "state": "not_rendered"}
+
+
+# ---- 0.29.0: the unicode fallback of the simple expressions ---------------
+# the superscript and the subscript characters the digits and a part of
+# the letters carry in Unicode (the letters without a Unicode form stay
+# out of the closed table and stop the conversion)
+_MATH_SUPERSCRIPTS = {
+    "0": "\u2070", "1": "\u00b9", "2": "\u00b2", "3": "\u00b3",
+    "4": "\u2074", "5": "\u2075", "6": "\u2076", "7": "\u2077",
+    "8": "\u2078", "9": "\u2079", "+": "\u207a", "-": "\u207b",
+    "=": "\u207c", "(": "\u207d", ")": "\u207e", "n": "\u207f",
+    "a": "\u1d43", "b": "\u1d47", "c": "\u1d9c", "d": "\u1d48",
+    "e": "\u1d49", "f": "\u1da0", "g": "\u1d4d", "h": "\u02b0",
+    "i": "\u2071", "j": "\u02b2", "k": "\u1d4f", "l": "\u02e1",
+    "m": "\u1d50", "o": "\u1d52", "p": "\u1d56", "r": "\u02b3",
+    "s": "\u02e2", "t": "\u1d57", "u": "\u1d58", "v": "\u1d5b",
+    "w": "\u02b7", "x": "\u02e3", "y": "\u02b8", "z": "\u1dbb",
+}
+_MATH_SUBSCRIPTS = {
+    "0": "\u2080", "1": "\u2081", "2": "\u2082", "3": "\u2083",
+    "4": "\u2084", "5": "\u2085", "6": "\u2086", "7": "\u2087",
+    "8": "\u2088", "9": "\u2089", "+": "\u208a", "-": "\u208b",
+    "=": "\u208c", "(": "\u208d", ")": "\u208e",
+    "a": "\u2090", "e": "\u2091", "h": "\u2095", "i": "\u1d62",
+    "j": "\u2c7c", "k": "\u2096", "l": "\u2097", "m": "\u2098",
+    "n": "\u2099", "o": "\u2092", "p": "\u209a", "r": "\u1d63",
+    "s": "\u209b", "t": "\u209c", "u": "\u1d64", "v": "\u1d65",
+    "x": "\u2093",
+}
+_MATH_UNICODE_PLAIN = "+-=<>/|!':;,.*()[]?"
+# the symbol commands the fallback keeps (the same maps the MathML
+# conversion reads, so one command draws the same character in both)
+_MATH_UNICODE_SYMBOLS = {}
+
+
+class _LatexUnicode:
+    """The converter of the simple expressions: every token must map
+    (one unknown command, one unmappable letter, an environment and a
+    leftover brace alike stop the whole conversion)."""
+
+    def __init__(self, text):
+        self.t = text
+        self.p = 0
+        self.n = len(text)
+
+    def convert(self):
+        out = self._group(None)
+        if out is None:
+            return None
+        return out
+
+    def _sk(self):
+        while self.p < self.n and self.t[self.p] in " \t\n\r":
+            self.p += 1
+
+    def _group(self, stop):
+        parts = []
+        while self.p < self.n:
+            self._sk()
+            if self.p >= self.n:
+                break
+            c = self.t[self.p]
+            if stop is not None and c == stop:
+                break
+            if c == "\\":
+                el = self._cmd()
+                if el is None:
+                    return None
+                if el:
+                    parts.append(el)
+            elif c == "{":
+                self.p += 1
+                inner = self._group("}")
+                if inner is None or inner == "" or self.p >= self.n \
+                        or self.t[self.p] != "}":
+                    return None
+                self.p += 1
+                parts.append(inner)
+            elif c in "^_":
+                script = self._script(c)
+                if script is None or not parts:
+                    return None
+                parts[-1] = parts[-1] + script
+            elif c.isalpha() or c.isdigit() or c in _MATH_UNICODE_PLAIN:
+                parts.append(c)
+                self.p += 1
+            else:
+                return None
+        if stop is not None and (self.p >= self.n or self.t[self.p] != stop):
+            return None
+        return "".join(parts)
+
+    def _script(self, mark):
+        self.p += 1
+        self._sk()
+        if self.p >= self.n:
+            return None
+        table = _MATH_SUPERSCRIPTS if mark == "^" else _MATH_SUBSCRIPTS
+        if self.t[self.p] == "{":
+            self.p += 1
+            inner = self._group("}")
+            if inner is None or inner == "" or self.p >= self.n \
+                    or self.t[self.p] != "}":
+                return None
+            self.p += 1
+            content = inner
+        elif self.t[self.p] == "\\":
+            content = self._cmd()
+            if content is None:
+                return None
+        elif self.t[self.p].isalpha() or self.t[self.p].isdigit():
+            content = self.t[self.p]
+            self.p += 1
+        else:
+            return None
+        out = ""
+        for ch in content:
+            if ch not in table:
+                return None
+            out += table[ch]
+        return out
+
+    def _cmd(self):
+        self.p += 1
+        if self.p >= self.n:
+            return None
+        c = self.t[self.p]
+        if c in ",:; !":
+            self.p += 1
+            return ""
+        name = ""
+        while self.p < self.n and self.t[self.p].isalpha():
+            name += self.t[self.p]
+            self.p += 1
+        if not name:
+            return None
+        if name in _LATEX_GREEK:
+            return _LATEX_GREEK[name]
+        if name in _MATH_UNICODE_SYMBOLS:
+            return _MATH_UNICODE_SYMBOLS[name]
+        if name == "sqrt":
+            self._sk()
+            if self.p < self.n and self.t[self.p] == "[":
+                return None
+            if self.p >= self.n or self.t[self.p] != "{":
+                return None
+            self.p += 1
+            inner = self._group("}")
+            if inner is None or inner == "" or self.p >= self.n \
+                    or self.t[self.p] != "}":
+                return None
+            self.p += 1
+            return "\u221a(" + inner + ")"
+        if name in ("frac", "dfrac", "tfrac"):
+            num = self._one_char_group()
+            den = self._one_char_group()
+            if num is None or den is None:
+                return None
+            return num + "/" + den
+        return None
+
+    def _one_char_group(self):
+        """The content of one braced group when it reduces to exactly
+        one character (the closed `\\frac` rule of the fallback)."""
+        self._sk()
+        if self.p >= self.n or self.t[self.p] != "{":
+            return None
+        self.p += 1
+        inner = self._group("}")
+        if inner is None or len(inner) != 1 or self.p >= self.n \
+                or self.t[self.p] != "}":
+            return None
+        self.p += 1
+        return inner
+
+
+_MATH_UNICODE_SYMBOLS.update(_LATEX_SYMBOLS)
+_MATH_UNICODE_SYMBOLS.update(_LATEX_MI_SYMBOLS)
+_MATH_UNICODE_SYMBOLS.update(_LATEX_MI_MORE)
+
+
+def latex_to_unicode(latex):
+    """Convert a simple LaTeX math expression to the Unicode text (the
+    preview fallback of the surfaces without MathML).
+
+    Returns ``{"text", "state"}`` with ``state`` ``"converted"`` or
+    ``"not_converted"``; a formula that does not convert as a whole
+    returns no text (no partial conversion).  Greek letters, the symbol
+    commands, the superscript/subscript digits and letters, `\\sqrt{..}`
+    and the one-character fractions convert.  Standard library only.
+    Deterministic. Pure function.
+    """
+    if not isinstance(latex, str) or not latex.strip():
+        return {"text": "", "state": "not_converted"}
+    try:
+        text = _LatexUnicode(latex).convert()
+    except Exception:
+        text = None
+    if text is None or not text:
+        return {"text": "", "state": "not_converted"}
+    return {"text": text, "state": "converted"}
+
+
+def _display_math_latex(lines):
+    """The LaTeX body of one display-math node: the `$$` marks of the
+    first and the last line go away (the same split the renderer and
+    the math check run)."""
+    first = lines[0].strip()
+    last = lines[-1].strip()
+    if first == "$$" and last == "$$":
+        inner = "\n".join(lines[1:-1]).strip()
+    elif first.startswith("$$") and last == "$$":
+        inner = (first[2:] + "\n" +
+                 "\n".join(lines[1:-1])).strip()
+        if inner:
+            inner += "\n"
+        if len(lines) > 2:
+            inner += last[:-2]
+        inner = inner.strip()
+    elif first == "$$" and last.endswith("$$"):
+        inner = "\n".join(lines[1:-1]).strip()
+        if inner:
+            inner += "\n"
+        inner += last[:-2].strip()
+    else:
+        # first starts with $$ and last ends with $$
+        inner = (first[2:] + "\n" +
+                 "\n".join(lines[1:-1]) +
+                 ("\n" + last[:-2] if len(lines) > 2 else
+                  last[:-2])).strip()
+    return inner
 
 
 def _html_render_math(node, math="raw", math_stats=None):
@@ -13907,27 +15011,7 @@ def _html_render_math(node, math="raw", math_stats=None):
         if first.startswith("$$") and last.endswith("$$") and \
                 len(first) > 2 or first == "$$":
             # Extract the LaTeX content between the opening and closing $$
-            if first == "$$" and last == "$$":
-                inner = "\n".join(lines[1:-1]).strip()
-            elif first.startswith("$$") and last == "$$":
-                inner = (first[2:] + "\n" +
-                         "\n".join(lines[1:-1])).strip()
-                if inner:
-                    inner += "\n"
-                if len(lines) > 2:
-                    inner += last[:-2]
-                inner = inner.strip()
-            elif first == "$$" and last.endswith("$$"):
-                inner = "\n".join(lines[1:-1]).strip()
-                if inner:
-                    inner += "\n"
-                inner += last[:-2].strip()
-            else:
-                # first starts with $$ and last ends with $$
-                inner = (first[2:] + "\n" +
-                         "\n".join(lines[1:-1]) +
-                         ("\n" + last[:-2] if len(lines) > 2 else
-                          last[:-2])).strip()
+            inner = _display_math_latex(lines)
             r = latex_to_mathml(inner, display=True)
             if r["state"] == "rendered":
                 if math_stats is not None:
@@ -13936,7 +15020,8 @@ def _html_render_math(node, math="raw", math_stats=None):
             else:
                 if math_stats is not None:
                     math_stats["not_rendered"] += 1
-                    math_stats["reasons"][r["reason"]] += 1
+                    math_stats["reasons"][r["reason"]] = \
+                        math_stats["reasons"].get(r["reason"], 0) + 1
                 body = _html_escape(raw, with_quote=True)
                 return ['<pre class="math">%s</pre>' % body]
     body = _html_escape(raw, with_quote=True)
@@ -13953,7 +15038,8 @@ def _html_inline_math_replacement(latex_text, math_stats, display=False):
     else:
         if math_stats is not None:
             math_stats["not_rendered"] += 1
-            math_stats["reasons"][r["reason"]] += 1
+            math_stats["reasons"][r["reason"]] = \
+                math_stats["reasons"].get(r["reason"], 0) + 1
         if display:
             return '<pre class="math">$$%s$$</pre>' % _html_escape(
                 latex_text, with_quote=True)
@@ -14189,7 +15275,11 @@ def render_html_body(text, ctx=None, *, math="raw", math_stats=None,
                 figure = None
                 if ctx is not None and ctx.diagrams and \
                         _fence_info_word(node["lines"][0]) == "mermaid":
-                    figure = _mermaid_figure(node, ctx.diagram_lang)
+                    # 0.29.0: the figure of this document takes the next
+                    # number (the marker id stays unique per document)
+                    ctx.diagram_seq += 1
+                    figure = _mermaid_figure(node, ctx.diagram_lang,
+                                             "arrow-%d" % ctx.diagram_seq)
                 if figure is not None:
                     out.append(figure)
                 else:
@@ -14736,6 +15826,7 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
                                     for n in loaded["notes"]})
     ctx.source_rel = note
     ctx.embed_chain = [note]
+    ctx.diagram_seq = 0
     # 0.28.0: with --diagrams the mermaid fences render to the inline
     # SVG figures (the words follow the export language)
     ctx.diagrams = diagrams
@@ -15255,6 +16346,7 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         ctx.embed_chain = [rel]
         ctx.embed_depth = 0
         ctx.embed_counter = 0
+        ctx.diagram_seq = 0
         if footnotes == "render":
             body_text = _inline_footnote_split(body_text)
             body_text = _footnote_def_split(body_text)
@@ -15958,6 +17050,7 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
         ctx.embed_chain = [rel]
         ctx.embed_depth = 0
         ctx.embed_counter = 0
+        ctx.diagram_seq = 0
         if footnotes == "render":
             body_text = _inline_footnote_split(body_text)
             body_text = _footnote_def_split(body_text)
@@ -16258,6 +17351,10 @@ def _diagnose_text(data) -> str:
         row = f"{finding['note']}:{finding['line']} {finding['kind']}"
         if "name" in finding:
             row += f" {finding['name']}"
+        if "reason" in finding:
+            row += f" {finding['reason']}"
+            if finding.get("command"):
+                row += f" {finding['command']}"
         if "paths" in finding:
             row += " " + ",".join(finding["paths"])
         lines.append(row)
@@ -19168,6 +20265,7 @@ def export_slides(vault, path, out_dir, *, split="hr",
                                     for n in loaded["notes"]})
     ctx.source_rel = path
     ctx.embed_chain = [path]
+    ctx.diagram_seq = 0
     # 0.20.0: the `blk-` anchors of the deck (the self block refs point
     # at the anchors the slides carry)
     _t, _m, _a = _block_marker_strip(body_text)
@@ -19186,6 +20284,7 @@ def export_slides(vault, path, out_dir, *, split="hr",
                                           for n in loaded["notes"]})
     notes_ctx.source_rel = path
     notes_ctx.embed_chain = [path]
+    notes_ctx.diagram_seq = 0
     speaker_sections = []
     slides_with_notes = 0
     note_count = 0
