@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.29.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.30.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -125,10 +125,11 @@ import sys
 import tempfile
 import unicodedata
 import zipfile
-from math import isqrt
+from fractions import Fraction
+from math import ceil, cos, floor, isqrt, radians, sin
 from pathlib import Path
 
-__version__ = "0.29.0"
+__version__ = "0.30.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -152,7 +153,8 @@ FINDING_KINDS = ("broken_link", "ambiguous_link", "fragment_missing",
                  "duplicate_note_content", "property_missing_required",
                  "property_type_mismatch", "property_value_not_allowed",
                  "property_key_variant", "mermaid_syntax_error",
-                 "mermaid_unsupported", "math_not_rendered")
+                 "mermaid_unsupported", "math_not_rendered",
+                 "chart_syntax_error", "chart_unsupported")
 LINK_REASONS = ("no_such_note", "no_such_attachment", "empty_target",
                 "no_such_block_id", "heading_missing", "block_id_missing",
                 "several_notes", "several_attachments",
@@ -211,7 +213,7 @@ RENAME_ERROR_WORDS = ("not_found", "case_only", "target_exists")
 
 # ---- 0.10.0: the markdown-checks, tasks and export-html vocabulary
 DIAGNOSE_CHECKS = ("markdown", "attachments", "duplicates", "mermaid",
-                   "math")
+                   "math", "chart")
 TASK_KINDS = ("open", "done", "other")
 EXPORT_HTML_ON_EXISTS = ("error", "overwrite", "alias")
 EXPORT_HTML_ERROR_WORDS = ("input_not_found", "not_a_directory",
@@ -2997,7 +2999,7 @@ def _self_check():
             if again_back["output_text"].encode("utf-8") != \
                     back["output_text"].encode("utf-8"):
                 return 1, "P2 fixed point mismatch"
-            for words, expected in ((FINDING_KINDS, 19), (LINK_REASONS, 9),
+            for words, expected in ((FINDING_KINDS, 21), (LINK_REASONS, 9),
                                     (NOTE_DIFF_STATES, 4),
                                     (ROUND_TRIP_RESULTS, 2),
                                     (ACTION_WORDS, 5),
@@ -3270,7 +3272,7 @@ def _self_check():
                 return 1, f"reply quote types {qtypes}"
             # ---- 0.10.0: the markdown-checks, tasks and export-html
             # vocabulary counts, plus one tasks count and one html render
-            for words, expected in ((DIAGNOSE_CHECKS, 5),
+            for words, expected in ((DIAGNOSE_CHECKS, 6),
                                     (TASK_KINDS, 3),
                                     (EXPORT_HTML_ON_EXISTS, 3),
                                     (EXPORT_HTML_ERROR_WORDS, 5)):
@@ -3338,11 +3340,12 @@ def _self_check():
                     (MERMAID_DIRECTIONS, 5),
                     (MERMAID_NODE_SHAPES, 5),
                     (MERMAID_LINK_STYLES, 3),
-                    (MERMAID_ERROR_WORDS, 7),
+                    (MERMAID_ERROR_WORDS, 9),
                     (MERMAID_NOTICE_WORDS, 8),
                     (MERMAID_FINDING_KINDS, 2),
                     (DIAGRAM_INPUT_WORDS, 8),
-                    (MERMAID_LANGS, 2)):
+                    (MERMAID_LANGS, 2),
+                    (MERMAID_DIAGRAM_TYPE_WORDS, 17)):
                 if len(words) != expected or len(set(words)) != expected:
                     return 1, f"vocabulary {words[0]}"
             for word_key, words in MERMAID_WORDS.items():
@@ -3432,7 +3435,7 @@ def _self_check():
                     (MATH_REFUSED_COMMANDS, 13),
                     (MATH_REFUSED_ENVS, 1),
                     (MATH_EXTRA_ENVS, 5),
-                    (DIAGNOSE_CHECKS, 5)):
+                    (DIAGNOSE_CHECKS, 6)):
                 if len(words) != expected or len(set(words)) != expected:
                     return 1, f"vocabulary {words[0]}"
             for style, table in MATH_ALNUM_TABLES.items():
@@ -3495,6 +3498,159 @@ def _self_check():
                         page2.count(b'id="arrow-2"') != 1 or \
                         b'url(#arrow)' in page2:
                     return 1, "diagram marker ids export"
+            # ---- 0.30.0: the chart fence, the state diagrams and the
+            # mermaid pie (the closed words, the design values)
+            for words, expected in (
+                    (CHART_TYPES, 3),
+                    (CHART_ERROR_WORDS, 11),
+                    (CHART_NOTICE_WORDS, 2),
+                    (CHART_FINDING_KINDS, 2),
+                    (CHART_COLORS, 8),
+                    (CHART_POINT_SHAPES, 6),
+                    (CHART_LANGS, 2)):
+                if len(words) != expected or len(set(words)) != expected:
+                    return 1, f"vocabulary {words[0]}"
+            for word_key, words in CHART_WORDS.items():
+                if sorted(words) != ["en", "ja"] or \
+                        not all(words.values()):
+                    return 1, f"chart words {word_key}"
+            bar = render_chart("type: bar\nlabels: [1月, 2月, 3月]\n"
+                               "values: [12, 18, 9]\n")
+            if bar["errors"] or bar["notices"] or bar["series"] != 1 or \
+                    bar["points"] != 3:
+                return 1, "chart bar design"
+            barsvg = bar["svg"]
+            if barsvg.count('class="chart-bar"') != 3 or \
+                    barsvg.count('class="chart-value"') != 3 or \
+                    barsvg.count('class="chart-grid"') != 5 or \
+                    'width="33.6"' not in barsvg or \
+                    'height="120.0"' not in barsvg or \
+                    'height="180.0"' not in barsvg or \
+                    'height="90.0"' not in barsvg or \
+                    ">20<" not in barsvg or ">15<" not in barsvg:
+                return 1, "chart bar geometry"
+            if 'aria-label="棒グラフ"' not in barsvg:
+                return 1, "chart aria"
+            line_chart = render_chart("type: line\nlabels: [1月, 2月, 3月]\n"
+                                      "series:\n  - 東京: [10, 20, 15]\n"
+                                      "  - 大阪: [5, 10, 30]\n")
+            if line_chart["errors"] or line_chart["series"] != 2 or \
+                    line_chart["points"] != 6:
+                return 1, "chart line design"
+            linesvg = line_chart["svg"]
+            if linesvg.count('class="chart-line"') != 2 or \
+                    linesvg.count('class="chart-point"') != 8 or \
+                    'class="chart-legend"' not in linesvg or \
+                    'class="chart-value"' in linesvg:
+                return 1, "chart line geometry"
+            pie = render_chart("type: pie\nlabels: [a, b]\nvalues: [3, 1]\n")
+            if pie["errors"] or pie["series"] != 1 or pie["points"] != 2:
+                return 1, "chart pie design"
+            piesvg = pie["svg"]
+            if "a  3 (75.0%)" not in piesvg or \
+                    "b  1 (25.0%)" not in piesvg or \
+                    piesvg.count('class="chart-slice"') != 2:
+                return 1, "chart pie legend"
+            state_code = ("stateDiagram-v2\n[*] --> Idle\n"
+                          "Idle --> Running : start\n"
+                          "Running --> Idle : stop\nRunning --> [*]\n")
+            state = render_mermaid(state_code)
+            if state["errors"] or state["notices"] or \
+                    state["nodes"] != 4 or state["edges"] != 4:
+                return 1, "state design"
+            statesvg = state["svg"]
+            if statesvg.count('class="state-start"') != 1 or \
+                    statesvg.count('class="state-end"') != 1 or \
+                    statesvg.count('class="edge-label"') != 2 or \
+                    statesvg != render_mermaid(state_code)["svg"]:
+                return 1, "state geometry"
+            state_st = _state_parse(state_code)
+            flow_st = _mermaid_parse("flowchart TD\nS --> I\n"
+                                     "I -->|start| R\nR -->|stop| I\n"
+                                     "R --> E\n")
+            layer = _mermaid_layers(state_st, _mermaid_back_edges(state_st))
+            layer_f = _mermaid_layers(flow_st, _mermaid_back_edges(flow_st))
+            if [layer[nid] for nid in state_st.node_order] != \
+                    [layer_f[nid] for nid in flow_st.node_order]:
+                return 1, "state layers"
+            rows = _mermaid_order(state_st, _mermaid_back_edges(state_st),
+                                  layer,
+                                  max(layer.values()) if layer else 0)
+            rows_f = _mermaid_order(flow_st, _mermaid_back_edges(flow_st),
+                                    layer_f,
+                                    max(layer_f.values()) if layer_f else 0)
+            if [len(row) for row in rows] != \
+                    [len(row) for row in rows_f] or \
+                    [row for _r, row in enumerate(rows) if len(row) > 1]:
+                return 1, "state rows"
+            state_boxes = _mermaid_layout(state_st, False)[0]
+            if state_boxes["Idle"][2] != 64.0 or \
+                    state_boxes["Running"][2] != 88.0:
+                return 1, "state box widths"
+            if _state_parse(state_code).direction != "td":
+                return 1, "state direction"
+            state_lr = _state_parse("stateDiagram-v2\ndirection LR\n"
+                                    "A --> B\n")
+            if state_lr.direction != "lr":
+                return 1, "state direction lr"
+            flat = render_mermaid("stateDiagram-v2\nstate X {\n"
+                                  "A --> B\n}\nnote right of A : hi\n")
+            if flat["errors"] or \
+                    [(n["kind"], n["line"]) for n in flat["notices"]] != \
+                    [("unsupported_subgraph", 2),
+                     ("unsupported_directive", 5)]:
+                return 1, "state notices"
+            mermaid_pie = render_mermaid('pie title X\n"a" : 3\n"b" : 1\n')
+            chart_pie = render_chart("type: pie\ntitle: X\n"
+                                     "labels: [a, b]\nvalues: [3, 1]\n")
+            if mermaid_pie["errors"] or \
+                    mermaid_pie["svg"] != chart_pie["svg"]:
+                return 1, "mermaid pie"
+            for broken_code, word in (
+                    ("type: bar\nlabels: [a, b]\nvalues: [1]\n",
+                     "length_mismatch"),
+                    ("type: pie\nlabels: [a]\nvalues: [-1]\n", "bad_value"),
+                    ("type: area\nlabels: [a]\nvalues: [1]\n", "bad_type"),
+                    ("labels: [a, b\n", "unclosed_list"),
+                    ("stateDiagram-v2\nA -> B\n", "bad_edge"),
+                    ("pie\n\"a\" one\n", "bad_slice")):
+                failed_chart = render_chart(broken_code) \
+                    if not broken_code.startswith(("state", "pie")) \
+                    else render_mermaid(broken_code)
+                if failed_chart["svg"] is not None or \
+                        failed_chart["errors"][0]["word"] != word:
+                    return 1, f"chart {word}"
+            mixed_note = ("# page\n\n```chart\ntype: bar\nlabels: [a]\n"
+                          "values: [1]\n```\n\nmore\n\n```mermaid\n"
+                          "flowchart TD\nA --> B\n```\n")
+            chart_blocks = find_chart_blocks(mixed_note)
+            mer_blocks = find_mermaid_blocks(mixed_note)
+            if [b["start"] for b in chart_blocks] != [3] or \
+                    [b["start"] for b in mer_blocks] != [11]:
+                return 1, "chart blocks"
+            write_vault_files(root, {
+                "chart-check.md": ("# page\n\n```chart\ntype: bar\n"
+                                   "labels: [a]\nvalues: [1]\n```\n"),
+            })
+            with tempfile.TemporaryDirectory() as hd:
+                out_root = Path(hd)
+                exp4 = export_html(str(root), "chart-check.md",
+                                   str(out_root), diagrams=True)
+                if exp4.get("error"):
+                    return 1, "export chart"
+                page3 = (out_root / "chart-check.html").read_bytes()
+                if b'<figure class="diagram">' not in page3 or \
+                        b'chart-bar' not in page3:
+                    return 1, "export chart figure"
+                plain3 = Path(str(out_root) + "-plain3")
+                exp5 = export_html(str(root), "chart-check.md",
+                                   str(plain3))
+                if exp5.get("error"):
+                    return 1, "export chart plain"
+                plain_body = (plain3 / "chart-check.html").read_bytes()
+                if b'language-chart' not in plain_body or \
+                        b'<figure class="diagram">' in plain_body:
+                    return 1, "export chart off"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -4800,16 +4956,19 @@ def graph_vault(path, *, view="links", fmt="svg", scope=None, depth=None,
 MERMAID_DIRECTIONS = ("td", "tb", "bt", "lr", "rl")
 MERMAID_NODE_SHAPES = ("square", "round", "stadium", "diamond", "circle")
 MERMAID_LINK_STYLES = ("solid", "dotted", "thick")
-# the diagram type words the subset does not carry (the header check)
+# the diagram type words the subset does not carry (the header check;
+# the state diagrams and the pie charts ride their own subsets since
+# 0.30.0)
 MERMAID_DIAGRAM_TYPE_WORDS = (
-    "sequenceDiagram", "classDiagram", "stateDiagram", "stateDiagram-v2",
-    "erDiagram", "journey", "gantt", "pie", "mindmap", "timeline",
+    "sequenceDiagram", "classDiagram",
+    "erDiagram", "journey", "gantt", "mindmap", "timeline",
     "zenuml", "sankey", "xychart", "quadrantChart", "requirementDiagram",
     "gitGraph", "block-beta", "flowchart-v2", "C4Context", "C4Container",
 )
 MERMAID_ERROR_WORDS = ("missing_header", "bad_direction", "unclosed_label",
                        "bad_edge", "bad_node", "too_large",
-                       "unsupported_diagram_type")
+                       "unsupported_diagram_type", "bad_slice",
+                       "bad_value")
 MERMAID_NOTICE_WORDS = ("unsupported_subgraph", "unsupported_style",
                         "unsupported_click", "unsupported_shape",
                         "unsupported_link_type", "unsupported_directive",
@@ -5306,15 +5465,38 @@ def _mermaid_parse(text):
 def render_mermaid(text, lang="ja", marker_id="arrow"):
     """Render one mermaid code text under the closed subset.
 
-    Returns {"svg", "notices", "errors", "nodes", "edges"}: the `svg`
-    is None when an error word stopped the render, `notices` and
-    `errors` carry the closed words with the 1-based line inside the
-    code, and `nodes`/`edges` are the counts.  `lang` is `ja` or `en`
-    and picks the fixed words of the SVG label.  `marker_id` names the
-    arrow marker the SVG defines and references (the exports pass the
-    per-document number, the standalone SVG keeps the default)."""
+    The flowcharts keep the subset of 0.28.0; since 0.30.0 the state
+    diagrams (`stateDiagram`, `stateDiagram-v2`) and the pie charts
+    (`pie`) ride their own subsets through the same engine.
+
+    Returns {"svg", "notices", "errors", "nodes", "edges"} for the
+    flowcharts and the state diagrams and {"svg", "notices", "errors",
+    "series", "points"} for the pie charts: the `svg` is None when an
+    error word stopped the render, `notices` and `errors` carry the
+    closed words with the 1-based line inside the code, and the counts
+    ride the keys of the shape.  `lang` is `ja` or `en` and picks the
+    fixed words of the SVG label.  `marker_id` names the arrow marker
+    the SVG defines and references (the exports pass the per-document
+    number, the standalone SVG keeps the default)."""
     if lang not in MERMAID_LANGS:
         raise ValueError("unknown language")
+    word, word_line, word_notices = _mermaid_first_word(text)
+    if word == "pie":
+        return _render_pie(text, lang)
+    if word in ("stateDiagram", "stateDiagram-v2"):
+        st = _state_parse(text)
+        result = {"svg": None, "notices": st.notices,
+                  "errors": st.errors, "nodes": len(st.nodes),
+                  "edges": len(st.edges)}
+        if not st.errors:
+            result["svg"] = _state_svg(st, lang, marker_id)
+        return result
+    if word not in ("flowchart", "graph"):
+        reason = ("unsupported_diagram_type"
+                  if word in MERMAID_DIAGRAM_TYPE_WORDS else "missing_header")
+        return {"svg": None, "notices": word_notices,
+                "errors": [{"word": reason, "line": word_line}],
+                "nodes": 0, "edges": 0}
     st = _mermaid_parse(text)
     result = {"svg": None, "notices": st.notices, "errors": st.errors,
               "nodes": len(st.nodes), "edges": len(st.edges)}
@@ -5442,7 +5624,10 @@ def _mermaid_route(edge, boxes_by_id, layer_of, band_bottom, mid, rows,
     Adjacent layers run through the gap between the two bands; the
     layers farther apart cross every band between at a free channel, so
     no run goes over a box.  An edge inside one layer runs through the
-    gap under the band (under the last band the canvas grows)."""
+    gap under the band (under the last band the canvas grows).  A band
+    one full-width box carries leaves no channel free; the run then
+    takes the straight line between the two centers (0.30.0: the case
+    raised before)."""
     src = boxes_by_id[edge["src"]]
     dst = boxes_by_id[edge["dst"]]
     ls = layer_of[src[4]]
@@ -5459,7 +5644,10 @@ def _mermaid_route(edge, boxes_by_id, layer_of, band_bottom, mid, rows,
             spots = _mermaid_free_channels(
                 [boxes_by_id[nid] for nid in rows[b]], extent)
             want = (scx + dcx) / 2.0
-            chan = min(spots, key=lambda c: (abs(c - want), c))
+            if spots:
+                chan = min(spots, key=lambda c: (abs(c - want), c))
+            else:
+                chan = want
             points.append((chan, mid[b - 1]))
             points.append((chan, mid[b]))
         points.append((dcx, mid[ld - 1]))
@@ -5470,7 +5658,10 @@ def _mermaid_route(edge, boxes_by_id, layer_of, band_bottom, mid, rows,
         spots = _mermaid_free_channels(
             [boxes_by_id[nid] for nid in rows[b]], extent)
         want = (scx + dcx) / 2.0
-        chan = min(spots, key=lambda c: (abs(c - want), c))
+        if spots:
+            chan = min(spots, key=lambda c: (abs(c - want), c))
+        else:
+            chan = want
         points.append((chan, mid[b]))
         points.append((chan, mid[b - 1]))
     points.append((dcx, mid[ld]))
@@ -5498,17 +5689,27 @@ def _mermaid_layout(st, swap):
         spec = st.nodes[nid]
         lines = spec["lines"] if spec["lines"] is not None else [nid]
         shape = spec["shape"] or "square"
-        width = _mermaid_text_width(lines) + 2 * MERMAID_BOX_PAD_X
-        height = len(lines) * MERMAID_TEXT_LINE + 2 * MERMAID_BOX_PAD_Y
-        if swap:
-            du, dv = float(height), float(width)
+        if spec.get("fixed"):
+            # the fixed size of one state diagram circle (the width
+            # table never measures it)
+            du, dv = float(spec["fixed"][0]), float(spec["fixed"][1])
+            if swap:
+                du, dv = dv, du
         else:
-            du, dv = float(width), float(height)
+            width = _mermaid_text_width(lines) + 2 * MERMAID_BOX_PAD_X
+            height = len(lines) * MERMAID_TEXT_LINE + 2 * MERMAID_BOX_PAD_Y
+            if swap:
+                du, dv = float(height), float(width)
+            else:
+                du, dv = float(width), float(height)
         boxes_by_id[nid] = [0.0, 0.0, du, dv, nid, lines, shape]
     layer_of = {}
     band_h = []
     for l in range(max_layer + 1):
-        band_h.append(max(boxes_by_id[nid][3] for nid in rows[l]))
+        # 0.30.0: a diagram without any node has no band height (the
+        # empty canvas draws instead of raising)
+        band_h.append(max(boxes_by_id[nid][3] for nid in rows[l])
+                      if rows[l] else 0.0)
         for nid in rows[l]:
             layer_of[nid] = l
     band_top = []
@@ -5730,14 +5931,21 @@ def _fence_info_word(first_line):
     return info[0] if info else ""
 
 
-def _mermaid_figure(node, lang, marker_id="arrow"):
-    """One ` ```mermaid ` fence as the `<figure class="diagram">` that
-    carries the inline SVG (and, with notices, the one fixed line under
-    it).  Returns None when an error word stops the render, so the
-    caller keeps the plain code form."""
+def _diagram_figure(node, lang, marker_id="arrow"):
+    """One ` ```mermaid ` or ` ```chart ` fence as the `<figure
+    class="diagram">` that carries the inline SVG (and, with notices,
+    the one fixed line under it).  The fence word picks the renderer
+    (the state diagrams and the pie charts ride the mermaid word).
+    Returns None when an error word stops the render, so the caller
+    keeps the plain code form."""
+    word = _fence_info_word(node["lines"][0]) if node["lines"] else ""
     inner = node["lines"][1:-1] if len(node["lines"]) >= 2 else []
-    result = render_mermaid("\n".join(inner),
-                            "en" if lang == "en" else "ja", marker_id)
+    if word == "chart":
+        result = render_chart("\n".join(inner),
+                              "en" if lang == "en" else "ja")
+    else:
+        result = render_mermaid("\n".join(inner),
+                                "en" if lang == "en" else "ja", marker_id)
     if result["errors"]:
         return None
     figure = ['<figure class="diagram">', result["svg"].rstrip("\n")]
@@ -5747,6 +5955,1120 @@ def _mermaid_figure(node, lang, marker_id="arrow"):
             MERMAID_WORDS["note"]["en" if lang == "en" else "ja"] % count))
     figure.append("</figure>")
     return "\n".join(figure)
+
+
+# ------------------------------------ 0.30.0: the chart fence, the state
+# diagrams and the pie charts of the mermaid fence
+
+CHART_TYPES = ("bar", "line", "pie")
+CHART_ERROR_WORDS = ("missing_type", "bad_type", "missing_labels",
+                     "missing_values", "length_mismatch", "bad_number",
+                     "bad_value", "bad_line", "unclosed_list",
+                     "mixed_values_and_series", "too_large")
+CHART_NOTICE_WORDS = ("unsupported_key", "duplicate_key")
+CHART_FINDING_KINDS = ("chart_syntax_error", "chart_unsupported")
+CHART_LIMIT_LABELS = 24      # the labels of one chart
+CHART_LIMIT_SERIES = 6       # the series of one bar or line chart
+CHART_LIMIT_SLICES = 12      # the elements of one pie chart
+CHART_LIMIT_TEXT = 60        # one label, title, unit or series name
+CHART_PLOT_HEIGHT = 200.0    # the fixed height of the bar and line plots
+CHART_ROW = 20.0             # one title, unit, legend or label line
+CHART_RADIUS = 80.0          # the radius of one pie
+CHART_LEGEND_GAP = 16.0      # the room between the pie and its legend
+CHART_COLORS = ("#0072B2", "#E69F00", "#009E73", "#D55E00", "#CC79A7",
+                "#56B4E9", "#F0E442", "#999999")
+CHART_POINT_SHAPES = ("circle", "square", "triangle", "diamond", "plus",
+                      "cross")
+CHART_LANGS = ("ja", "en")
+# the fixed human words (the `--lang` vocabulary, closed; the note line
+# of the figure shares the mermaid word)
+CHART_WORDS = {
+    "aria-bar": {"ja": "棒グラフ", "en": "bar chart"},
+    "aria-line": {"ja": "折れ線グラフ", "en": "line chart"},
+    "aria-pie": {"ja": "円グラフ", "en": "pie chart"},
+}
+
+_CHART_NUMBER_RE = re.compile(r"-?[0-9]+(?:\.[0-9]+)?")
+
+
+def _chart_color(index):
+    """The color of one series or slice: the fixed eight cycle from the
+    first again after the eighth."""
+    return CHART_COLORS[index % len(CHART_COLORS)]
+
+
+def _chart_aria(kind, title, lang):
+    """The fixed `aria-label` text: the chart word, then the title."""
+    word = CHART_WORDS["aria-" + kind][lang]
+    return word + " " + title if title else word
+
+
+def _chart_number(value):
+    """One value as the fixed decimal text (never exponential, the
+    trailing zeros stripped)."""
+    text = ("%.6f" % float(value)).rstrip("0").rstrip(".")
+    return "0" if text in ("", "-0") else text
+
+
+def _chart_percent(value, total):
+    """One share as the fixed one-decimal percentage text (the half-up
+    rounding of the exact fraction, so the parts may not sum to
+    100.0)."""
+    tenths = (value * 2000 + total) // (2 * total)
+    return "%d.%d" % (tenths // 10, tenths % 10)
+
+
+def _chart_tick_step(want):
+    """The smallest 1, 2 or 5 times a power of ten that covers `want`,
+    with the decimals its tick texts need."""
+    if want <= 0:
+        return 1.0, 0
+    scaled = want
+    e = 0
+    while scaled >= 10.0:
+        scaled /= 10.0
+        e += 1
+    while scaled < 1.0:
+        scaled *= 10.0
+        e -= 1
+    for m in (1, 2, 5, 10):
+        if m >= scaled - scaled * 1e-9:
+            return (m * 10.0 ** e,
+                    max(0, -e - 1) if m == 10 else max(0, -e))
+    return 10.0 ** (e + 1), max(0, -e - 1)
+
+
+def _chart_text(text, x, y, cls, anchor="middle"):
+    """One `<text>` element of a chart (the fixed font size, the fixed
+    class, `currentColor`)."""
+    return ('<text class="%s" x="%s" y="%s" text-anchor="%s" '
+            'fill="currentColor" font-size="14">%s</text>'
+            % (cls, _m1(x), _m1(y), anchor, _html_escape(text)))
+
+
+def _chart_split_items(text):
+    """The items of one list body: the commas that no quote carries
+    split them.  Returns the (form, text) pairs — the form is `q` for a
+    quoted item and `r` for the plain text — or (None, error) with the
+    closed word `unclosed_list` (a quote never closes) or `bad_line`
+    (characters an item does not close with)."""
+    items = []
+    pos = 0
+    n = len(text)
+    while pos < n:
+        if text[pos] == '"':
+            end = text.find('"', pos + 1)
+            if end == -1:
+                return None, "unclosed_list"
+            items.append(("q", text[pos + 1:end]))
+            pos = end + 1
+            if pos >= n:
+                break
+            if text[pos] != ",":
+                return None, "bad_line"
+            pos += 1
+            continue
+        comma = text.find(",", pos)
+        chunk = text[pos:] if comma == -1 else text[pos:comma]
+        if '"' in chunk:
+            return None, "bad_line"
+        items.append(("r", chunk.strip()))
+        if comma == -1:
+            break
+        pos = comma + 1
+    return items, None
+
+
+def _chart_scalar_text(rest):
+    """One scalar value: the quoted form or the plain text.  Returns
+    (text, error) with the closed word `bad_line` when a quote never
+    closes or a plain text carries one."""
+    if rest.startswith('"'):
+        if len(rest) < 2 or not rest.endswith('"'):
+            return None, "bad_line"
+        return rest[1:-1], None
+    if '"' in rest:
+        return None, "bad_line"
+    return rest, None
+
+
+class _ChartParse:
+    """The mutable state of one chart parse (the pie parse shares it)."""
+
+    def __init__(self):
+        self.kind = None
+        self.title = ""
+        self.unit = ""
+        self.labels = None           # the label texts
+        self.values = None           # the exact Fractions of one series
+        self.series = []             # the (name, Fractions, line) triples
+        self.series_open = False
+        self.seen = set()
+        self.type_line = 1
+        self.labels_line = 1
+        self.values_line = 1
+        self.notices = []            # {"kind", "line"}
+        self.errors = []             # the first fatal error only
+        self.noticed = set()
+
+    def notice(self, kind, line):
+        if (kind, line) not in self.noticed:
+            self.noticed.add((kind, line))
+            self.notices.append({"kind": kind, "line": line})
+
+    def error(self, word, line):
+        if not self.errors:
+            self.errors.append({"word": word, "line": line})
+
+
+def _chart_series_entry(st, inner, idx):
+    """One `- name: [values]` line of the `series` block (the list form
+    only; a quoted name may carry the commas)."""
+    if not st.series_open:
+        st.error("bad_line", idx)
+        return
+    name, colon, rest = inner.partition(":")
+    if not colon:
+        st.error("bad_line", idx)
+        return
+    text, err = _chart_scalar_text(name.strip())
+    if err is not None or not text:
+        st.error("bad_line", idx)
+        return
+    if len(text) > CHART_LIMIT_TEXT:
+        st.error("too_large", idx)
+        return
+    rest = rest.strip()
+    if rest.startswith("["):
+        if not rest.endswith("]"):
+            st.error("unclosed_list", idx)
+            return
+        body = rest[1:-1]
+    else:
+        st.error("bad_line", idx)
+        return
+    items, err = _chart_split_items(body)
+    if err is not None:
+        st.error(err, idx)
+        return
+    numbers = []
+    for form, item in items:
+        if form != "r" or not _CHART_NUMBER_RE.fullmatch(item):
+            st.error("bad_number", idx)
+            return
+        numbers.append(Fraction(item))
+    if st.values is not None:
+        st.error("mixed_values_and_series", idx)
+        return
+    st.series.append((text, numbers, idx))
+    if len(st.series) > CHART_LIMIT_SERIES:
+        st.error("too_large", idx)
+
+
+def _chart_parse(text):
+    """Parse one ` ```chart ` code text under the closed notation.
+
+    Returns the state: the kind, the title, the unit, the labels, the
+    one value list or the series triples, the notices and the first
+    fatal error.  The walk stops at the first fatal error; a noticed
+    line rides with its notice and stays out of the drawing (the later
+    line of one key wins).  The checks that need the whole block (the
+    type may ride the last line) run after the walk in this order:
+    `missing_type`, `missing_labels`, `missing_values`, the pie size
+    and value words, `length_mismatch`."""
+    st = _ChartParse()
+    lines = _normalize_text(text).split("\n")
+    for idx, raw in enumerate(lines, 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("-"):
+            _chart_series_entry(st, line[1:].strip(), idx)
+            if st.errors:
+                return st
+            continue
+        key, colon, rest = line.partition(":")
+        if not colon:
+            st.error("bad_line", idx)
+            return st
+        key = key.strip()
+        rest = rest.strip()
+        st.series_open = False
+        if key not in ("type", "title", "unit", "labels", "values",
+                       "series"):
+            st.notice("unsupported_key", idx)
+            continue
+        duplicate = key in st.seen
+        st.seen.add(key)
+        if duplicate:
+            st.notice("duplicate_key", idx)
+        if key == "type":
+            if rest not in CHART_TYPES:
+                st.error("bad_type", idx)
+                return st
+            st.kind = rest
+            st.type_line = idx
+        elif key in ("title", "unit"):
+            text, err = _chart_scalar_text(rest)
+            if err is not None:
+                st.error("bad_line", idx)
+                return st
+            if len(text) > CHART_LIMIT_TEXT:
+                st.error("too_large", idx)
+                return st
+            if key == "title":
+                st.title = text
+            else:
+                st.unit = text
+        elif key == "labels":
+            if rest.startswith("["):
+                if not rest.endswith("]"):
+                    st.error("unclosed_list", idx)
+                    return st
+                body = rest[1:-1]
+            else:
+                st.error("bad_line", idx)
+                return st
+            items, err = _chart_split_items(body)
+            if err is not None:
+                st.error(err, idx)
+                return st
+            labels = [text for _form, text in items]
+            if len(labels) > CHART_LIMIT_LABELS:
+                st.error("too_large", idx)
+                return st
+            for text in labels:
+                if len(text) > CHART_LIMIT_TEXT:
+                    st.error("too_large", idx)
+                    return st
+            st.labels = labels
+            st.labels_line = idx
+        elif key == "values":
+            if st.series:
+                st.error("mixed_values_and_series", idx)
+                return st
+            if rest.startswith("["):
+                if not rest.endswith("]"):
+                    st.error("unclosed_list", idx)
+                    return st
+                body = rest[1:-1]
+            else:
+                st.error("bad_line", idx)
+                return st
+            items, err = _chart_split_items(body)
+            if err is not None:
+                st.error(err, idx)
+                return st
+            numbers = []
+            for form, item in items:
+                if form != "r" or not _CHART_NUMBER_RE.fullmatch(item):
+                    st.error("bad_number", idx)
+                    return st
+                numbers.append(Fraction(item))
+            st.values = numbers
+            st.values_line = idx
+        else:  # series
+            if rest:
+                st.error("bad_line", idx)
+                return st
+            st.series_open = True
+            if duplicate:
+                st.series = []
+    if st.errors:
+        return st
+    if st.kind is None:
+        st.error("missing_type", 1)
+        return st
+    if st.labels is None:
+        st.error("missing_labels", st.type_line)
+        return st
+    if st.values is None and not st.series:
+        st.error("missing_values", st.type_line)
+        return st
+    if st.kind == "pie":
+        if st.series:
+            st.error("missing_values", st.type_line)
+            return st
+        if len(st.labels) > CHART_LIMIT_SLICES:
+            st.error("too_large", st.labels_line)
+            return st
+        if any(v < 0 for v in st.values):
+            st.error("bad_value", st.values_line)
+            return st
+        if sum(st.values) == 0:
+            st.error("bad_value", st.values_line)
+            return st
+    if st.values is not None and len(st.values) != len(st.labels):
+        st.error("length_mismatch", st.values_line)
+        return st
+    for _name, numbers, line in st.series:
+        if len(numbers) != len(st.labels):
+            st.error("length_mismatch", line)
+            return st
+    return st
+
+
+def find_chart_blocks(text):
+    """The ` ```chart ` fenced blocks of one note (the `~~~chart`
+    fences ride the same rule through the block parser).
+
+    Returns one dict per block in order: `index` (1-based), `start` and
+    `end` (the 1-based note lines of the opening and the closing fence)
+    and `body` (the lines between the fences).  The line numbers of the
+    notices and the errors are 1-based inside `body`; the note line of
+    one code line is `start + line`."""
+    out = []
+    nodes, _ = _parse_document(_normalize_text(text))
+    for node in nodes:
+        if node["type"] != "code" or node.get("indented"):
+            continue
+        m = _FENCE_OPEN_RE.match(node["lines"][0])
+        if not m:
+            continue
+        info = m.group(2).strip().split()
+        if not info or info[0] != "chart":
+            continue
+        body = "\n".join(node["lines"][1:-1])
+        out.append({"index": len(out) + 1, "start": node["start"],
+                    "end": node["end"], "body": body})
+    return out
+
+
+def _chart_axes(series_lists):
+    """The tick plan of one bar or line chart: the bottom is the
+    smallest value or zero, the top the largest value or zero (one when
+    every value is zero), the step the smallest 1, 2 or 5 times a power
+    of ten that covers one fifth of the span, and the axis range runs
+    to the step multiples around it.  Returns the axis bottom and top,
+    the step and the decimals of the tick texts."""
+    floats = [float(v) for nums in series_lists for v in nums]
+    bottom = min([0.0] + floats)
+    top = max([0.0] + floats)
+    if top == bottom:
+        top = bottom + 1.0
+    step, decimals = _chart_tick_step((top - bottom) / 5.0)
+    axis_bottom = floor(bottom / step + 1e-9) * step
+    axis_top = ceil(top / step - 1e-9) * step
+    return axis_bottom, axis_top, step, decimals
+
+
+def _chart_y(value, axis_top, axis_bottom):
+    """The distance of one value from the plot top (the plot height
+    carries the whole axis range)."""
+    return CHART_PLOT_HEIGHT * (axis_top - value) / (axis_top - axis_bottom)
+
+
+def _chart_ticks(axis_bottom, axis_top, step, decimals):
+    """The tick values and their fixed texts from one axis range."""
+    count = int(round((axis_top - axis_bottom) / step)) + 1
+    out = []
+    for i in range(count):
+        value = round(axis_bottom + i * step, 12)
+        out.append((value, "%.*f" % (decimals, value)))
+    return out
+
+
+def _chart_point_marker(shape, cx, cy, color):
+    """One point of a line series (the shape varies with the series, so
+    the colors never ride alone)."""
+    if shape == "circle":
+        return ('<circle class="chart-point" cx="%s" cy="%s" r="3.0" '
+                'fill="%s"/>' % (_m1(cx), _m1(cy), color))
+    if shape == "square":
+        return ('<rect class="chart-point" x="%s" y="%s" width="6.0" '
+                'height="6.0" fill="%s"/>'
+                % (_m1(cx - 3.0), _m1(cy - 3.0), color))
+    if shape == "triangle":
+        return ('<polygon class="chart-point" points="%s,%s %s,%s %s,%s" '
+                'fill="%s"/>'
+                % (_m1(cx), _m1(cy - 3.5), _m1(cx + 3.5), _m1(cy + 2.5),
+                   _m1(cx - 3.5), _m1(cy + 2.5), color))
+    if shape == "diamond":
+        return ('<polygon class="chart-point" points="%s,%s %s,%s %s,%s '
+                '%s,%s" fill="%s"/>'
+                % (_m1(cx), _m1(cy - 4.0), _m1(cx + 3.0), _m1(cy),
+                   _m1(cx), _m1(cy + 4.0), _m1(cx - 3.0), _m1(cy), color))
+    if shape == "plus":
+        return ('<path class="chart-point" d="M%s %s L%s %s M%s %s L%s %s" '
+                'stroke="%s" stroke-width="2.0" fill="none"/>'
+                % (_m1(cx - 3.0), _m1(cy), _m1(cx + 3.0), _m1(cy),
+                   _m1(cx), _m1(cy - 3.0), _m1(cx), _m1(cy + 3.0), color))
+    return ('<path class="chart-point" d="M%s %s L%s %s M%s %s L%s %s" '
+            'stroke="%s" stroke-width="2.0" fill="none"/>'
+            % (_m1(cx - 2.5), _m1(cy - 2.5), _m1(cx + 2.5), _m1(cy + 2.5),
+               _m1(cx - 2.5), _m1(cy + 2.5), _m1(cx + 2.5), _m1(cy - 2.5),
+               color))
+
+
+def _chart_legend_rows(series, plot_w):
+    """The legend rows of a multi-series line: the entries ride left to
+    right and wrap at the plot width.  One entry is (x, series index,
+    name)."""
+    rows = []
+    row = []
+    x = 0.0
+    for i, (name, _nums, _line) in enumerate(series):
+        width = 10.0 + 4.0 + _mermaid_text_width([name])
+        if row and x + width > plot_w:
+            rows.append(row)
+            row = []
+            x = 0.0
+        row.append((x, i, name))
+        x += width + 12.0
+    if row:
+        rows.append(row)
+    return rows
+
+
+def _chart_xy_svg(st, lang):
+    """The deterministic SVG of one bar or line chart (the fixed width
+    table, the fixed classes, the color cycle of eight, the one-decimal
+    coordinates, `currentColor` on the axes, the grid, the texts and
+    the pie borders)."""
+    series = st.series if st.series else [("", st.values, 0)]
+    multi = len(series) >= 2
+    axis_bottom, axis_top, step, decimals = _chart_axes(
+        [nums for _n, nums, _l in series])
+    ticks = _chart_ticks(axis_bottom, axis_top, step, decimals)
+    left = max(_mermaid_text_width([t]) for _v, t in ticks) + 8.0
+    label_w = max((_mermaid_text_width([label]) for label in st.labels),
+                  default=0)
+    item_w = max(56.0, label_w + 8.0)
+    plot_w = item_w * len(st.labels)
+    margin = MERMAID_CANVAS_MARGIN
+    plot_left = margin + left
+    legend_rows = (_chart_legend_rows(series, plot_w)
+                   if st.kind == "line" and multi else [])
+    legend_extent = 0.0
+    for row in legend_rows:
+        x, i, name = row[-1]
+        legend_extent = max(legend_extent,
+                            x + 10.0 + 4.0 + _mermaid_text_width([name]))
+    content_w = max(plot_w, legend_extent)
+    canvas_w = margin + left + content_w + margin
+    y = float(margin)
+    title_top = None
+    unit_top = None
+    if st.title:
+        title_top = y
+        y += CHART_ROW
+    if st.unit:
+        unit_top = y
+        y += CHART_ROW
+    legend_top = y
+    y += CHART_ROW * len(legend_rows)
+    plot_top = y
+    plot_bottom = plot_top + CHART_PLOT_HEIGHT
+    zero_abs = plot_top + _chart_y(0.0, axis_top, axis_bottom)
+    label_top = plot_bottom
+    canvas_h = label_top + CHART_ROW + margin
+    parts = []
+    for value, _text in ticks:
+        ty = plot_top + _chart_y(value, axis_top, axis_bottom)
+        parts.append('<line class="chart-grid" x1="%s" y1="%s" x2="%s" '
+                     'y2="%s" stroke="currentColor"/>'
+                     % (_m1(plot_left), _m1(ty), _m1(plot_left + plot_w),
+                        _m1(ty)))
+    parts.append('<line class="chart-axis" x1="%s" y1="%s" x2="%s" '
+                 'y2="%s" stroke="currentColor"/>'
+                 % (_m1(plot_left), _m1(plot_top), _m1(plot_left),
+                    _m1(plot_bottom)))
+    values_text = []
+    if st.kind == "bar":
+        group_w = item_w * 0.8
+        bar_w = group_w / len(series) if multi else item_w * 0.6
+        for j, (_name, nums, _line) in enumerate(series):
+            color = _chart_color(j)
+            for i, v in enumerate(nums):
+                yv = plot_top + _chart_y(float(v), axis_top, axis_bottom)
+                top_y = min(yv, zero_abs)
+                height = abs(yv - zero_abs)
+                if multi:
+                    bx = plot_left + i * item_w + (item_w - group_w) / 2.0 \
+                        + j * bar_w
+                else:
+                    bx = plot_left + i * item_w + (item_w - bar_w) / 2.0
+                if height > 0:
+                    parts.append('<rect class="chart-bar" x="%s" y="%s" '
+                                 'width="%s" height="%s" fill="%s"/>'
+                                 % (_m1(bx), _m1(top_y), _m1(bar_w),
+                                    _m1(height), color))
+                if not multi:
+                    values_text.append(_chart_text(_chart_number(v),
+                                                   bx + bar_w / 2.0,
+                                                   top_y - 5.0, "chart-value"))
+    else:
+        for j, (_name, nums, _line) in enumerate(series):
+            color = _chart_color(j)
+            points = []
+            for i, v in enumerate(nums):
+                points.append((plot_left + i * item_w + item_w / 2.0,
+                               plot_top + _chart_y(float(v), axis_top,
+                                                   axis_bottom)))
+            parts.append('<polyline class="chart-line" fill="none" '
+                         'stroke="%s" points="%s"/>'
+                         % (color, " ".join("%s,%s" % (_m1(x), _m1(y))
+                                            for x, y in points)))
+            shape = CHART_POINT_SHAPES[j % len(CHART_POINT_SHAPES)]
+            for cx, cy in points:
+                parts.append(_chart_point_marker(shape, cx, cy, color))
+            if not multi:
+                for (cx, cy), v in zip(points, nums):
+                    values_text.append(_chart_text(_chart_number(v), cx,
+                                                   cy - 6.0, "chart-value"))
+    parts.extend(values_text)
+    for value, text in ticks:
+        ty = plot_top + _chart_y(value, axis_top, axis_bottom)
+        parts.append(_chart_text(text, plot_left - 4.0, ty + 5.0,
+                                 "chart-axis", "end"))
+    for i, label in enumerate(st.labels):
+        parts.append(_chart_text(label,
+                                 plot_left + i * item_w + item_w / 2.0,
+                                 label_top + 15.0, "chart-label"))
+    for row_index, row in enumerate(legend_rows):
+        row_y = legend_top + row_index * CHART_ROW
+        for x, j, name in row:
+            shape = CHART_POINT_SHAPES[j % len(CHART_POINT_SHAPES)]
+            parts.append(_chart_point_marker(shape, plot_left + x + 5.0,
+                                             row_y + 10.0, _chart_color(j)))
+            parts.append(_chart_text(name, plot_left + x + 14.0,
+                                     row_y + 15.0, "chart-legend", "start"))
+    if title_top is not None:
+        parts.append(_chart_text(st.title, margin + canvas_w / 2.0,
+                                 title_top + 15.0, "chart-title"))
+    if unit_top is not None:
+        parts.append(_chart_text(st.unit, plot_left, unit_top + 15.0,
+                                 "chart-axis", "start"))
+    aria = _chart_aria(st.kind, st.title, lang)
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(canvas_w), _m1(canvas_h), _m1(canvas_w), _m1(canvas_h),
+              _html_escape(aria, with_quote=True))]
+    out.extend(parts)
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def _chart_pie_point(cx, cy, angle):
+    """The point of one clockwise angle (the degrees run from the
+    twelve o'clock)."""
+    rad = radians(float(angle))
+    return (cx + CHART_RADIUS * sin(rad), cy - CHART_RADIUS * cos(rad))
+
+
+def _chart_pie_svg(labels, values, title, lang):
+    """The deterministic SVG of one pie chart (the twelve o'clock
+    start, the clockwise order of the written labels, the legend on the
+    right with the value and the share of every element)."""
+    margin = MERMAID_CANVAS_MARGIN
+    total = sum(values)
+    rows = []
+    legend_w = 0.0
+    for label, value in zip(labels, values):
+        text = "%s  %s (%s%%)" % (label, _chart_number(value),
+                                  _chart_percent(value, total))
+        rows.append(text)
+        legend_w = max(legend_w, _mermaid_text_width([text]))
+    title_h = CHART_ROW if title else 0.0
+    cx = margin + CHART_RADIUS
+    cy = margin + title_h + CHART_RADIUS
+    legend_x = margin + 2 * CHART_RADIUS + CHART_LEGEND_GAP
+    legend_y = margin + title_h
+    canvas_w = legend_x + legend_w + margin
+    canvas_h = (margin + title_h
+                + max(2 * CHART_RADIUS, CHART_ROW * len(rows)) + margin)
+    parts = []
+    angle = Fraction(0)
+    for i, value in enumerate(values):
+        if value == 0:
+            continue
+        sweep = value * 360 / total
+        end = angle + sweep
+        if end - angle == 360:
+            parts.append('<circle class="chart-slice" cx="%s" cy="%s" '
+                         'r="%s" fill="%s" stroke="currentColor"/>'
+                         % (_m1(cx), _m1(cy), _m1(CHART_RADIUS),
+                            _chart_color(i)))
+        else:
+            x1, y1 = _chart_pie_point(cx, cy, angle)
+            x2, y2 = _chart_pie_point(cx, cy, end)
+            large = 1 if end - angle > 180 else 0
+            parts.append('<path class="chart-slice" d="M%s %s L%s %s '
+                         'A%s %s 0.0 %d 1 %s %s Z" fill="%s" '
+                         'stroke="currentColor"/>'
+                         % (_m1(cx), _m1(cy), _m1(x1), _m1(y1),
+                            _m1(CHART_RADIUS), _m1(CHART_RADIUS), large,
+                            _m1(x2), _m1(y2), _chart_color(i)))
+        angle = end
+    for i, text in enumerate(rows):
+        parts.append(_chart_text(text, legend_x,
+                                 legend_y + i * CHART_ROW + 15.0,
+                                 "chart-legend", "start"))
+    if title:
+        parts.append(_chart_text(title, margin + canvas_w / 2.0,
+                                 margin + 15.0, "chart-title"))
+    aria = _chart_aria("pie", title, lang)
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(canvas_w), _m1(canvas_h), _m1(canvas_w), _m1(canvas_h),
+              _html_escape(aria, with_quote=True))]
+    out.extend(parts)
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def render_chart(text, lang="ja"):
+    """Render one ` ```chart ` code text to the deterministic SVG.
+
+    Returns {"svg", "notices", "errors", "series", "points"}: the `svg`
+    is None when an error word stopped the render, `notices` and
+    `errors` carry the closed words with the 1-based line inside the
+    code, and `series`/`points` are the counts (the series of a bar or
+    line chart and the points of every series; one series and one point
+    per element for a pie, zero when an error stopped the render).
+    `lang` is `ja` or `en` and picks the fixed words of the SVG
+    label."""
+    if lang not in CHART_LANGS:
+        raise ValueError("unknown language")
+    st = _chart_parse(text)
+    result = {"svg": None, "notices": st.notices, "errors": st.errors,
+              "series": 0, "points": 0}
+    if st.errors:
+        return result
+    if st.kind == "pie":
+        result["series"] = 1
+        result["points"] = len(st.labels)
+        result["svg"] = _chart_pie_svg(st.labels, st.values, st.title, lang)
+        return result
+    series = st.series if st.series else [("", st.values, 0)]
+    result["series"] = len(series)
+    result["points"] = len(st.labels) * len(series)
+    result["svg"] = _chart_xy_svg(st, lang)
+    return result
+
+
+# ---------------------------------------------- 0.30.0: the mermaid state
+# diagrams and the mermaid pie charts
+
+_MERMAID_STATE_HEADER_RE = re.compile(r"^stateDiagram(?:-v2)?\s*$")
+_MERMAID_STATE_ID_RE = re.compile(r"[A-Za-z0-9_]+")
+_MERMAID_PIE_HEADER_RE = re.compile(
+    r"^pie(?:\s+showData)?(?:\s+title\s+(\S.*?))?\s*$")
+_MERMAID_PIE_SLICE_RE = re.compile(
+    r'^"([^"]*)"\s*:\s*(-?[0-9]+(?:\.[0-9]+)?)\s*$')
+_STATE_START_ID = "\x00start"
+_STATE_END_ID = "\x00end"
+
+
+def _state_endpoint_node(st, which, idx):
+    """The one start or end node of a state diagram: every `[*]` the
+    text carries rides the same node."""
+    nid = _STATE_START_ID if which == "start" else _STATE_END_ID
+    if nid not in st.nodes:
+        st.node_order.append(nid)
+        size = 16.0 if which == "start" else 20.0
+        st.nodes[nid] = {"lines": None, "shape": which,
+                         "fixed": (size, size)}
+    return nid
+
+
+def _state_state_line(st, line, idx):
+    """One `state` line of a state diagram: the quoted text with the
+    alias, the shape words (drawn as the plain state), the unquoted
+    alias, the bare id and the composite opener (flattened with a
+    notice).  Returns True when the line opened a composite state."""
+    if re.match(r'^state\s+.*\{\s*$', line):
+        st.notice("unsupported_subgraph", idx)
+        return True
+    m = re.match(r'^state\s+"([^"]*)"\s+as\s+([A-Za-z0-9_]+)\s*$', line)
+    if m is not None:
+        text = m.group(1)
+        if len(text) > MERMAID_LIMIT_TEXT:
+            st.error("too_large", idx)
+            return False
+        st.node(m.group(2), [text], None, idx)
+        return False
+    if re.match(r'^state\s+"', line):
+        st.error("unclosed_label", idx)
+        return False
+    m = re.match(r'^state\s+([A-Za-z0-9_]+)\s+<<[A-Za-z0-9_]+>>\s*$', line)
+    if m is not None:
+        st.notice("unsupported_shape", idx)
+        st.node(m.group(1), None, None, idx)
+        return False
+    m = re.match(r'^state\s+([A-Za-z0-9_]+)\s+as\s+([A-Za-z0-9_]+)\s*$',
+                 line)
+    if m is not None:
+        st.node(m.group(2), [m.group(1)], None, idx)
+        return False
+    if re.match(r"^state\s+<<", line):
+        st.error("bad_node", idx)
+        return False
+    m = re.match(r"^state\s+([A-Za-z0-9_]+)\s*$", line)
+    if m is not None:
+        st.node(m.group(1), None, None, idx)
+        return False
+    st.error("bad_node", idx)
+    return False
+
+
+def _state_description(st, node_id, text, idx):
+    """One `id : text` line: the text rides the state box as one more
+    line under the name."""
+    if len(text) > MERMAID_LIMIT_TEXT:
+        st.error("too_large", idx)
+        return
+    spec = st.nodes.get(node_id)
+    if spec is None:
+        st.node(node_id, [node_id, text], None, idx)
+        return
+    lines = list(spec["lines"]) if spec["lines"] else [node_id]
+    lines.append(text)
+    st.node(node_id, lines, None, idx)
+
+
+def _state_endpoint(st, token, which_side, idx):
+    """One endpoint token of a transition: `[*]` rides the one start or
+    end node, a plain id defines the state.  Returns the node id, or
+    None after a `bad_node` error (a malformed side)."""
+    if token == "[*]":
+        return _state_endpoint_node(st, which_side, idx)
+    if _MERMAID_STATE_ID_RE.fullmatch(token):
+        if token not in st.nodes:
+            st.node(token, None, None, idx)
+            if st.errors:
+                return None
+        return token
+    st.error("bad_node", idx)
+    return None
+
+
+def _state_parse(text):
+    """Parse one state diagram code text under the closed subset.
+
+    Returns the same state shape the flowchart parse returns (the
+    nodes, the order, the edges, the notices, the first fatal error and
+    the direction), so the layered placement of 0.28.0 runs unchanged.
+    The start and the end ride one node each (every `[*]` collects
+    there); a composite state flattens with a notice; the directives,
+    the styles and the clicks carry their notices and their lines stay
+    out."""
+    st = _MermaidParse()
+    lines = _normalize_text(text).split("\n")
+    started = False
+    depth = 0
+    in_note = False
+    for idx, raw in enumerate(lines, 1):
+        line = raw.strip()
+        if in_note:
+            st.notice("unsupported_directive", idx)
+            if line == "end note" or line.startswith("end note "):
+                in_note = False
+            continue
+        if not line:
+            continue
+        if line.startswith("%%"):
+            if line.startswith("%%{"):
+                st.notice("unsupported_directive", idx)
+            continue
+        if not started:
+            if _MERMAID_STATE_HEADER_RE.match(line):
+                started = True
+                continue
+            head = line.split(None, 1)[0]
+            if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
+                    ("pie", "stateDiagram", "stateDiagram-v2"):
+                st.error("unsupported_diagram_type", idx)
+            else:
+                st.error("missing_header", idx)
+            return st
+        if depth > 0 and line == "}":
+            depth -= 1
+            continue
+        if line == "--" or line.startswith("-- "):
+            st.notice("unsupported_directive", idx)
+            continue
+        head = line.split(None, 1)[0]
+        if head == "state":
+            if _state_state_line(st, line, idx):
+                depth += 1
+            if st.errors:
+                return st
+            continue
+        if head == "direction":
+            m = re.match(r"^direction\s+(\S+)\s*$", line)
+            word = m.group(1).lower() if m else ""
+            if word == "tb":
+                word = "td"
+            if word not in MERMAID_DIRECTIONS:
+                st.error("bad_direction", idx)
+                return st
+            st.direction = word
+            continue
+        if head == "note":
+            if re.match(r"^note\s+.*:\s*\S", line):
+                st.notice("unsupported_directive", idx)
+                continue
+            st.notice("unsupported_directive", idx)
+            in_note = True
+            continue
+        if head == "end":
+            st.notice("unsupported_directive", idx)
+            continue
+        if head in ("classDef", "class", "style"):
+            st.notice("unsupported_style", idx)
+            continue
+        if head == "hide":
+            st.notice("unsupported_directive", idx)
+            continue
+        if head == "click":
+            st.notice("unsupported_click", idx)
+            continue
+        if ":::" in line:
+            st.notice("unsupported_style", idx)
+            line = re.sub(r":::[A-Za-z0-9_-]*", "", line).strip()
+            if not line:
+                continue
+        if "-->" in line:
+            src, _arrow, rest = line.partition("-->")
+            src = src.strip()
+            label = None
+            colon = rest.find(":")
+            if colon != -1:
+                text = rest[colon + 1:].strip()
+                label = [text] if text else None
+                rest = rest[:colon]
+            dst = rest.strip()
+            if not src or not dst:
+                st.error("bad_edge", idx)
+                return st
+            side = "start" if src == "[*]" else "dst"
+            src_id = _state_endpoint(st, src, side, idx)
+            if st.errors:
+                return st
+            side = "end" if dst == "[*]" else "dst"
+            dst_id = _state_endpoint(st, dst, side, idx)
+            if st.errors:
+                return st
+            st.edge(src_id, dst_id, "solid", True, label, idx)
+            if st.errors:
+                return st
+            continue
+        for token in ("->", "-.-", "===", "---", "=="):
+            if token in line:
+                st.error("bad_edge", idx)
+                return st
+        m = _MERMAID_STATE_ID_RE.fullmatch(line)
+        if m is not None:
+            st.node(line, None, None, idx)
+            if st.errors:
+                return st
+            continue
+        m = re.match(r"^([A-Za-z0-9_]+)\s*:\s*(.*)$", line)
+        if m is not None:
+            _state_description(st, m.group(1), m.group(2).strip(), idx)
+            if st.errors:
+                return st
+            continue
+        st.error("bad_node", idx)
+        return st
+    if not started:
+        st.error("missing_header", 1)
+    return st
+
+
+def _state_svg(st, lang, marker_id="arrow"):
+    """The deterministic SVG of one parsed state diagram (the layered
+    placement of 0.28.0 runs unchanged; the states are the rounded
+    boxes, the start the filled circle and the end the double circle,
+    the classes stay fixed)."""
+    layout = _mermaid_layout(st, st.direction in ("lr", "rl"))
+    (boxes_by_id, _layer_of, _rows, _band_bottom, _mid, extent_within,
+     extent_layer, points, grow) = layout
+    extent_layer = extent_layer + grow
+    boxes, points, canvas_w, canvas_h = _mermaid_transform(
+        st.direction, [boxes_by_id[nid] for nid in st.node_order],
+        points, extent_within, extent_layer)
+    canvas_w += 2 * MERMAID_CANVAS_MARGIN
+    canvas_h += 2 * MERMAID_CANVAS_MARGIN
+    for box in boxes:
+        box[0] = box[0] + MERMAID_CANVAS_MARGIN
+        box[1] = box[1] + MERMAID_CANVAS_MARGIN
+    points = [[(p[0] + MERMAID_CANVAS_MARGIN, p[1] + MERMAID_CANVAS_MARGIN)
+               for p in run] for run in points]
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(canvas_w), _m1(canvas_h), _m1(canvas_w), _m1(canvas_h),
+              _html_escape(MERMAID_WORDS["aria"][lang]
+                           % (len(st.nodes), len(st.edges)),
+                           with_quote=True))]
+    out.append("<defs>")
+    out.append('<marker id="%s" viewBox="0.0 0.0 8.0 8.0" refX="8.0" '
+               'refY="4.0" markerWidth="8.0" markerHeight="8.0" '
+               'orient="auto">'
+               '<path d="M0.0 0.0 L8.0 4.0 L0.0 8.0 Z" '
+               'fill="currentColor"/></marker>'
+               % _html_escape(marker_id, with_quote=True))
+    out.append("</defs>")
+    for edge, run in zip(st.edges, points):
+        d = "M%s %s" % (_m1(run[0][0]), _m1(run[0][1]))
+        for p in run[1:]:
+            d += " L%s %s" % (_m1(p[0]), _m1(p[1]))
+        out.append('<path class="edge" d="%s" fill="none" '
+                   'stroke="currentColor" marker-end="url(#%s)"/>'
+                   % (d, _html_escape(marker_id, with_quote=True)))
+        if edge["label"]:
+            mid = _mermaid_polyline_mid(run)
+            out.append(_mermaid_text_element(edge["label"], mid[0],
+                                             mid[1] + 5.0, "edge-label"))
+    for box in boxes:
+        spec = st.nodes[box[4]]
+        cx = box[0] + box[2] / 2.0
+        cy = box[1] + box[3] / 2.0
+        if spec["shape"] == "start":
+            out.append('<circle class="state-start" cx="%s" cy="%s" '
+                       'r="8.0" fill="currentColor"/>' % (_m1(cx), _m1(cy)))
+            continue
+        if spec["shape"] == "end":
+            out.append('<g class="state-end">')
+            out.append('<circle cx="%s" cy="%s" r="10.0" fill="none" '
+                       'stroke="currentColor"/>' % (_m1(cx), _m1(cy)))
+            out.append('<circle cx="%s" cy="%s" r="6.0" '
+                       'fill="currentColor"/>' % (_m1(cx), _m1(cy)))
+            out.append("</g>")
+            continue
+        out.append('<rect class="node" x="%s" y="%s" width="%s" '
+                   'height="%s" rx="8.0" ry="8.0" fill="none" '
+                   'stroke="currentColor"/>'
+                   % (_m1(box[0]), _m1(box[1]), _m1(box[2]), _m1(box[3])))
+        lines = box[5] if box[5] else [box[4]]
+        out.append(_mermaid_text_element(lines, cx, cy))
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def _pie_parse(text):
+    """Parse one mermaid pie text: the `pie` header with the optional
+    `showData` and `title`, the `title` lines and the `"label" :
+    number` lines.  The labels share the limits of the chart fence."""
+    st = _ChartParse()
+    st.kind = "pie"
+    st.labels = []
+    st.values = []
+    lines = _normalize_text(text).split("\n")
+    started = False
+    header_line = 1
+    first_slice = None
+    for idx, raw in enumerate(lines, 1):
+        line = raw.strip()
+        if not line or line.startswith("%%"):
+            continue
+        if not started:
+            m = _MERMAID_PIE_HEADER_RE.match(line)
+            if m is None:
+                st.error("missing_header", idx)
+                return st
+            started = True
+            header_line = idx
+            title = (m.group(1) or "").strip()
+            if len(title) > CHART_LIMIT_TEXT:
+                st.error("too_large", idx)
+                return st
+            st.title = title
+            continue
+        if line == "title" or line.startswith("title "):
+            title = line[5:].strip()
+            if len(title) > CHART_LIMIT_TEXT:
+                st.error("too_large", idx)
+                return st
+            st.title = title
+            continue
+        m = _MERMAID_PIE_SLICE_RE.match(line)
+        if m is None:
+            st.error("bad_slice", idx)
+            return st
+        if len(m.group(1)) > CHART_LIMIT_TEXT:
+            st.error("too_large", idx)
+            return st
+        if first_slice is None:
+            first_slice = idx
+        value = Fraction(m.group(2))
+        if value < 0:
+            st.error("bad_value", idx)
+            return st
+        st.labels.append(m.group(1))
+        st.values.append(value)
+        if len(st.labels) > CHART_LIMIT_SLICES:
+            st.error("too_large", idx)
+            return st
+    if not started:
+        st.error("missing_header", 1)
+        return st
+    if sum(st.values) == 0:
+        st.error("bad_value", first_slice if first_slice else header_line)
+        return st
+    return st
+
+
+def _render_pie(text, lang):
+    """One mermaid pie text through the chart pie renderer (the same
+    drawing as the ` ```chart ` pie, the legend always carries the
+    values and the shares)."""
+    st = _pie_parse(text)
+    result = {"svg": None, "notices": st.notices, "errors": st.errors,
+              "series": 0, "points": 0}
+    if st.errors:
+        return result
+    result["series"] = 1
+    result["points"] = len(st.labels)
+    result["svg"] = _chart_pie_svg(st.labels, st.values, st.title, lang)
+    return result
+
+
+def _mermaid_first_word(text):
+    """The first word, its 1-based line and the notices of the hidden
+    directives of one code text (the first line that is neither blank
+    nor a comment)."""
+    word, line_no, notices = "", 1, []
+    for idx, raw in enumerate(_normalize_text(text).split("\n"), 1):
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("%%"):
+            if line.startswith("%%{"):
+                notices.append({"kind": "unsupported_directive",
+                                "line": idx})
+            continue
+        word = line.split(None, 1)[0]
+        line_no = idx
+        break
+    return word, line_no, notices
+
+
+def _chart_check_findings(note):
+    """The chart findings of one note.
+
+    One `chart_syntax_error` per fatal error word of every ` ```chart `
+    block and one `chart_unsupported` per notice; the finding line is
+    the note line of the code line (the block parser keeps the note
+    numbering)."""
+    out = []
+    for block in find_chart_blocks("\n".join(note["lines"])):
+        result = render_chart(block["body"])
+        for error in result["errors"]:
+            out.append({"note": note["rel"],
+                        "line": block["start"] + error["line"],
+                        "kind": "chart_syntax_error",
+                        "name": error["word"]})
+        for notice in result["notices"]:
+            out.append({"note": note["rel"],
+                        "line": block["start"] + notice["line"],
+                        "kind": "chart_unsupported",
+                        "name": notice["kind"]})
+    return out
 
 
 # ---------------------------------------------------------- diagram command
@@ -5826,25 +7148,43 @@ def _run_diagram_command(rest, fmt):
         _write_out(_dump_json(data) if fmt == "json" else
                    ("sieve-notes: error: %s\n" % word).encode("utf-8"))
         return 2
-    blocks = find_mermaid_blocks(text)
+    # 0.30.0: the mermaid and the chart fences share one 1-based count
+    # (the order of the note); a note without chart fences keeps the
+    # count of 0.29.0
+    blocks = [dict(block_row, kind="mermaid")
+              for block_row in find_mermaid_blocks(text)]
+    blocks += [dict(block_row, kind="chart")
+               for block_row in find_chart_blocks(text)]
+    blocks.sort(key=lambda block_row: block_row["start"])
+    kind = "mermaid"
     if blocks:
         if block < 1 or block > len(blocks):
             word = "block_not_found"
         else:
             code = blocks[block - 1]["body"]
+            kind = blocks[block - 1]["kind"]
     else:
         nodes, _ = _parse_document(_normalize_text(text))
         if any(node["type"] == "code" and not node.get("indented")
                for node in nodes):
             word = "block_not_found"
         else:
+            # a bare code text: the first line names the notation (the
+            # chart notation opens with the `type:` key)
+            first = ""
+            for raw in text.split("\n"):
+                if raw.strip():
+                    first = raw.strip()
+                    break
+            kind = "chart" if first.startswith("type:") else "mermaid"
             code = text
     if word is not None:
         data = _error_dict("diagram", word)
         _write_out(_dump_json(data) if fmt == "json" else
                    ("sieve-notes: error: %s\n" % word).encode("utf-8"))
         return 2
-    result = render_mermaid(code, lang)
+    result = (render_chart(code, lang) if kind == "chart"
+              else render_mermaid(code, lang))
     lines = []
     for word_error in result["errors"]:
         lines.append("error %s line %d"
@@ -5856,8 +7196,15 @@ def _run_diagram_command(rest, fmt):
         data = {"notes_version": NOTES_VERSION, "command": "diagram",
                 "ok": not result["errors"] and not result["notices"],
                 "notices": len(result["notices"]),
-                "errors": len(result["errors"]),
-                "nodes": result["nodes"], "edges": result["edges"]}
+                "errors": len(result["errors"])}
+        if "series" in result:
+            # 0.30.0: the chart and the pie carry the data counts (the
+            # flowcharts and the state diagrams keep the node counts)
+            data["series"] = result["series"]
+            data["points"] = result["points"]
+        else:
+            data["nodes"] = result["nodes"]
+            data["edges"] = result["edges"]
         # 0.29.0: the output path rides along the JSON form too (the
         # SVG file is written when the block drew, the summary stays on
         # the standard output)
@@ -6570,8 +7917,12 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
     ``.sieve-notes/properties.json`` of the vault root; without either,
     only the variant spellings inside one note are reported). A malformed
     definition file refuses the run with the closed error word
-    ``invalid_properties``. The findings observe only; nothing is written
-    and no save is refused."""
+    ``invalid_properties``. With ``checks`` containing ``chart`` the
+    report also carries the ``chart_syntax_error`` and
+    ``chart_unsupported`` findings of the `` ```chart `` blocks (the
+    ``mermaid`` check rides the state diagrams and the pie charts since
+    0.30.0). The findings observe only; nothing is written and no save is
+    refused."""
     root = Path(path)
     if not root.exists():
         return _error_dict("diagnose", "input_not_found")
@@ -6593,6 +7944,8 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
         active_kinds.extend(PROP_FINDING_KINDS)
     if "mermaid" in checks:
         active_kinds.extend(MERMAID_FINDING_KINDS)
+    if "chart" in checks:
+        active_kinds.extend(CHART_FINDING_KINDS)
     if "math" in checks:
         active_kinds.extend(MATH_FINDING_KINDS)
     files, excluded_dirs, symlink_skipped, symlink_rels = _walk_vault(
@@ -6689,6 +8042,11 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
             if "lines" not in note:
                 continue
             findings.extend(_mermaid_check_findings(note))
+    if "chart" in checks:
+        for note in vault.notes:
+            if "lines" not in note:
+                continue
+            findings.extend(_chart_check_findings(note))
     if "math" in checks:
         for note in vault.notes:
             if "lines" not in note:
@@ -15274,11 +16632,13 @@ def render_html_body(text, ctx=None, *, math="raw", math_stats=None,
             else:
                 figure = None
                 if ctx is not None and ctx.diagrams and \
-                        _fence_info_word(node["lines"][0]) == "mermaid":
+                        _fence_info_word(node["lines"][0]) in \
+                        ("mermaid", "chart"):
                     # 0.29.0: the figure of this document takes the next
-                    # number (the marker id stays unique per document)
+                    # number (the marker id stays unique per document);
+                    # 0.30.0: the chart fences ride the same figure form
                     ctx.diagram_seq += 1
-                    figure = _mermaid_figure(node, ctx.diagram_lang,
+                    figure = _diagram_figure(node, ctx.diagram_lang,
                                              "arrow-%d" % ctx.diagram_seq)
                 if figure is not None:
                     out.append(figure)
