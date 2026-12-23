@@ -120,6 +120,14 @@ jobs:
             "$RUNNER_TEMP/wheel-charts/tests/fixtures/"
           cd "$RUNNER_TEMP/wheel-charts"
           "$GITHUB_WORKSPACE/.fresh-venv/bin/python" -m unittest test_030 -v
+      - name: wheel feature check (the gantt and ER diagrams run from the installed wheel)
+        run: |
+          mkdir -p "$RUNNER_TEMP/wheel-gantt/tests/fixtures"
+          cp tests/test_031.py "$RUNNER_TEMP/wheel-gantt/test_031.py"
+          cp tests/fixtures/mermaid_030.json \
+            "$RUNNER_TEMP/wheel-gantt/tests/fixtures/"
+          cd "$RUNNER_TEMP/wheel-gantt"
+          "$GITHUB_WORKSPACE/.fresh-venv/bin/python" -m unittest test_031 -v
       - name: verify METADATA (no runtime deps)
         run: |
           VERSION=$(python -c 'import re; print(re.search(r"(?m)^version = \"([^\"]+)\"", open("pyproject.toml").read()).group(1))')
