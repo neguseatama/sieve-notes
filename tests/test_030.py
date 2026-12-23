@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.30.0: the ` ```chart ` fence draws the bar,
+"""Tests for Sieve Notes 0.31.0: the ` ```chart ` fence draws the bar,
 the line and the pie charts through the fixed width table (the 1-2-5
 ticks, the fixed eight colors, the legend), the mermaid fence draws the
 state diagrams through the same layered placement (the start and the
@@ -1100,7 +1100,7 @@ class T30_09_Surface(unittest.TestCase):
                 (CHART_LANGS, 2),
                 (MERMAID_ERROR_WORDS, 9),
                 (MERMAID_NOTICE_WORDS, 8),
-                (MERMAID_DIAGRAM_TYPE_WORDS, 17),
+                (MERMAID_DIAGRAM_TYPE_WORDS, 15),
                 (DIAGNOSE_CHECKS, 6)):
             self.assertEqual(len(words), expected, words[0])
             self.assertEqual(len(set(words)), expected, words[0])
