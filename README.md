@@ -1,4 +1,4 @@
-# Sieve Notes v0.31.0
+# Sieve Notes v0.32.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -364,6 +364,26 @@ file at `.sieve-notes/properties.json` (a missing required key, a wrong
 type, a value outside the allowed ones and a variant spelling).
 `docs/properties.md` documents the type list, the ops and the byte rules.
 
+The named searches of a vault live in `.sieve-notes/searches.json`: one
+name, one description and the `find --where` predicates under it. The
+`searches` command lists them (`--counts` adds the note count every
+search matches in the current vault) and `search-run` runs one with the
+`find` output shape; `search-save`, `search-remove` and
+`search-rename` edit the file (a dry run by default; `--execute` writes
+the definition file only, and a name that folds to an existing search
+replaces it in place). `find` and `props-apply` ride a saved search
+with `--search NAME` (AND with `--where`), and `diagnose --searches`
+reports a broken predicate and a search the vault matches on no note.
+`docs/searches.md` documents the file shape, the commands and the error
+words.
+
+```console
+$ sieve-notes searches examples/vault_searches --counts
+searches 2
+1 下書き 1 matches=2
+2 下書きの x タグ 2 matches=1
+```
+
 The ` ```mermaid ` and ` ```chart ` fences of a note draw as
 deterministic inline SVGs. The closed flowchart subset carries the five
 node shapes, the six link forms with their labels, the chains, the `&`
@@ -627,7 +647,19 @@ orphan => lonely
   kinds and `--aliases` follows the frontmatter `aliases` values.
 - `sieve-notes find PATH --where PRED [--where PRED ...]` — the notes that
   match the predicates of `plan`, joined with AND; `--property KEY` and
-  `--property KEY=VALUE` add the property conditions (AND).
+  `--property KEY=VALUE` add the property conditions (AND), and
+  `--search NAME` rides the predicates of one saved search
+  (`.sieve-notes/searches.json`).
+- `sieve-notes searches PATH [--counts] [--searches FILE]` — the saved
+  searches (the position, the name and the predicate count; `--counts`
+  adds the note count of every search in the current vault).
+- `sieve-notes search-run PATH NAME` — one saved search as a `find`
+  listing (the name matches exactly).
+- `sieve-notes search-save PATH NAME --where PRED ... [--description TEXT]
+  [--searches FILE] [--execute]` — saves one search (a name that folds
+  to an existing search replaces it in place, a new one appends at the
+  end; the dry run is the default). `search-remove PATH NAME` and
+  `search-rename PATH NAME NEW_NAME` edit the file the same way.
 - `sieve-notes diff PATH_A PATH_B` — the difference between two vault
   observations (not a line diff of the bodies).
 - `sieve-notes blocks FILE` — the block tree of one note.
@@ -698,7 +730,13 @@ orphan => lonely
 From Python, the ten functions `index_vault` / `diagnose_vault` /
 `find_vault` / `diff_vaults` / `block_tree` / `convert_text` /
 `convert_check` / `graph_vault` / `plan_vault` / `tags_vault` return the
-same shape (`notes_version: 1`). The editor engine is a library API too:
+same shape (`notes_version: 1`), and the searches carry their own
+functions: `read_searches` reads the definition file (`searches` and
+`errors`), `searches_vault` returns the listing with the counts,
+`run_search` runs one saved search with the `find` shape, and
+`save_search` / `remove_search` / `rename_search` edit the file (a dry
+run by default, `execute=True` writes). The editor engine is a library
+API too:
 `open_note` / `save_note` / `save_note_as` / `create_note` read and write
 a note without touching any byte outside its text, `write_recovery` /
 `list_recovery` / `discard_recovery` keep the recovery files outside the

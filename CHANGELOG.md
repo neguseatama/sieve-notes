@@ -1,3 +1,12 @@
+## [0.32.0] - 2026-12-24
+
+### Added
+
+- The named searches of a vault live in `.sieve-notes/searches.json`: `searches` lists them (`--counts` adds the note count every search matches in the current vault) and `search-run` runs one with the `find` output shape.
+- `search-save`, `search-remove` and `search-rename` edit the definition file (a dry run by default; `--execute` writes the canonical form through a temporary file, and a name that folds to an existing search replaces it in place).
+- `find` and `props-apply` ride a saved search with `--search NAME` (AND with the `--where` predicates).
+- `diagnose --searches` reports the `search_invalid` and `search_empty` findings of the saved searches.
+
 ## [0.31.0] - 2026-12-23
 
 ### Added

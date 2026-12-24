@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.31.0 are limited to the
+The words that appear in the output of Sieve Notes 0.32.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -677,3 +677,32 @@ under two closed subsets; see `docs/diagrams.md`.
   `edge-label`; the two SVGs carry no marker and no `id`.
 - The `--json` counts of `diagram`: the gantt answers `sections` and
   `tasks`, the ER diagram answers `entities` and `relations`.
+
+## Saved search words (0.32.0, closed sets)
+
+The named searches of a vault live in `.sieve-notes/searches.json`;
+see `docs/searches.md`.
+
+- The error words (exactly eight): `bad_json`, `bad_schema`,
+  `bad_name`, `duplicate_name`, `bad_where`, `bad_predicate`,
+  `too_many`, `name_not_found`. A broken predicate carries the reason
+  word of the `find` grammar as `reason`: `bad_syntax`,
+  `unknown_predicate` or `bad_glob`.
+- The finding kinds of `diagnose --searches` (exactly two):
+  `search_invalid` (the reason word rides the finding) and
+  `search_empty`.
+- The limits: 100 searches, 20 predicates of one search, 60 characters
+  for one name, 200 characters for one description.
+- The fixed human words (Japanese and English, `--lang ja|en`): the
+  change kinds of the dry run of `search-save`, `search-remove` and
+  `search-rename` (`増える` / `added`, `変わる` / `changed`,
+  `減る` / `removed`).
+- The return values: `read_searches` answers `searches` and `errors`
+  (one error record per defect, the whole-file defects without a search
+  number), `searches_vault` answers `totals` (`searches`) and one row
+  per search (`search`, `name`, `predicates`, and with `--counts`
+  `where`, `description`, `matches` or `invalid` with `reason`),
+  `run_search` answers the `find` shape with the command word
+  `search-run`, and `save_search` / `remove_search` / `rename_search`
+  answer the action (`dry_run` / `executed`), the totals and the
+  `added` / `changed` / `removed` name lists.

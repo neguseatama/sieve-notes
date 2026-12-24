@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "searches": [
+    {
+      "name": "下書き",
+      "where": [
+        "property:status=draft"
+      ]
+    },
+    {
+      "name": "下書きの x タグ",
+      "where": [
+        "property:status=draft",
+        "tag:x"
+      ]
+    }
+  ]
+}

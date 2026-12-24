@@ -16,6 +16,10 @@ output of a real note-taking application.
   cycle, a two-note cycle, a note with a broken link, an ambiguous name and
   a missing heading, a duplicated name in two folders, and four notes that
   nothing links to.
+- `vault_searches/` — the material for the saved searches: three notes
+  with frontmatter and the definition file
+  `.sieve-notes/searches.json` that the `searches`, `search-run` and
+  `search-save` examples of `docs/searches.md` read.
 - `vault_apply/` — the material for `apply` and `undo`: a CRLF note, a BOM
   note and a CP932 note whose links are rewritten byte-safely, the
   protected regions (a fence, inline code, math and a comment), the

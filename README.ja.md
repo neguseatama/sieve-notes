@@ -1,4 +1,4 @@
-# Sieve Notes v0.31.0
+# Sieve Notes v0.32.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -286,6 +286,25 @@ note.md
 に対する所見を報告します（required のキーの欠落・型の不一致・許す値の
 外の値・キーの表記ゆれ）。型の一覧・操作・バイトの規則は
 `docs/properties.md` にあります。
+
+名前をつけた検索条件は `.sieve-notes/searches.json` に保存されます:
+1 つの名前・1 つの説明・その下の `find --where` の述語です。
+`searches` で一覧を出し（`--counts` で現在の vault で何件当たるかを
+各検索に添えます）、`search-run` で `find` と同じ形の出力で 1 つを
+実行します。`search-save`・`search-remove`・`search-rename` が
+ファイルを編集します（既定は予行。`--execute` は定義ファイルだけを
+書き、同じ名前に折れる名前は置き換えます）。`find` と `props-apply`
+は `--search NAME` で保存した検索を条件に乗せ（`--where` とは AND）、
+`diagnose --searches` は壊れた述語と現在の vault で 0 件の検索を
+報告します。ファイルの形・コマンド・誤りの語は `docs/searches.md` に
+あります。
+
+```console
+$ sieve-notes searches examples/vault_searches --counts
+searches 2
+1 下書き 1 matches=2
+2 下書きの x タグ 2 matches=1
+```
 
 ノートの ` ```mermaid ` と ` ```chart ` の囲みは、決定的なインライン
 SVG として描けます。閉じたフローチャートの記法は 5 つのノードの形・

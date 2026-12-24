@@ -6,6 +6,7 @@ include README.md
 include README.ja.md
 recursive-include docs *.md
 recursive-include examples *.py *.md
+include examples/vault_searches/.sieve-notes/searches.json
 recursive-include sieve_notes_data *.md
 recursive-include tools *.py
 recursive-include tests *.py *.json

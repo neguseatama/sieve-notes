@@ -1596,7 +1596,7 @@ class T27_12_WheelSurface(TempVaultTest):
             capture_output=True, text=True, cwd=tempfile.gettempdir())
         self.assertEqual(probe.returncode, 0, probe.stderr)
         got = probe.stdout.strip().split("\n")
-        self.assertEqual(got[0], "0.31.0")
+        self.assertEqual(got[0], "0.32.0")
         self.assertEqual(got[1], "string")
         self.assertEqual(got[2], "7")
         self.assertEqual(got[3], "True")
