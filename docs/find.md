@@ -8,7 +8,8 @@ written.
 
 ```
 sieve_notes.py find PATH [--where PRED ...] [--property KEY ...]
-                         [--format text|json] [--include-hidden-dirs]
+                         [--search NAME] [--format text|json]
+                         [--include-hidden-dirs]
 ```
 
 ## The predicates
@@ -48,6 +49,17 @@ splits the condition: everything after it is the value. Several
 an empty key is `invalid_option`; the JSON error names the `--property`
 position (1-based).
 
+## The saved search
+
+`--search NAME` rides the predicates of one saved search of
+`.sieve-notes/searches.json` (`docs/searches.md`): they join the
+`--where` predicates and the `--property` conditions with AND, and the
+name matches exactly. A name the file does not carry is
+`name_not_found`, a predicate of the search the grammar does not accept
+is `bad_predicate` (the JSON error carries the `search` number, the
+`predicate` position and the reason word), and a structurally broken
+definition file refuses with the word of the defect.
+
 ## Output
 
 The text form starts with the count and lists the paths in vault order (the
@@ -75,7 +87,8 @@ The JSON form carries `totals` (`notes` = the listed count) and `notes`
 `--where` value is `invalid_option`; the JSON error names the `--where`
 position (1-based) and the reason word of the `plan` rule grammar
 (`bad_syntax`, `unknown_predicate`, `bad_glob`). A malformed `--property`
-value (an empty key) names the `--property` position.
+value (an empty key) names the `--property` position. A `--search` name
+the file does not carry is `name_not_found`.
 
 ## Not in this version
 

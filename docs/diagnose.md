@@ -8,12 +8,20 @@ deletes a file and it never writes one.
 sieve_notes.py diagnose PATH [--format text|json] [--strict] [--no-names]
                              [--include-hidden-dirs] [--max-file-bytes N]
                              [--max-files N] [--properties] [--schema FILE]
+                             [--searches] [--searches-file FILE]
 ```
 
 `--properties` adds the four property findings against the definition
 file (`.sieve-notes/properties.json` or `--schema FILE`); the kinds and
-the shapes are listed in `docs/properties.md`. The findings observe
-only: nothing is written and no save is refused.
+the shapes are listed in `docs/properties.md`. `--searches` adds the two
+saved search findings against `.sieve-notes/searches.json`
+(`--searches-file FILE` reads another file): one `search_invalid` per
+search whose predicate breaks (the reason word of the `find` grammar
+rides the finding) and one `search_empty` per well-formed search the
+current vault matches on no note; the finding row carries the search
+name and the number of the search in the file, and the kinds are listed
+in `docs/searches.md`. The findings observe only: nothing is written
+and no save is refused.
 
 ## The seven finding kinds
 
@@ -70,8 +78,10 @@ they apply), plus `totals` (`findings`, `notes`, `excluded_dirs`).
 
 ## Exit codes
 
-0 = ran / 1 = with `--strict`, at least one finding is present / 2 = cannot
-run (`input_not_found`, `not_a_directory`, `invalid_option`).
+0 = ran / 1 = with `--strict`, at least one finding is present; with
+`--searches`, a `search_invalid` or `search_empty` finding is present /
+2 = cannot run (`input_not_found`, `not_a_directory`, `invalid_option`),
+or the properties or searches definition file is malformed.
 
 ## Not in this version
 
