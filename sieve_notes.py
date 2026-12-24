@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.31.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.32.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -23,7 +23,25 @@ Command-line tool and library for Markdown note vaults.
                                       (`.sieve-notes/properties.json` or
                                       `--schema FILE`).
 - `find PATH`    : the notes that match predicates (the same predicates as
-                                      `plan`; nothing is written).
+                                      `plan`; nothing is written). `--search NAME`
+                                      rides the predicates of one saved search
+                                      (`.sieve-notes/searches.json`).
+- `searches PATH`: the saved searches of the vault (the name and the
+                                      predicate count of every search; nothing is
+                                      written). `--counts` adds the note count of
+                                      every search in the current vault, and
+                                      `--searches FILE` reads another file.
+- `search-run PATH NAME`: runs one saved search (the `find` output shape;
+                                      the name matches exactly; nothing is written).
+- `search-save PATH NAME --where PRED ...`: saves one search (a search of the
+                                      same name is replaced in place, a new one
+                                      appends at the end). `--description TEXT`,
+                                      `--searches FILE` and `--execute` are
+                                      optional; the default is a dry run.
+- `search-remove PATH NAME` / `search-rename PATH NAME NEW_NAME`: removes or
+                                      renames one saved search (the dry run is
+                                      the default; `--execute` writes the
+                                      definition file only).
 - `diff PATH_A PATH_B`: the difference between two vault observations
                                       (not a line diff of the bodies).
 - `blocks FILE`  : the block tree (closed vocabulary; note bodies are not emitted).
@@ -107,8 +125,9 @@ Command-line tool and library for Markdown note vaults.
 - `--self-check` : verifies the bundled small sample.
 
 Principles: standard library only, deterministic, observation rather than judgment,
-only `apply --execute`, `rename --execute`, `props-apply --execute` and `undo`
-modify the vault, closed vocabulary, exit codes 0 / 1 / 2.
+only `apply --execute`, `rename --execute`, `props-apply --execute`,
+`search-save --execute`, `search-remove --execute`, `search-rename --execute`
+and `undo` modify the vault, closed vocabulary, exit codes 0 / 1 / 2.
 Text decoding: UTF-8 with BOM, then strict UTF-8, then strict CP932, then reject;
 implemented with the standard library alone.
 """
@@ -130,7 +149,7 @@ from fractions import Fraction
 from math import ceil, cos, floor, isqrt, radians, sin
 from pathlib import Path
 
-__version__ = "0.31.0"
+__version__ = "0.32.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -155,7 +174,8 @@ FINDING_KINDS = ("broken_link", "ambiguous_link", "fragment_missing",
                  "property_type_mismatch", "property_value_not_allowed",
                  "property_key_variant", "mermaid_syntax_error",
                  "mermaid_unsupported", "math_not_rendered",
-                 "chart_syntax_error", "chart_unsupported")
+                 "chart_syntax_error", "chart_unsupported",
+                 "search_invalid", "search_empty")
 LINK_REASONS = ("no_such_note", "no_such_attachment", "empty_target",
                 "no_such_block_id", "heading_missing", "block_id_missing",
                 "several_notes", "several_attachments",
@@ -3000,7 +3020,7 @@ def _self_check():
             if again_back["output_text"].encode("utf-8") != \
                     back["output_text"].encode("utf-8"):
                 return 1, "P2 fixed point mismatch"
-            for words, expected in ((FINDING_KINDS, 21), (LINK_REASONS, 9),
+            for words, expected in ((FINDING_KINDS, 23), (LINK_REASONS, 9),
                                     (NOTE_DIFF_STATES, 4),
                                     (ROUND_TRIP_RESULTS, 2),
                                     (ACTION_WORDS, 5),
@@ -3726,6 +3746,82 @@ def _self_check():
                                         _mermaid_back_edges(er_st))
             if [er_layers[nid] for nid in er_st.node_order] != [0, 1, 2]:
                 return 1, "er layers"
+            # ---- 0.32.0: the saved searches (the definition file, the
+            # counts, the find equality and the write round trip)
+            for words, expected in ((SEARCH_ERROR_WORDS, 8),
+                                    (SEARCH_PREDICATE_REASONS, 3),
+                                    (SEARCH_FINDING_KINDS, 2),
+                                    (SEARCH_LANGS, 2)):
+                if len(words) != expected or len(set(words)) != expected:
+                    return 1, f"vocabulary {words[0]}"
+            for word_key, words in SEARCH_WORDS.items():
+                if sorted(words) != ["en", "ja"] or \
+                        not all(words.values()):
+                    return 1, f"search words {word_key}"
+            root4 = root / "searches-vault"
+            root4.mkdir()
+            write_vault_files(root4, _SELF_CHECK_SEARCHES_VAULT)
+            (root4 / ".sieve-notes").mkdir()
+            searches_path = root4 / ".sieve-notes" / "searches.json"
+            original = _dump_searches_doc(_SELF_CHECK_SEARCHES_DOC) \
+                .encode("utf-8")
+            searches_path.write_bytes(original)
+            counts_row = searches_vault(str(root4), counts=True)
+            if counts_row["exit_code"] != 1 or \
+                    [row.get("matches")
+                     for row in counts_row["searches"][:4]] != [2, 1, 4, 0]:
+                return 1, "searches counts"
+            last = counts_row["searches"][4]
+            if not last.get("invalid") or \
+                    last.get("reason") != "unknown_predicate" or \
+                    "matches" in last:
+                return 1, "searches invalid"
+            run_row = run_search(str(root4), "下書き")
+            find_row = find_vault(str(root4),
+                                  predicates=["property:status=draft"])
+            if {k: v for k, v in run_row.items() if k != "command"} != \
+                    {k: v for k, v in find_row.items() if k != "command"}:
+                return 1, "search-run equals find"
+            diag = diagnose_vault(str(root4), searches=True)
+            if diag["counts"]["search_invalid"] != 1 or \
+                    diag["counts"]["search_empty"] != 1:
+                return 1, "diagnose searches"
+            before = {rel: (root4 / rel).read_bytes()
+                      for rel in _SELF_CHECK_SEARCHES_VAULT}
+            dry = save_search(str(root4), "下書き",
+                              where=["property:status=draft", "tag:x"])
+            if dry["action"] != "dry_run" or \
+                    dry["totals"]["changed"] != 1 or \
+                    searches_path.read_bytes() != original:
+                return 1, "search-save dry run"
+            for rel, data in before.items():
+                if (root4 / rel).read_bytes() != data:
+                    return 1, "search-save dry writes"
+            save_search(str(root4), "下書き",
+                        where=["property:status=draft", "tag:x"],
+                        execute=True)
+            if searches_vault(str(root4))["searches"][0]["predicates"] != 2:
+                return 1, "search-save execute"
+            save_search(str(root4), "下書き",
+                        where=["property:status=draft"], execute=True)
+            if searches_path.read_bytes() != original:
+                return 1, "search-save restores the bytes"
+            renamed = rename_search(str(root4), "下書き", "草稿")
+            if renamed["action"] != "dry_run" or \
+                    renamed["changed"] != ["草稿"]:
+                return 1, "search-rename dry run"
+            rename_search(str(root4), "下書き", "草稿", execute=True)
+            rename_search(str(root4), "草稿", "下書き", execute=True)
+            if searches_path.read_bytes() != original:
+                return 1, "search-rename restores the bytes"
+            removed = remove_search(str(root4), "誤り")
+            if removed["action"] != "dry_run" or \
+                    removed["removed"] != ["誤り"]:
+                return 1, "search-remove dry run"
+            remove_search(str(root4), "誤り", execute=True)
+            save_search(str(root4), "誤り", where=["bogus"], execute=True)
+            if searches_path.read_bytes() != original:
+                return 1, "search-remove restores the bytes"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -3769,6 +3865,25 @@ _SELF_CHECK_PROPS_VAULT = {
     "a.md": "---\nstatus: draft\ntags: [x]\n---\nBody a\n",
     "b.md": "---\nstatus: published\nTags: [y]\n---\nBody b\n",
     "c.md": "---\nstatus: draft\n---\nBody c\n",
+}
+
+_SELF_CHECK_SEARCHES_VAULT = {
+    "a.md": "---\nstatus: draft\ntags: [x]\n---\nBody a\n",
+    "b.md": "---\nstatus: published\nTags: [y]\n---\nBody b\n",
+    "c.md": "---\nstatus: draft\n---\nBody c\n",
+    "n1.md": "no status\n",
+}
+
+_SELF_CHECK_SEARCHES_DOC = {
+    "schema": 1,
+    "searches": [
+        {"name": "下書き", "where": ["property:status=draft"]},
+        {"name": "下書きの x タグ",
+         "where": ["property:status=draft", "tag:x"]},
+        {"name": "孤立", "where": ["orphan"]},
+        {"name": "空", "where": ["property:status=archived"]},
+        {"name": "誤り", "where": ["bogus"]},
+    ],
 }
 
 
@@ -8360,7 +8475,7 @@ def _vault_link_states(vault, moves):
     return states
 
 
-def _predicate_matchers(vault, specs, aliases=False):
+def _predicate_matchers(vault, specs, aliases=False, rows=None):
     """One matcher per predicate spec (the same predicate interpretation
     that `plan --rules` and `find --where` share).
 
@@ -8368,9 +8483,13 @@ def _predicate_matchers(vault, specs, aliases=False):
     `_parse_predicate`. Returns (matchers, rows): one matcher per spec, in
     the same order, and the resolved note-to-note link rows the matchers
     were built from. With `aliases`, broken name-only links fall back to
-    the frontmatter `aliases` values (see `_resolve_detailed`).
+    the frontmatter `aliases` values (see `_resolve_detailed`). `rows`
+    hands in link rows that another caller already resolved (the saved
+    searches build one row set and evaluate every search against it); the
+    rows must come from the same vault without `aliases`.
     """
-    rows = _resolved_rows(vault, aliases=aliases)
+    if rows is None:
+        rows = _resolved_rows(vault, aliases=aliases)
     outgoing, incoming = _link_maps(rows)
     outgoing_sets = {}
     for src, _l, _lt, dst in rows:
@@ -8888,7 +9007,8 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
                    max_file_bytes=DEFAULT_MAX_FILE_BYTES,
                    max_files=DEFAULT_MAX_FILES, no_names=False,
                    checks=(), require_keys=(), aliases=False,
-                   properties=False, properties_schema=None):
+                   properties=False, properties_schema=None,
+                   searches=False, searches_file=None):
     """Observe the health findings of a vault (the same shape as the CLI).
 
     One finding per broken or ambiguous link, per missing fragment, per
@@ -8922,8 +9042,16 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
     report also carries the ``chart_syntax_error`` and
     ``chart_unsupported`` findings of the `` ```chart `` blocks (the
     ``mermaid`` check rides the state diagrams and the pie charts since
-    0.30.0). The findings observe only; nothing is written and no save is
-    refused."""
+    0.30.0). With ``searches`` the report also carries the two saved
+    search findings against the definition file (``searches_file`` or the
+    ``.sieve-notes/searches.json`` of the vault root): one
+    ``search_invalid`` per search whose predicate breaks (the reason word
+    of the ``find`` grammar rides the finding) and one ``search_empty``
+    per well-formed search the current vault matches on no note (the
+    finding line carries the number of the search in the file, and the
+    note field carries the name). A malformed definition file refuses the
+    run with the closed word of the defect. The findings observe only;
+    nothing is written and no save is refused."""
     root = Path(path)
     if not root.exists():
         return _error_dict("diagnose", "input_not_found")
@@ -8943,6 +9071,8 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
         active_kinds.append("duplicate_note_content")
     if properties:
         active_kinds.extend(PROP_FINDING_KINDS)
+    if searches:
+        active_kinds.extend(SEARCH_FINDING_KINDS)
     if "mermaid" in checks:
         active_kinds.extend(MERMAID_FINDING_KINDS)
     if "chart" in checks:
@@ -9053,6 +9183,27 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
             if "lines" not in note:
                 continue
             findings.extend(_math_check_findings(note))
+    if searches:
+        rows_saved, error = _searches_read_for_command(root, searches_file,
+                                                       "diagnose")
+        if error is not None:
+            return error
+        loaded = _load_vault(path, include_hidden_dirs=include_hidden_dirs,
+                             max_file_bytes=max_file_bytes,
+                             max_files=max_files)
+        rows_resolved = _resolved_rows(loaded)
+        for i, row in enumerate(rows_saved, 1):
+            defect = _search_where_defect(row["where"])
+            if defect is not None:
+                findings.append({"note": row["name"], "line": i,
+                                 "kind": "search_invalid",
+                                 "reason": defect["word"]})
+                continue
+            matched = _search_matched_rels(loaded, _search_specs_of(row),
+                                           rows_resolved)
+            if not matched:
+                findings.append({"note": row["name"], "line": i,
+                                 "kind": "search_empty"})
     if attachments_check:
         refs = _referenced_attachments(vault)
         for rel in sorted(refs):
@@ -9293,7 +9444,7 @@ def _note_matches_property(entries, key, value):
     return False
 
 
-def find_vault(path, *, predicates, properties=(),
+def find_vault(path, *, predicates, properties=(), search=None,
                include_hidden_dirs=False,
                max_file_bytes=DEFAULT_MAX_FILE_BYTES,
                max_files=DEFAULT_MAX_FILES):
@@ -9303,15 +9454,18 @@ def find_vault(path, *, predicates, properties=(),
     The predicates are the eight words of `plan` (see `_parse_predicate`);
     several `--where` values are joined with AND. The `properties` texts
     are `KEY` or `KEY=VALUE` conditions (see `_parse_property_spec`),
-    joined with AND with each other and with the predicates. Nothing is
-    written.
+    joined with AND with each other and with the predicates. `search`
+    names one saved search of the vault (`.sieve-notes/searches.json`; the
+    name matches exactly) and rides the same AND: its predicates join the
+    `--where` predicates, and a name the file does not carry is
+    `name_not_found`. Nothing is written.
     """
     root = Path(path)
     if not root.exists():
         return _error_dict("find", "input_not_found")
     if not root.is_dir():
         return _error_dict("find", "not_a_directory")
-    if not predicates and not properties:
+    if not predicates and not properties and search is None:
         return _error_dict("find", "invalid_option")
     specs = []
     for i, text in enumerate(predicates, 1):
@@ -9331,6 +9485,11 @@ def find_vault(path, *, predicates, properties=(),
             result["reason"] = reason
             return result
         prop_specs.append(spec)
+    if search is not None:
+        search_specs, error = _saved_search_specs(root, search, None, "find")
+        if error is not None:
+            return error
+        specs = search_specs + specs
     loaded = _load_vault(path, include_hidden_dirs=include_hidden_dirs,
                          max_file_bytes=max_file_bytes,
                          max_files=max_files)
@@ -10612,6 +10771,7 @@ def _run_props_apply_command(rest, fmt):
     include_hidden = False
     note_paths = []
     where = []
+    search = None
     cleaned = []
     i = 0
     while i < len(rest):
@@ -10639,6 +10799,9 @@ def _run_props_apply_command(rest, fmt):
         elif a == "--where":
             if i + 1 < len(rest):
                 where.append(rest[i + 1])
+            i += 2
+        elif a == "--search":
+            search = rest[i + 1] if i + 1 < len(rest) else ""
             i += 2
         elif a.startswith("-"):
             i += 1
@@ -10683,6 +10846,7 @@ def _run_props_apply_command(rest, fmt):
             return 2
     data = props_apply_vault(vault_arg, ops=ops_doc["ops"],
                              notes=tuple(note_paths), where=tuple(where),
+                             search=search,
                              execute=execute, undo_log_path=undo_log,
                              new_format=new_format,
                              include_hidden_dirs=include_hidden)
@@ -11916,20 +12080,24 @@ def _properties_findings(note, def_keys):
     return out
 
 
-def props_apply_vault(path, *, ops, notes=(), where=(), execute=False,
+def props_apply_vault(path, *, ops, notes=(), where=(), search=None,
+                      execute=False,
                       undo_log_path=None, new_format="yaml",
                       include_hidden_dirs=False):
     """Plan (or, with `execute`, perform) a batch of property ops.
 
     The targets are the `notes` paths and the notes that match every
-    `where` predicate (the eight words of `find` and `plan`); without
-    both, every note of the vault. The plan reports, per note, the
-    changed lines of the property region (the body is never emitted) and
-    the rejection of the first op that cannot apply — one rejection
-    keeps the note untouched (all ops or none). With `execute` the
-    notes whose plan carries changes are written and an undo log the
-    `undo` command reverses is written outside the vault; a file that
-    changed since the plan stops the run before anything is written."""
+    `where` predicate (the eight words of `find` and `plan`); `search`
+    names one saved search of the vault (`.sieve-notes/searches.json`; the
+    name matches exactly) and rides the same AND with the `where`
+    predicates. Without all three, every note of the vault. The plan
+    reports, per note, the changed lines of the property region (the body
+    is never emitted) and the rejection of the first op that cannot
+    apply — one rejection keeps the note untouched (all ops or none).
+    With `execute` the notes whose plan carries changes are written and
+    an undo log the `undo` command reverses is written outside the vault;
+    a file that changed since the plan stops the run before anything is
+    written."""
     root = Path(path)
     if not root.exists():
         return _error_dict("props-apply", "input_not_found")
@@ -11949,6 +12117,12 @@ def props_apply_vault(path, *, ops, notes=(), where=(), execute=False,
             result["reason"] = reason
             return result
         specs.append((word, arg))
+    if search is not None:
+        search_specs, error = _saved_search_specs(root, search, None,
+                                                  "props-apply")
+        if error is not None:
+            return error
+        specs = search_specs + specs
     known = tuple(notes)
     loaded = _load_vault(path, include_hidden_dirs=include_hidden_dirs)
     rels = {n["rel"] for n in loaded["notes"]}
@@ -12140,6 +12314,680 @@ def _props_apply_text(data):
     for path in data.get("leftover", []):
         lines.append("leftover %s" % path)
     return "\n".join(lines) + "\n"
+
+
+# ---------------------------------------------------------------- searches
+#
+# The 0.32.0 commands: `searches`, `search-run`, `search-save`,
+# `search-remove` and `search-rename`. The named search conditions of a
+# vault live in `.sieve-notes/searches.json` (the same folder and the same
+# reading as `properties.json`). The conditions are the `find --where`
+# predicates, read with the same parser; no new search language. The three
+# write commands rewrite the definition file only, through a temporary
+# file, and the default is a dry run (`--execute` writes); the notes and
+# every other file stay untouched, and no undo record is made — the
+# inverse operation brings the bytes back.
+
+SEARCHES_DEFINITION_RELPATH = ".sieve-notes/searches.json"
+SEARCH_NAME_MAX = 60
+SEARCH_DESCRIPTION_MAX = 200
+SEARCH_WHERE_MAX = 20
+SEARCHES_MAX = 100
+SEARCH_ERROR_WORDS = ("bad_json", "bad_schema", "bad_name", "duplicate_name",
+                      "bad_where", "bad_predicate", "too_many",
+                      "name_not_found")
+SEARCH_PREDICATE_REASONS = ("bad_syntax", "unknown_predicate", "bad_glob")
+SEARCH_FINDING_KINDS = ("search_invalid", "search_empty")
+SEARCH_LANGS = ("ja", "en")
+# the fixed human words (the `--lang` vocabulary, closed): the change
+# kinds the dry run of the three write commands reports
+SEARCH_WORDS = {
+    "added": {"ja": "増える", "en": "added"},
+    "changed": {"ja": "変わる", "en": "changed"},
+    "removed": {"ja": "減る", "en": "removed"},
+}
+_SEARCH_ITEM_KEYS = ("name", "where", "description")
+
+
+def _search_name_fold(name):
+    """The fold that decides the sameness of two search names (NFKC,
+    case-insensitive — the same fold that makes two names in one file a
+    `duplicate_name`)."""
+    return unicodedata.normalize("NFKC", name).casefold()
+
+
+def _search_name_defect(name):
+    """True when the name breaks the rules: a string of 1..60 characters
+    with no control character and no leading or trailing whitespace."""
+    if not isinstance(name, str) or not 1 <= len(name) <= SEARCH_NAME_MAX:
+        return True
+    if name != name.strip():
+        return True
+    return any(unicodedata.category(ch) == "Cc" for ch in name)
+
+
+def read_searches(path, file=None):
+    """Read the saved searches of a vault, or of one explicit file.
+
+    Returns {"searches", "errors"}: one {"name", "where", "description"}
+    row per well-formed search in file order (`description` is None when
+    the search carries none), and one error record per defect. A
+    whole-file defect (`bad_json`, `bad_schema`) is {"reason": word} with
+    the searches empty; a defect of one search is {"search": N,
+    "reason": word} with N counting the searches of the file from 1, and
+    that search stays out of the list. A broken predicate inside a
+    well-formed search is not a read error: the search reads, and the
+    evaluation answers the reason word. A missing file reads as no
+    searches. Nothing is written.
+    """
+    target = Path(file) if file is not None else \
+        Path(path) / SEARCHES_DEFINITION_RELPATH
+    try:
+        data = target.read_bytes()
+    except (OSError, ValueError):
+        return {"searches": [], "errors": []}
+    text, _decode_reason = _decode_policy(data)
+    if text is None:
+        return {"searches": [], "errors": [{"reason": "bad_json"}]}
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        return {"searches": [], "errors": [{"reason": "bad_json"}]}
+    if not isinstance(doc, dict) or doc.get("schema") != 1 \
+            or not isinstance(doc.get("searches"), list) \
+            or any(k not in ("schema", "searches") for k in doc):
+        return {"searches": [], "errors": [{"reason": "bad_schema"}]}
+    searches = []
+    errors = []
+    folds = {}
+    for i, item in enumerate(doc["searches"], 1):
+        if i > SEARCHES_MAX:
+            errors.append({"search": SEARCHES_MAX + 1,
+                           "reason": "too_many"})
+            break
+        if not isinstance(item, dict) or \
+                any(k not in _SEARCH_ITEM_KEYS for k in item):
+            errors.append({"search": i, "reason": "bad_schema"})
+            continue
+        name = item.get("name")
+        if _search_name_defect(name):
+            errors.append({"search": i, "reason": "bad_name"})
+            continue
+        fold = _search_name_fold(name)
+        if fold in folds:
+            errors.append({"search": i, "reason": "duplicate_name"})
+            continue
+        folds[fold] = i
+        where = item.get("where")
+        if not isinstance(where, list) or not where or \
+                any(not isinstance(w, str) for w in where):
+            errors.append({"search": i, "reason": "bad_where"})
+            continue
+        if len(where) > SEARCH_WHERE_MAX:
+            errors.append({"search": i, "reason": "too_many"})
+            continue
+        description = item.get("description")
+        if description is not None and \
+                (not isinstance(description, str)
+                 or len(description) > SEARCH_DESCRIPTION_MAX):
+            errors.append({"search": i, "reason": "bad_schema"})
+            continue
+        searches.append({"name": name, "where": list(where),
+                         "description": description})
+    return {"searches": searches, "errors": errors}
+
+
+def _dump_searches_doc(doc):
+    """The canonical text of one definition document (indent 2, one
+    trailing newline, non-ASCII characters stay as written)."""
+    return json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
+
+
+def _searches_doc_of(rows):
+    """The document of one row list (the key order `name`, `where`,
+    `description`; the description key rides only when present)."""
+    searches = []
+    for row in rows:
+        item = {"name": row["name"], "where": list(row["where"])}
+        if row["description"] is not None:
+            item["description"] = row["description"]
+        searches.append(item)
+    return {"schema": 1, "searches": searches}
+
+
+def _write_searches_definition(target, rows):
+    """Write the canonical definition file of one row list.
+
+    The write goes through a temporary file in the same folder, so a
+    failure leaves the old file in place; a target whose bytes already
+    match the canonical form is left untouched. Returns None or
+    "write_failed".
+    """
+    payload = _dump_searches_doc(_searches_doc_of(rows)).encode("utf-8")
+    try:
+        current = target.read_bytes()
+    except OSError:
+        current = None
+    if current == payload:
+        return None
+    tmp = target.with_name(target.name + ".tmp")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_bytes(payload)
+        os.replace(tmp, target)
+    except OSError:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        return "write_failed"
+    return None
+
+
+def _searches_read_for_command(root, file, command):
+    """(rows, error) of one definition file for a command: a whole-file
+    or per-search defect refuses the command with its word (the search
+    number rides when the defect belongs to one search)."""
+    read = read_searches(root, file)
+    for rec in read["errors"]:
+        result = _error_dict(command, rec["reason"])
+        if "search" in rec:
+            result["search"] = rec["search"]
+        return None, result
+    return read["searches"], None
+
+
+def _search_where_defect(where_texts):
+    """{"predicate": k, "word": reason} of the first broken predicate of
+    one `where` list, or None."""
+    for k, text in enumerate(where_texts, 1):
+        _word, _arg, reason = _parse_predicate(text)
+        if reason is not None:
+            return {"predicate": k, "word": reason}
+    return None
+
+
+def _saved_search_specs(root, name, file, command):
+    """(specs, None) of one saved search, or (None, error dict) when the
+    definition file refuses, the name misses (exact match) or a predicate
+    breaks (`bad_predicate` with the search, the predicate position and
+    the reason word of the `find` grammar)."""
+    if not isinstance(name, str) or name == "":
+        return None, _error_dict(command, "invalid_option")
+    rows, error = _searches_read_for_command(root, file, command)
+    if error is not None:
+        return None, error
+    position = None
+    for i, row in enumerate(rows):
+        if row["name"] == name:
+            position = i
+            break
+    if position is None:
+        return None, _error_dict(command, "name_not_found")
+    defect = _search_where_defect(rows[position]["where"])
+    if defect is not None:
+        result = _error_dict(command, "bad_predicate")
+        result["search"] = position + 1
+        result["predicate"] = defect["predicate"]
+        result["reason"] = defect["word"]
+        return None, result
+    specs = []
+    for text in rows[position]["where"]:
+        word, arg, _reason = _parse_predicate(text)
+        specs.append((word, arg))
+    return specs, None
+
+
+def _search_matched_rels(loaded, specs, rows):
+    """The rel paths that match every spec (the `find` interpretation,
+    one row set shared by every search of the run)."""
+    matchers, _rows = _predicate_matchers(loaded, specs, rows=rows)
+    return [n["rel"] for n in loaded["notes"]
+            if all(match(n) for match in matchers)]
+
+
+def _search_specs_of(row):
+    """The (word, arg) specs of one saved search row."""
+    specs = []
+    for text in row["where"]:
+        word, arg, _reason = _parse_predicate(text)
+        specs.append((word, arg))
+    return specs
+
+
+def searches_vault(path, *, file=None, counts=False,
+                   include_hidden_dirs=False,
+                   max_file_bytes=DEFAULT_MAX_FILE_BYTES,
+                   max_files=DEFAULT_MAX_FILES):
+    """List the saved searches of a vault (the same shape as the CLI).
+
+    One row per search: the file position, the name, the predicate count
+    and, with `counts`, the `where` texts, the description and the note
+    count the search matches in the current vault (one vault index serves
+    every search). A search whose predicate breaks answers `invalid` with
+    the reason word and no count. A whole-file or per-search defect
+    refuses with its word. Nothing is written.
+    """
+    command = "searches"
+    root = Path(path)
+    if not root.exists():
+        return _error_dict(command, "input_not_found")
+    if not root.is_dir():
+        return _error_dict(command, "not_a_directory")
+    rows, error = _searches_read_for_command(root, file, command)
+    if error is not None:
+        return error
+    loaded = None
+    rows_resolved = None
+    if counts:
+        loaded = _load_vault(path, include_hidden_dirs=include_hidden_dirs,
+                             max_file_bytes=max_file_bytes,
+                             max_files=max_files)
+        rows_resolved = _resolved_rows(loaded)
+    out = []
+    invalid = False
+    for i, row in enumerate(rows, 1):
+        entry = {"search": i, "name": row["name"],
+                 "predicates": len(row["where"])}
+        if counts:
+            entry["where"] = list(row["where"])
+            entry["description"] = row["description"]
+        defect = _search_where_defect(row["where"])
+        if defect is not None:
+            invalid = True
+            entry["invalid"] = True
+            entry["reason"] = defect["word"]
+        elif counts:
+            entry["matches"] = len(_search_matched_rels(
+                loaded, _search_specs_of(row), rows_resolved))
+        out.append(entry)
+    return {"notes_version": NOTES_VERSION, "command": command,
+            "totals": {"searches": len(out)}, "searches": out,
+            "exit_code": 1 if invalid else 0}
+
+
+def run_search(path, name, *, file=None, include_hidden_dirs=False,
+               max_file_bytes=DEFAULT_MAX_FILE_BYTES,
+               max_files=DEFAULT_MAX_FILES):
+    """Run one saved search (the `find` output shape; the command word is
+    `search-run`).
+
+    The name matches exactly (no pattern, no folding). The predicates of
+    the search carry the same interpretation as `find --where`, so a
+    saved search and the same predicates of `find` list the same notes.
+    Nothing is written.
+    """
+    command = "search-run"
+    root = Path(path)
+    if not root.exists():
+        return _error_dict(command, "input_not_found")
+    if not root.is_dir():
+        return _error_dict(command, "not_a_directory")
+    specs, error = _saved_search_specs(root, name, file, command)
+    if error is not None:
+        return error
+    loaded = _load_vault(path, include_hidden_dirs=include_hidden_dirs,
+                         max_file_bytes=max_file_bytes,
+                         max_files=max_files)
+    rows = _resolved_rows(loaded)
+    matched = _search_matched_rels(loaded, specs, rows)
+    return {"notes_version": NOTES_VERSION, "command": command,
+            "totals": {"notes": len(matched)},
+            "notes": [{"path": rel} for rel in matched], "exit_code": 0}
+
+
+def _search_write_result(command, action, rows, added, changed, removed):
+    """The report of one write command (the counts and the names of the
+    searches the run adds, changes or removes)."""
+    return {"notes_version": NOTES_VERSION, "command": command,
+            "action": action,
+            "totals": {"searches": len(rows), "added": len(added),
+                       "changed": len(changed), "removed": len(removed)},
+            "added": added, "changed": changed, "removed": removed,
+            "exit_code": 0}
+
+
+def _search_write_target(root, file):
+    """The definition file a write command touches."""
+    return Path(file) if file is not None else \
+        root / SEARCHES_DEFINITION_RELPATH
+
+
+def _search_write_finish(root, file, command, rows, result):
+    """The execute tail of one write command: the definition file only
+    (the folder `.sieve-notes/` is created when missing; a file whose
+    bytes already match the canonical form is left untouched)."""
+    if result["action"] != "executed":
+        return result
+    if _write_searches_definition(_search_write_target(root, file),
+                                  rows) is not None:
+        return _error_dict(command, "write_failed")
+    return result
+
+
+def save_search(path, name, *, where, description=None, file=None,
+                execute=False):
+    """Save one named search (the `search-save` CLI).
+
+    The `where` strings are the `find --where` predicates, joined with
+    AND, and they are stored as written: a predicate the grammar does not
+    accept reads and lists (`invalid` with the reason word) and answers
+    `search_invalid` of `diagnose --searches`; only the commands that
+    evaluate the search refuse (`bad_predicate`). A name that folds to an
+    existing search (NFKC, case-insensitive) replaces that search in
+    place; otherwise the search appends at the end of the file. The
+    default is a dry run; `execute` writes the definition file only. No
+    undo record is made: saving the same name with the same content
+    restores the original bytes.
+    """
+    command = "search-save"
+    if _search_name_defect(name):
+        return _error_dict(command, "bad_name")
+    if not isinstance(where, (list, tuple)) or not where or \
+            any(not isinstance(w, str) for w in where):
+        return _error_dict(command, "bad_where")
+    if len(where) > SEARCH_WHERE_MAX:
+        return _error_dict(command, "too_many")
+    if description is not None and \
+            (not isinstance(description, str)
+             or len(description) > SEARCH_DESCRIPTION_MAX):
+        return _error_dict(command, "bad_schema")
+    root = Path(path)
+    rows, error = _searches_read_for_command(root, file, command)
+    if error is not None:
+        return error
+    fold = _search_name_fold(name)
+    position = None
+    for i, row in enumerate(rows):
+        if _search_name_fold(row["name"]) == fold:
+            position = i
+            break
+    added, changed, removed = [], [], []
+    new_rows = list(rows)
+    if position is None:
+        if len(rows) + 1 > SEARCHES_MAX:
+            return _error_dict(command, "too_many")
+        new_rows.append({"name": name, "where": list(where),
+                         "description": description})
+        added = [name]
+    else:
+        old = rows[position]
+        if list(old["where"]) != list(where) or \
+                old["description"] != description:
+            changed = [name]
+        new_rows[position] = {"name": name, "where": list(where),
+                              "description": description}
+    result = _search_write_result(command, "executed" if execute
+                                  else "dry_run", new_rows, added, changed,
+                                  removed)
+    return _search_write_finish(root, file, command, new_rows, result)
+
+
+def remove_search(path, name, *, file=None, execute=False):
+    """Remove one named search (the `search-remove` CLI).
+
+    The name matches under the same fold as the replace of `search-save`
+    (NFKC, case-insensitive). The default is a dry run; `execute` writes
+    the definition file only. Saving the same name again brings the
+    removed search back at the end of the file.
+    """
+    command = "search-remove"
+    if not isinstance(name, str) or name == "":
+        return _error_dict(command, "invalid_option")
+    root = Path(path)
+    rows, error = _searches_read_for_command(root, file, command)
+    if error is not None:
+        return error
+    fold = _search_name_fold(name)
+    new_rows = []
+    removed = []
+    for row in rows:
+        if _search_name_fold(row["name"]) == fold:
+            removed.append(row["name"])
+        else:
+            new_rows.append(row)
+    if not removed:
+        return _error_dict(command, "name_not_found")
+    result = _search_write_result(command, "executed" if execute
+                                  else "dry_run", new_rows, [], [],
+                                  removed)
+    return _search_write_finish(root, file, command, new_rows, result)
+
+
+def rename_search(path, name, new_name, *, file=None, execute=False):
+    """Rename one named search (the `search-rename` CLI); the predicates
+    and the description ride unchanged, and the search keeps its place in
+    the file.
+
+    The name matches under the same fold as the replace of
+    `search-save`; the new name must not fold to another search of the
+    file (`duplicate_name`). The default is a dry run; `execute` writes
+    the definition file only.
+    """
+    command = "search-rename"
+    if not isinstance(name, str) or name == "":
+        return _error_dict(command, "invalid_option")
+    if _search_name_defect(new_name):
+        return _error_dict(command, "bad_name")
+    root = Path(path)
+    rows, error = _searches_read_for_command(root, file, command)
+    if error is not None:
+        return error
+    fold = _search_name_fold(name)
+    position = None
+    for i, row in enumerate(rows):
+        if _search_name_fold(row["name"]) == fold:
+            position = i
+            break
+    if position is None:
+        return _error_dict(command, "name_not_found")
+    new_fold = _search_name_fold(new_name)
+    for i, row in enumerate(rows):
+        if i != position and _search_name_fold(row["name"]) == new_fold:
+            return _error_dict(command, "duplicate_name")
+    new_rows = list(rows)
+    new_rows[position] = {"name": new_name,
+                          "where": list(rows[position]["where"]),
+                          "description": rows[position]["description"]}
+    result = _search_write_result(command, "executed" if execute
+                                  else "dry_run", new_rows, [],
+                                  [new_name], [])
+    return _search_write_finish(root, file, command, new_rows, result)
+
+
+def _searches_text(data, counts=False):
+    """The text report of `searches`: one line per search (the number in
+    the file, the name and the predicate count; the match count with
+    `--counts`), a broken predicate riding `invalid` and its reason
+    word."""
+    lines = ["searches %d" % data["totals"]["searches"]]
+    for row in data["searches"]:
+        if row.get("invalid"):
+            lines.append("%d %s invalid %s"
+                         % (row["search"], row["name"], row["reason"]))
+        elif counts:
+            lines.append("%d %s %d matches=%d"
+                         % (row["search"], row["name"], row["predicates"],
+                            row["matches"]))
+        else:
+            lines.append("%d %s %d"
+                         % (row["search"], row["name"], row["predicates"]))
+    return "\n".join(lines) + "\n"
+
+
+def _search_write_text(data, lang="ja"):
+    """The text report of `search-save`, `search-remove` and
+    `search-rename`: the action word, the resulting search count and the
+    names of the searches the run adds, changes or removes (the change
+    words ride `--lang`)."""
+    lines = ["%s %s" % (data["command"], data["action"]),
+             "searches %d" % data["totals"]["searches"]]
+    for kind in ("added", "changed", "removed"):
+        names = data[kind]
+        if not names:
+            continue
+        word = SEARCH_WORDS[kind]["ja" if lang == "ja" else "en"]
+        lines.append("%s %d" % (word, len(names)))
+        for name in names:
+            lines.append("  %s %s" % (word, name))
+    return "\n".join(lines) + "\n"
+
+
+def _emit_searches(data, fmt, text_fn):
+    """Print the result of one search command (or a closed-vocabulary
+    error; the search number rides the JSON and the plain error line)."""
+    if data.get("error"):
+        if fmt == "json":
+            _write_out(_dump_json(data))
+        else:
+            line = "sieve-notes: error: %s" % data["error"]
+            if "search" in data:
+                line += " search=%d" % data["search"]
+            _write_out((line + "\n").encode("utf-8"))
+        return
+    if fmt == "json":
+        _write_out(_dump_json(data))
+    else:
+        _write_out(text_fn(data).encode("utf-8"))
+
+
+def _run_searches_command(rest, fmt):
+    """The CLI of `searches`: the listing of the saved searches."""
+    counts = False
+    searches_file = None
+    lang = "ja"
+    missing_value = False
+    cleaned = []
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a in ("--format", "--searches", "--lang"):
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            if a == "--searches":
+                searches_file = rest[i + 1]
+            elif a == "--lang":
+                lang = rest[i + 1]
+            i += 2
+            continue
+        if a == "--counts":
+            counts = True
+            i += 1
+            continue
+        if a.startswith("--"):
+            i += 1
+            continue
+        cleaned.append(a)
+        i += 1
+    if len(cleaned) != 1 or missing_value or lang not in SEARCH_LANGS:
+        data = _error_dict("searches", "invalid_option")
+        _emit_searches(data, fmt, None)
+        return 2
+    data = searches_vault(cleaned[0], file=searches_file, counts=counts)
+    if counts:
+        _emit_searches(data, fmt, lambda d: _searches_text(d, True))
+    else:
+        _emit_searches(data, fmt, _searches_text)
+    return data["exit_code"]
+
+
+def _run_search_run_command(rest, fmt):
+    """The CLI of `search-run`: one saved search as a `find` listing."""
+    searches_file = None
+    lang = "ja"
+    missing_value = False
+    cleaned = []
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a in ("--format", "--searches", "--lang"):
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            if a == "--searches":
+                searches_file = rest[i + 1]
+            elif a == "--lang":
+                lang = rest[i + 1]
+            i += 2
+            continue
+        if a.startswith("--"):
+            i += 1
+            continue
+        cleaned.append(a)
+        i += 1
+    if len(cleaned) != 2 or missing_value or lang not in SEARCH_LANGS:
+        data = _error_dict("search-run", "invalid_option")
+        _emit_searches(data, fmt, None)
+        return 2
+    data = run_search(cleaned[0], cleaned[1], file=searches_file)
+    _emit_searches(data, fmt, _find_text)
+    return data["exit_code"]
+
+
+_SEARCH_WRITE_ARITY = {"search-save": 2, "search-remove": 2,
+                       "search-rename": 3}
+
+
+def _run_search_write_command(rest, fmt, command):
+    """The CLI of `search-save`, `search-remove` and `search-rename` (the
+    dry run is the default; `--execute` writes the definition file)."""
+    where = []
+    description = None
+    searches_file = None
+    lang = "ja"
+    execute = False
+    missing_value = False
+    cleaned = []
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a in ("--format", "--searches", "--lang", "--description"):
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            if a == "--searches":
+                searches_file = rest[i + 1]
+            elif a == "--lang":
+                lang = rest[i + 1]
+            elif a == "--description":
+                description = rest[i + 1]
+            i += 2
+            continue
+        if a == "--where":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            where.append(rest[i + 1])
+            i += 2
+            continue
+        if a == "--execute":
+            execute = True
+            i += 1
+            continue
+        if a.startswith("--"):
+            i += 1
+            continue
+        cleaned.append(a)
+        i += 1
+    if len(cleaned) != _SEARCH_WRITE_ARITY[command] or missing_value or \
+            lang not in SEARCH_LANGS or (command == "search-save"
+                                         and not where):
+        data = _error_dict(command, "invalid_option")
+        _emit_searches(data, fmt, None)
+        return 2
+    if command == "search-save":
+        data = save_search(cleaned[0], cleaned[1], where=where,
+                           description=description, file=searches_file,
+                           execute=execute)
+    elif command == "search-remove":
+        data = remove_search(cleaned[0], cleaned[1], file=searches_file,
+                             execute=execute)
+    else:
+        data = rename_search(cleaned[0], cleaned[1], cleaned[2],
+                             file=searches_file, execute=execute)
+    _emit_searches(data, fmt, lambda d: _search_write_text(d, lang))
+    return data["exit_code"]
 
 
 #
@@ -22196,6 +23044,8 @@ def main(argv=None) -> int:
         require_keys = []
         properties = False
         properties_schema = None
+        searches = False
+        searches_file = None
         skip_next = False
         missing_value = False
         i = 0
@@ -22236,13 +23086,25 @@ def main(argv=None) -> int:
                 properties_schema = rest[i + 1]
                 i += 2
                 continue
+            if a == "--searches":
+                searches = True
+                i += 1
+                continue
+            if a == "--searches-file":
+                if i + 1 >= len(rest):
+                    missing_value = True
+                    break
+                searches_file = rest[i + 1]
+                i += 2
+                continue
             if a.startswith("--"):
                 i += 1
                 continue
             cleaned.append(a)
             i += 1
         if not cleaned or missing_value or (properties_schema is not None
-                                            and not properties):
+                                            and not properties) \
+                or (searches_file is not None and not searches):
             data = _error_dict("diagnose", "invalid_option")
             _emit(data, fmt, None)
             return 2
@@ -22264,6 +23126,8 @@ def main(argv=None) -> int:
             aliases=has_flag(rest, "--aliases"),
             properties=properties,
             properties_schema=properties_schema,
+            searches=searches,
+            searches_file=searches_file,
         )
         if data.get("error") == "invalid_properties":
             if fmt == "json":
@@ -22273,7 +23137,21 @@ def main(argv=None) -> int:
                             "key=%s reason=%s\n"
                             % (data["key"], data["reason"])).encode("utf-8"))
             return 2
+        if data.get("error") in SEARCH_ERROR_WORDS:
+            if fmt == "json":
+                _write_out(_dump_json(data))
+            else:
+                row = "sieve-notes: error: %s" % data["error"]
+                if "search" in data:
+                    row += " search=%d" % data["search"]
+                _write_out((row + "\n").encode("utf-8"))
+            return 2
         code = data["exit_code"]
+        if code == 0 and searches and \
+                any(data["counts"].get(k, 0) for k in SEARCH_FINDING_KINDS):
+            code = 1
+            data = dict(data)
+            data["exit_code"] = 1
         if code == 0 and has_flag(rest, "--strict"):
             if any(data["counts"].get(k, 0) for k in FINDING_KINDS):
                 code = 1
@@ -22286,12 +23164,13 @@ def main(argv=None) -> int:
         cleaned = []
         where = []
         properties = []
+        search = None
         include_hidden = False
         missing_value = False
         i = 0
         while i < len(rest):
             a = rest[i]
-            if a in ("--format", "--where", "--property"):
+            if a in ("--format", "--where", "--property", "--search"):
                 if i + 1 >= len(rest):
                     missing_value = True
                     break
@@ -22299,6 +23178,8 @@ def main(argv=None) -> int:
                     where.append(rest[i + 1])
                 elif a == "--property":
                     properties.append(rest[i + 1])
+                elif a == "--search":
+                    search = rest[i + 1]
                 i += 2
                 continue
             if a == "--include-hidden-dirs":
@@ -22310,14 +23191,26 @@ def main(argv=None) -> int:
                 continue
             cleaned.append(a)
             i += 1
-        if not cleaned or missing_value or (not where and not properties):
+        if not cleaned or missing_value or (not where and not properties
+                                            and search is None):
             data = _error_dict("find", "invalid_option")
             _emit(data, fmt, None)
             return 2
         data = find_vault(cleaned[0], predicates=where, properties=properties,
-                          include_hidden_dirs=include_hidden)
+                          search=search, include_hidden_dirs=include_hidden)
         _emit(data, fmt, _find_text)
         return data["exit_code"]
+
+    if cmd == "searches":
+        return _run_searches_command(rest, fmt)
+    if cmd == "search-run":
+        return _run_search_run_command(rest, fmt)
+    if cmd == "search-save":
+        return _run_search_write_command(rest, fmt, "search-save")
+    if cmd == "search-remove":
+        return _run_search_write_command(rest, fmt, "search-remove")
+    if cmd == "search-rename":
+        return _run_search_write_command(rest, fmt, "search-rename")
 
     if cmd == "diff":
         cleaned = []
