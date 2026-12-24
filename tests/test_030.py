@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.31.0: the ` ```chart ` fence draws the bar,
+"""Tests for Sieve Notes 0.32.0: the ` ```chart ` fence draws the bar,
 the line and the pie charts through the fixed width table (the 1-2-5
 ticks, the fixed eight colors, the legend), the mermaid fence draws the
 state diagrams through the same layered placement (the start and the
