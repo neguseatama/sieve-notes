@@ -128,6 +128,14 @@ jobs:
             "$RUNNER_TEMP/wheel-gantt/tests/fixtures/"
           cd "$RUNNER_TEMP/wheel-gantt"
           "$GITHUB_WORKSPACE/.fresh-venv/bin/python" -m unittest test_031 -v
+      - name: wheel feature check (the saved searches run from the installed wheel)
+        run: |
+          mkdir -p "$RUNNER_TEMP/wheel-searches/examples/vault_searches/.sieve-notes"
+          cp tests/test_032.py "$RUNNER_TEMP/wheel-searches/test_032.py"
+          cp examples/vault_searches/.sieve-notes/searches.json \
+            "$RUNNER_TEMP/wheel-searches/examples/vault_searches/.sieve-notes/"
+          cd "$RUNNER_TEMP/wheel-searches"
+          "$GITHUB_WORKSPACE/.fresh-venv/bin/python" -m unittest test_032 -v
       - name: verify METADATA (no runtime deps)
         run: |
           VERSION=$(python -c 'import re; print(re.search(r"(?m)^version = \"([^\"]+)\"", open("pyproject.toml").read()).group(1))')
