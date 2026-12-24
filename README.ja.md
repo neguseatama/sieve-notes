@@ -1,4 +1,4 @@
-# Sieve Notes v0.32.0
+# Sieve Notes v0.33.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -304,6 +304,25 @@ $ sieve-notes searches examples/vault_searches --counts
 searches 2
 1 下書き 1 matches=2
 2 下書きの x タグ 2 matches=1
+```
+
+名前をつけた表（ビュー）は `.sieve-notes/views.json` に保存されます:
+1 つの名前・閉じた一覧から選ぶ列（`name`・`path`・`tags`・`links_out`・
+`links_in`・`property:KEY`）・条件（保存した検索と `--where` の述語、
+AND）・任意の並び順です。`views` で一覧を出し（`--counts` で現在の
+vault で何行になるかを各ビューに添えます）、`view-run` で表を出します。
+行は並び順の列で整列し（数は数の大小、ほかは畳み込みの文字の順、空の
+セルは両方の向きで最後、同じ値はパスの昇順）、`view-save`・
+`view-remove`・`view-rename` がファイルを編集します（既定は予行。
+`--execute` は定義ファイルだけを書きます）、`view-export` は表を vault
+の外の新しいファイルに csv・md・html で書きます。ファイルの形・列の
+一覧・並び順の規則・誤りの語は `docs/views.md` にあります。
+
+```console
+$ sieve-notes views examples/vault_views --counts
+views 2
+1 下書き一覧 2 rows=2
+2 優先度 2 rows=4
 ```
 
 ノートの ` ```mermaid ` と ` ```chart ` の囲みは、決定的なインライン

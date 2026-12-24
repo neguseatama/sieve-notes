@@ -20,6 +20,10 @@ output of a real note-taking application.
   with frontmatter and the definition file
   `.sieve-notes/searches.json` that the `searches`, `search-run` and
   `search-save` examples of `docs/searches.md` read.
+- `vault_views/` — the material for the saved views: four notes with
+  frontmatter and the definition files `.sieve-notes/searches.json` and
+  `.sieve-notes/views.json` that the `views`, `view-run` and
+  `view-export` examples of `docs/views.md` read.
 - `vault_apply/` — the material for `apply` and `undo`: a CRLF note, a BOM
   note and a CP932 note whose links are rewritten byte-safely, the
   protected regions (a fence, inline code, math and a comment), the

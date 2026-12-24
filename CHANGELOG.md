@@ -1,3 +1,13 @@
+## [0.33.0] - 2026-12-24
+
+### Added
+
+- The named views of a vault live in `.sieve-notes/views.json`: one table per name, with the columns from the closed list (`name`, `path`, `tags`, `links_out`, `links_in` and `property:KEY`), the conditions (a saved search of `searches.json` and/or the `find --where` predicates, AND; neither means every note) and one optional sort.
+- `views` lists the views (`--counts` adds the row count every view builds in the current vault) and `view-run` builds one table (the heading line and one line per row, the cells tab-separated; the JSON carries `columns` with the labels and `rows` with `path` and `cells`; the rows cap at 5000 with `truncated: true` in `totals`). The sort compares the numbers by value and the texts by the folded order, keeps the empty cells last for both orders and the ties by path ascending.
+- `view-export` writes the table as one new csv (UTF-8 with BOM), md (`| a | b |` with `\|` for a cell pipe) or html (one self-contained `<table>`, the texts escaped) file outside the vault (`output_exists` and `output_inside_vault` refuse the `--out` path; the write is all or nothing).
+- `view-save`, `view-remove` and `view-rename` edit the definition file (a dry run by default; `--execute` writes the canonical form through a temporary file, and a name that folds to an existing view replaces it in place).
+- `diagnose --views` reports the `view_invalid` and `view_empty` findings of the saved views.
+
 ## [0.32.0] - 2026-12-24
 
 ### Added

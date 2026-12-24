@@ -1,4 +1,4 @@
-# Sieve Notes v0.32.0
+# Sieve Notes v0.33.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -384,6 +384,27 @@ searches 2
 2 下書きの x タグ 2 matches=1
 ```
 
+The named views of a vault live in `.sieve-notes/views.json`: one table
+per name, with the columns from a closed list (`name`, `path`, `tags`,
+`links_out`, `links_in` and `property:KEY`), the conditions (a saved
+search and/or `--where` predicates, AND) and one optional sort. The
+`views` command lists them (`--counts` adds the row count every view
+builds in the current vault) and `view-run` builds the table; the rows
+sort by the sort column (the numbers by value, the texts by the folded
+order, the empty cells last, the ties by path). `view-save`,
+`view-remove` and `view-rename` edit the file (a dry run by default;
+`--execute` writes the definition file only), and `view-export` writes
+the table as a new csv, md or html file outside the vault.
+`docs/views.md` documents the file shape, the columns, the sort rules
+and the error words.
+
+```console
+$ sieve-notes views examples/vault_views --counts
+views 2
+1 下書き一覧 2 rows=2
+2 優先度 2 rows=4
+```
+
 The ` ```mermaid ` and ` ```chart ` fences of a note draw as
 deterministic inline SVGs. The closed flowchart subset carries the five
 node shapes, the six link forms with their labels, the chains, the `&`
@@ -660,6 +681,22 @@ orphan => lonely
   to an existing search replaces it in place, a new one appends at the
   end; the dry run is the default). `search-remove PATH NAME` and
   `search-rename PATH NAME NEW_NAME` edit the file the same way.
+- `sieve-notes views PATH [--counts] [--views FILE]` — the saved views
+  (the position, the name and the column count; `--counts` adds the row
+  count of every view in the current vault).
+- `sieve-notes view-run PATH NAME [--views FILE] [--lang ja|en]` — one
+  saved view as a table (the heading line and one line per row, the
+  cells tab-separated; the name matches exactly).
+- `sieve-notes view-export PATH NAME --format csv|md|html --out FILE
+  [--views FILE] [--lang ja|en]` — writes the table as one new file
+  outside the vault (all or nothing).
+- `sieve-notes view-save PATH NAME --columns COL[,COL...]
+  [--search NAME] [--where PRED ...] [--sort COL[:asc|desc]]
+  [--description TEXT] [--views FILE] [--execute]` — saves one view (a
+  name that folds to an existing view replaces it in place, a new one
+  appends at the end; the dry run is the default).
+  `view-remove PATH NAME` and `view-rename PATH NAME NEW_NAME` edit the
+  file the same way.
 - `sieve-notes diff PATH_A PATH_B` — the difference between two vault
   observations (not a line diff of the bodies).
 - `sieve-notes blocks FILE` — the block tree of one note.
