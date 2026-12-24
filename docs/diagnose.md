@@ -9,6 +9,7 @@ sieve_notes.py diagnose PATH [--format text|json] [--strict] [--no-names]
                              [--include-hidden-dirs] [--max-file-bytes N]
                              [--max-files N] [--properties] [--schema FILE]
                              [--searches] [--searches-file FILE]
+                             [--views] [--views-file FILE]
 ```
 
 `--properties` adds the four property findings against the definition
@@ -21,7 +22,12 @@ rides the finding) and one `search_empty` per well-formed search the
 current vault matches on no note; the finding row carries the search
 name and the number of the search in the file, and the kinds are listed
 in `docs/searches.md`. The findings observe only: nothing is written
-and no save is refused.
+and no save is refused. `--views` adds the two saved view findings
+against `.sieve-notes/views.json` (`--views-file FILE` reads another
+file): one `view_invalid` per view whose conditions refuse (the word
+rides the finding) and one `view_empty` per well-formed view the
+current vault builds no row for; the kinds are listed in
+`docs/views.md`.
 
 ## The seven finding kinds
 
@@ -79,9 +85,10 @@ they apply), plus `totals` (`findings`, `notes`, `excluded_dirs`).
 ## Exit codes
 
 0 = ran / 1 = with `--strict`, at least one finding is present; with
-`--searches`, a `search_invalid` or `search_empty` finding is present /
+`--searches`, a `search_invalid` or `search_empty` finding is present;
+with `--views`, a `view_invalid` or `view_empty` finding is present /
 2 = cannot run (`input_not_found`, `not_a_directory`, `invalid_option`),
-or the properties or searches definition file is malformed.
+or the properties, searches or views definition file is malformed.
 
 ## Not in this version
 

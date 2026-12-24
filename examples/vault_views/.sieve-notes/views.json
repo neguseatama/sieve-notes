@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "views": [
+    {
+      "name": "下書き一覧",
+      "search": "下書き",
+      "columns": [
+        "name",
+        "property:status"
+      ],
+      "sort": {
+        "column": "name",
+        "order": "desc"
+      }
+    },
+    {
+      "name": "優先度",
+      "columns": [
+        "name",
+        "property:priority"
+      ],
+      "sort": {
+        "column": "property:priority",
+        "order": "desc"
+      }
+    }
+  ]
+}

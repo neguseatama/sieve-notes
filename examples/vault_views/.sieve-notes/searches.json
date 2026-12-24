@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "searches": [
+    {
+      "name": "下書き",
+      "where": [
+        "property:status=draft"
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.32.0 are limited to the
+The words that appear in the output of Sieve Notes 0.33.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -706,3 +706,40 @@ see `docs/searches.md`.
   `search-run`, and `save_search` / `remove_search` / `rename_search`
   answer the action (`dry_run` / `executed`), the totals and the
   `added` / `changed` / `removed` name lists.
+
+## Saved view words (0.33.0, closed sets)
+
+The named tables of a vault live in `.sieve-notes/views.json`;
+see `docs/views.md`.
+
+- The column forms (exactly six): `name`, `path`, `tags`,
+  `links_out`, `links_in` and the `property:KEY` form.
+- The error words (exactly twelve): `bad_json`, `bad_schema`,
+  `bad_name`, `duplicate_name`, `bad_columns`, `bad_column`,
+  `bad_sort`, `bad_where`, `bad_predicate`, `unknown_search`,
+  `too_many`, `name_not_found`. A broken predicate carries the reason
+  word of the `find` grammar as `reason`: `bad_syntax`,
+  `unknown_predicate` or `bad_glob`; the export refusals ride the
+  existing words `output_exists` and `output_inside_vault`.
+- The finding kinds of `diagnose --views` (exactly two):
+  `view_invalid` (the word rides the finding) and `view_empty`.
+- The limits: 50 views, 12 columns of one view, 20 predicates of one
+  `where`, 5000 rows of one table, 60 characters for one name, 200
+  characters for one description.
+- The fixed human words (Japanese and English, `--lang ja|en`): the
+  column headings (`名前` / `Name`, `パス` / `Path`, `タグ` / `Tags`,
+  `リンク（出）` / `Links out`, `リンク（入）` / `Links in`, a
+  `property:KEY` column is headed with the `KEY`) and the change kinds
+  of the dry run of `view-save`, `view-remove` and `view-rename`
+  (`増える` / `added`, `変わる` / `changed`, `減る` / `removed`).
+- The return values: `read_views` answers `views` and `errors` (one
+  error record per defect, the whole-file defects without a view
+  number), `views_vault` answers `totals` (`views`) and one row per
+  view (`view`, `name`, `columns`, and with `--counts` `search`,
+  `where`, `sort`, `description`, `rows` or `invalid` with `reason`),
+  `run_view` answers the `columns` (key and label), the `rows`
+  (`path` and `cells`) and the `totals` (`notes`, `truncated` when the
+  cap cut rows), `export_view` answers the `format`, the `out`, the
+  totals (`notes`, `rows`), and `save_view` / `remove_view` /
+  `rename_view` answer the action (`dry_run` / `executed`), the totals
+  and the `added` / `changed` / `removed` name lists.

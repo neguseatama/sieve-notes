@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.32.0: the named searches of a vault live in
+"""Tests for Sieve Notes 0.33.0: the named searches of a vault live in
 `.sieve-notes/searches.json` (the `find --where` predicates under a name,
 written back in one canonical byte form), `searches` lists them with the
 note counts of the current vault, `search-run` runs one with the `find`
@@ -166,9 +166,11 @@ class T32_01_DefinitionFile(TempVaultTest):
         for word_key, words in SEARCH_WORDS.items():
             self.assertEqual(sorted(words), ["en", "ja"])
             self.assertTrue(all(words.values()))
-        self.assertEqual(FINDING_KINDS[-2:], ("search_invalid",
-                                              "search_empty"))
-        self.assertEqual(len(FINDING_KINDS), 23)
+        self.assertEqual(FINDING_KINDS[-4:-2], ("search_invalid",
+                                                "search_empty"))
+        self.assertEqual(FINDING_KINDS[-2:], ("view_invalid",
+                                              "view_empty"))
+        self.assertEqual(len(FINDING_KINDS), 25)
 
     def test_the_canonical_form_of_the_write(self):
         root = self.make_vault({})

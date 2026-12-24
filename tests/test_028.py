@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.32.0: the ` ```mermaid ` fence carries a
+"""Tests for Sieve Notes 0.33.0: the ` ```mermaid ` fence carries a
 closed flowchart subset that renders to a deterministic inline SVG
 (the fixed width table, the layered placement, the fixed classes), the
 `diagram` command reads one block, the exports replace the fence with
