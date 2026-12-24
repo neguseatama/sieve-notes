@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.32.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.33.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -40,6 +40,29 @@ Command-line tool and library for Markdown note vaults.
                                       optional; the default is a dry run.
 - `search-remove PATH NAME` / `search-rename PATH NAME NEW_NAME`: removes or
                                       renames one saved search (the dry run is
+                                      the default; `--execute` writes the
+                                      definition file only).
+- `views PATH`    : the saved views of the vault (the name and the column
+                                      count of every view; nothing is written).
+                                      `--counts` adds the row count of every view
+                                      in the current vault, and `--views FILE`
+                                      reads another file.
+- `view-run PATH NAME`: builds the table of one view (the heading line and one
+                                      line per row, the cells tab-separated;
+                                      nothing is written). `--lang` picks the
+                                      heading words.
+- `view-export PATH NAME --format csv|md|html --out FILE`: writes the table of
+                                      one view as a new file (outside the vault;
+                                      all or nothing).
+- `view-save PATH NAME --columns COL[,COL...]`: saves one view (a view of the
+                                      same name is replaced in place, a new one
+                                      appends at the end). `--search NAME`,
+                                      `--where PRED ...`, `--sort COL[:asc|desc]`,
+                                      `--description TEXT`, `--views FILE` and
+                                      `--execute` are optional; the default is a
+                                      dry run.
+- `view-remove PATH NAME` / `view-rename PATH NAME NEW_NAME`: removes or
+                                      renames one saved view (the dry run is
                                       the default; `--execute` writes the
                                       definition file only).
 - `diff PATH_A PATH_B`: the difference between two vault observations
@@ -126,15 +149,18 @@ Command-line tool and library for Markdown note vaults.
 
 Principles: standard library only, deterministic, observation rather than judgment,
 only `apply --execute`, `rename --execute`, `props-apply --execute`,
-`search-save --execute`, `search-remove --execute`, `search-rename --execute`
+`search-save --execute`, `search-remove --execute`, `search-rename --execute`,
+`view-save --execute`, `view-remove --execute`, `view-rename --execute`
 and `undo` modify the vault, closed vocabulary, exit codes 0 / 1 / 2.
 Text decoding: UTF-8 with BOM, then strict UTF-8, then strict CP932, then reject;
 implemented with the standard library alone.
 """
 
+import csv
 import datetime
 import errno
 import fnmatch
+import functools
 import hashlib
 import io
 import json
@@ -149,7 +175,7 @@ from fractions import Fraction
 from math import ceil, cos, floor, isqrt, radians, sin
 from pathlib import Path
 
-__version__ = "0.32.0"
+__version__ = "0.33.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -175,7 +201,8 @@ FINDING_KINDS = ("broken_link", "ambiguous_link", "fragment_missing",
                  "property_key_variant", "mermaid_syntax_error",
                  "mermaid_unsupported", "math_not_rendered",
                  "chart_syntax_error", "chart_unsupported",
-                 "search_invalid", "search_empty")
+                 "search_invalid", "search_empty",
+                 "view_invalid", "view_empty")
 LINK_REASONS = ("no_such_note", "no_such_attachment", "empty_target",
                 "no_such_block_id", "heading_missing", "block_id_missing",
                 "several_notes", "several_attachments",
@@ -3020,7 +3047,7 @@ def _self_check():
             if again_back["output_text"].encode("utf-8") != \
                     back["output_text"].encode("utf-8"):
                 return 1, "P2 fixed point mismatch"
-            for words, expected in ((FINDING_KINDS, 23), (LINK_REASONS, 9),
+            for words, expected in ((FINDING_KINDS, 25), (LINK_REASONS, 9),
                                     (NOTE_DIFF_STATES, 4),
                                     (ROUND_TRIP_RESULTS, 2),
                                     (ACTION_WORDS, 5),
@@ -3822,6 +3849,102 @@ def _self_check():
             save_search(str(root4), "誤り", where=["bogus"], execute=True)
             if searches_path.read_bytes() != original:
                 return 1, "search-remove restores the bytes"
+            # ---- 0.33.0: the saved views (the definition file, the
+            # design values, the csv export and the write round trip)
+            for words, expected in ((VIEW_ERROR_WORDS, 12),
+                                    (VIEW_FINDING_KINDS, 2),
+                                    (VIEW_LANGS, 2),
+                                    (VIEW_COLUMN_FORMS, 6)):
+                if len(words) != expected or len(set(words)) != expected:
+                    return 1, f"vocabulary {words[0]}"
+            for column, words in VIEW_HEADINGS.items():
+                if sorted(words) != ["en", "ja"] or \
+                        not all(words.values()):
+                    return 1, f"view headings {column}"
+            root5 = root / "views-vault"
+            root5.mkdir()
+            write_vault_files(root5, _SELF_CHECK_VIEWS_VAULT)
+            folder5 = root5 / ".sieve-notes"
+            folder5.mkdir()
+            (folder5 / "searches.json").write_bytes(
+                _dump_searches_doc(_SELF_CHECK_VIEWS_SEARCHES_DOC)
+                .encode("utf-8"))
+            views_path = folder5 / "views.json"
+            views_original = _dump_views_doc(_SELF_CHECK_VIEWS_DOC) \
+                .encode("utf-8")
+            views_path.write_bytes(views_original)
+            note_bytes = {rel: (root5 / rel).read_bytes()
+                          for rel in _SELF_CHECK_VIEWS_VAULT}
+            counts_row = views_vault(str(root5), counts=True)
+            if counts_row["exit_code"] != 1 or \
+                    [row.get("rows")
+                     for row in counts_row["views"][:6]] != [4, 2, 4, 4,
+                                                             4, 4]:
+                return 1, "views counts"
+            if counts_row["views"][6].get("reason") != "unknown_search":
+                return 1, "views invalid"
+            run_row = run_view(str(root5), "下書き一覧")
+            if [row["cells"] for row in run_row["rows"]] != \
+                    [["c", "draft"], ["a", "draft"]]:
+                return 1, "view-run sort"
+            run_row = run_view(str(root5), "一覧", lang="en")
+            if [column["label"] for column in run_row["columns"]] != \
+                    ["Name", "status", "Tags", "priority"]:
+                return 1, "view-run headings"
+            out = root / "views-export.csv"
+            export_view(str(root5), "一覧", "csv", str(out))
+            data = out.read_bytes()
+            out.unlink()
+            text = data.decode("utf-8-sig")
+            if data[:3] != b"\xef\xbb\xbf" or \
+                    text.split("\n")[0] != "名前,status,タグ,priority" or \
+                    'n1,,"a, b",3' not in text:
+                return 1, "view-export csv"
+            dry = save_view(str(root5), "一覧",
+                            columns=["name", "property:status",
+                                     "tags", "property:priority"],
+                            sort={"column": "name", "order": "asc"})
+            if dry["action"] != "dry_run" or \
+                    dry["totals"]["changed"] != 1 or \
+                    views_path.read_bytes() != views_original:
+                return 1, "view-save dry run"
+            for rel, blob in note_bytes.items():
+                if (root5 / rel).read_bytes() != blob:
+                    return 1, "view-save dry writes"
+            save_view(str(root5), "一覧",
+                      columns=["name", "property:status", "tags",
+                               "property:priority"],
+                      sort={"column": "name", "order": "asc"},
+                      execute=True)
+            save_view(str(root5), "一覧",
+                      columns=["name", "property:status", "tags",
+                               "property:priority"], execute=True)
+            if views_path.read_bytes() != views_original:
+                return 1, "view-save restores the bytes"
+            renamed = rename_view(str(root5), "一覧", "表")
+            if renamed["action"] != "dry_run" or \
+                    renamed["changed"] != ["表"]:
+                return 1, "view-rename dry run"
+            rename_view(str(root5), "一覧", "表", execute=True)
+            rename_view(str(root5), "表", "一覧", execute=True)
+            if views_path.read_bytes() != views_original:
+                return 1, "view-rename restores the bytes"
+            removed = remove_view(str(root5), "誤り")
+            if removed["action"] != "dry_run" or \
+                    removed["removed"] != ["誤り"]:
+                return 1, "view-remove dry run"
+            remove_view(str(root5), "誤り", execute=True)
+            save_view(str(root5), "誤り", columns=["name"],
+                      search="存在しない", execute=True)
+            if views_path.read_bytes() != views_original:
+                return 1, "view-remove restores the bytes"
+            for rel, blob in note_bytes.items():
+                if (root5 / rel).read_bytes() != blob:
+                    return 1, "view writes touch the notes"
+            diag = diagnose_vault(str(root5), views=True)
+            if diag["counts"]["view_invalid"] != 1 or \
+                    diag["counts"]["view_empty"] != 0:
+                return 1, "diagnose views"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -3883,6 +4006,63 @@ _SELF_CHECK_SEARCHES_DOC = {
         {"name": "孤立", "where": ["orphan"]},
         {"name": "空", "where": ["property:status=archived"]},
         {"name": "誤り", "where": ["bogus"]},
+    ],
+}
+
+
+_SELF_CHECK_VIEWS_VAULT = {
+    "a.md": "---\nstatus: draft\ntags: [x]\n---\n\nbody a\n",
+    "b.md": "---\nstatus: published\nTags: [y]\n---\n\nbody b\n",
+    "c.md": "---\nstatus: draft\n---\n\nbody c\n",
+    "n1.md": "---\n"
+             "title: \"Plan: 2027\"\n"
+             "tags: [a, b]\n"
+             "draft: true\n"
+             "priority: 3\n"
+             "due: 2027-01-15\n"
+             "aliases:\n"
+             "  - alpha\n"
+             "  - beta\n"
+             "meta:\n"
+             "  owner: x\n"
+             "note: |\n"
+             "  two lines\n"
+             "  here\n"
+             "---\n"
+             "Body n1\n",
+}
+
+_SELF_CHECK_VIEWS_SEARCHES_DOC = {
+    "schema": 1,
+    "searches": [
+        {"name": "下書き", "where": ["property:status=draft"]},
+    ],
+}
+
+# the design values of the request: the row counts the shipped `find` and
+# `props` measure on the four notes above, and the missing search of the
+# last view
+_SELF_CHECK_VIEWS_DOC = {
+    "schema": 1,
+    "views": [
+        {"name": "一覧",
+         "columns": ["name", "property:status", "tags",
+                     "property:priority"]},
+        {"name": "下書き一覧", "search": "下書き",
+         "columns": ["name", "property:status"],
+         "sort": {"column": "name", "order": "desc"}},
+        {"name": "優先度",
+         "columns": ["name", "property:priority"],
+         "sort": {"column": "property:priority", "order": "desc"}},
+        {"name": "期限", "columns": ["name", "property:due"],
+         "sort": {"column": "property:due", "order": "asc"}},
+        {"name": "リンク",
+         "columns": ["name", "links_out", "links_in"]},
+        {"name": "その他",
+         "columns": ["name", "property:aliases", "property:draft",
+                     "property:meta"]},
+        {"name": "誤り", "search": "存在しない",
+         "columns": ["name"]},
     ],
 }
 
@@ -9008,7 +9188,8 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
                    max_files=DEFAULT_MAX_FILES, no_names=False,
                    checks=(), require_keys=(), aliases=False,
                    properties=False, properties_schema=None,
-                   searches=False, searches_file=None):
+                   searches=False, searches_file=None,
+                   views=False, views_file=None):
     """Observe the health findings of a vault (the same shape as the CLI).
 
     One finding per broken or ambiguous link, per missing fragment, per
@@ -9073,6 +9254,8 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
         active_kinds.extend(PROP_FINDING_KINDS)
     if searches:
         active_kinds.extend(SEARCH_FINDING_KINDS)
+    if views:
+        active_kinds.extend(VIEW_FINDING_KINDS)
     if "mermaid" in checks:
         active_kinds.extend(MERMAID_FINDING_KINDS)
     if "chart" in checks:
@@ -9204,6 +9387,29 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
             if not matched:
                 findings.append({"note": row["name"], "line": i,
                                  "kind": "search_empty"})
+    if views:
+        rows_saved, error = _views_read_for_command(root, views_file,
+                                                    "diagnose")
+        if error is not None:
+            return error
+        saved_rows, error = _views_saved_rows(root, rows_saved, "diagnose")
+        if error is not None:
+            return error
+        loaded = _load_vault(path, include_hidden_dirs=include_hidden_dirs,
+                             max_file_bytes=max_file_bytes,
+                             max_files=max_files)
+        for i, view in enumerate(rows_saved, 1):
+            defect = _view_condition_defect(view, saved_rows)
+            if defect is not None:
+                word, grammar, _predicate = defect
+                findings.append({"note": view["name"], "line": i,
+                                 "kind": "view_invalid",
+                                 "reason": grammar if grammar is not None
+                                 else word})
+                continue
+            if not _view_build_table(loaded, view, saved_rows)["total"]:
+                findings.append({"note": view["name"], "line": i,
+                                 "kind": "view_empty"})
     if attachments_check:
         refs = _referenced_attachments(vault)
         for rel in sorted(refs):
@@ -12987,6 +13193,1183 @@ def _run_search_write_command(rest, fmt, command):
         data = rename_search(cleaned[0], cleaned[1], cleaned[2],
                              file=searches_file, execute=execute)
     _emit_searches(data, fmt, lambda d: _search_write_text(d, lang))
+    return data["exit_code"]
+
+
+#
+# The 0.33.0 commands: the saved views of a vault. A view is a name, the
+# conditions of one table (a saved search and/or `find --where` predicates;
+# neither means every note) and the columns of the table (a closed column
+# form list), with one optional sort. The definition file
+# `.sieve-notes/views.json` carries the same shape the searches file does
+# (`schema`, one `views` list, the canonical bytes of `search-save`), the
+# write commands share the dry-run-then-`--execute` behavior of the search
+# writes, and the export writes one new file outside the vault.
+
+
+VIEWS_DEFINITION_RELPATH = ".sieve-notes/views.json"
+VIEW_NAME_MAX = 60
+VIEW_DESCRIPTION_MAX = 200
+VIEW_WHERE_MAX = 20
+VIEW_COLUMNS_MAX = 12
+VIEWS_MAX = 50
+VIEW_ROWS_MAX = 5000
+VIEW_ERROR_WORDS = ("bad_json", "bad_schema", "bad_name", "duplicate_name",
+                    "bad_columns", "bad_column", "bad_sort", "bad_where",
+                    "bad_predicate", "unknown_search", "too_many",
+                    "name_not_found")
+VIEW_FINDING_KINDS = ("view_invalid", "view_empty")
+VIEW_LANGS = ("ja", "en")
+# the closed column forms: the five fixed columns and the `property:KEY`
+# form (the last entry names the form; the key rides after the colon)
+VIEW_COLUMN_FORMS = ("name", "path", "tags", "links_out", "links_in",
+                     "property:KEY")
+VIEW_EXPORT_FORMATS = ("csv", "md", "html")
+# the fixed human headings of the five fixed columns (a `property:KEY`
+# column is headed with the KEY as written); the `--lang` words
+VIEW_HEADINGS = {
+    "name": {"ja": "名前", "en": "Name"},
+    "path": {"ja": "パス", "en": "Path"},
+    "tags": {"ja": "タグ", "en": "Tags"},
+    "links_out": {"ja": "リンク（出）", "en": "Links out"},
+    "links_in": {"ja": "リンク（入）", "en": "Links in"},
+}
+# the dry-run change words of the three view write commands (the words the
+# search write commands report)
+VIEW_WORDS = SEARCH_WORDS
+_VIEWS_ITEM_KEYS = ("name", "search", "where", "columns", "sort",
+                    "description")
+_VIEW_SORT_ORDERS = ("asc", "desc")
+
+
+def _view_column_defect(text):
+    """True when one column text is not one of the closed forms: the five
+    fixed columns, or `property:` with a key (a non-empty text without
+    surrounding whitespace, control characters or the `=` the property
+    predicate reserves for the value)."""
+    if not isinstance(text, str):
+        return True
+    if text in VIEW_COLUMN_FORMS[:5]:
+        return False
+    if not text.startswith("property:"):
+        return True
+    key = text[len("property:"):]
+    if not key or key != key.strip():
+        return True
+    if any(unicodedata.category(ch) == "Cc" for ch in key):
+        return True
+    return "=" in key
+
+
+def read_views(path, file=None):
+    """Read the saved views of a vault, or of one explicit file.
+
+    Returns {"views", "errors"}: one {"name", "search", "where", "columns",
+    "sort", "description"} row per well-formed view in file order (the
+    keys a view does not carry stay None), and one error record per
+    defect. A whole-file defect (`bad_json`, `bad_schema`) is
+    {"reason": word} with the views empty; a defect of one view is
+    {"view": N, "reason": word} with N counting the views of the file from
+    1, and that view stays out of the list. A `search` name the searches
+    file does not carry and a broken predicate are not read errors: the
+    view reads, and the evaluation answers the word. A missing file reads
+    as no views. Nothing is written.
+    """
+    target = Path(file) if file is not None else \
+        Path(path) / VIEWS_DEFINITION_RELPATH
+    try:
+        data = target.read_bytes()
+    except (OSError, ValueError):
+        return {"views": [], "errors": []}
+    text, _decode_reason = _decode_policy(data)
+    if text is None:
+        return {"views": [], "errors": [{"reason": "bad_json"}]}
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        return {"views": [], "errors": [{"reason": "bad_json"}]}
+    if not isinstance(doc, dict) or doc.get("schema") != 1 \
+            or not isinstance(doc.get("views"), list) \
+            or any(k not in ("schema", "views") for k in doc):
+        return {"views": [], "errors": [{"reason": "bad_schema"}]}
+    views = []
+    errors = []
+    folds = {}
+    for i, item in enumerate(doc["views"], 1):
+        if i > VIEWS_MAX:
+            errors.append({"view": VIEWS_MAX + 1, "reason": "too_many"})
+            break
+        if not isinstance(item, dict) or \
+                any(k not in _VIEWS_ITEM_KEYS for k in item):
+            errors.append({"view": i, "reason": "bad_schema"})
+            continue
+        name = item.get("name")
+        if _search_name_defect(name):
+            errors.append({"view": i, "reason": "bad_name"})
+            continue
+        fold = _search_name_fold(name)
+        if fold in folds:
+            errors.append({"view": i, "reason": "duplicate_name"})
+            continue
+        folds[fold] = i
+        columns = item.get("columns")
+        if not isinstance(columns, list) or not columns \
+                or len(columns) > VIEW_COLUMNS_MAX:
+            errors.append({"view": i, "reason": "bad_columns"})
+            continue
+        if any(not isinstance(c, str) for c in columns):
+            errors.append({"view": i, "reason": "bad_column"})
+            continue
+        if len(set(columns)) != len(columns):
+            errors.append({"view": i, "reason": "bad_columns"})
+            continue
+        if any(_view_column_defect(c) for c in columns):
+            errors.append({"view": i, "reason": "bad_column"})
+            continue
+        search = item.get("search")
+        if search is not None and not isinstance(search, str):
+            errors.append({"view": i, "reason": "bad_schema"})
+            continue
+        where = item.get("where")
+        if where is not None:
+            if not isinstance(where, list) or not where \
+                    or any(not isinstance(w, str) for w in where):
+                errors.append({"view": i, "reason": "bad_where"})
+                continue
+            if len(where) > VIEW_WHERE_MAX:
+                errors.append({"view": i, "reason": "too_many"})
+                continue
+        sort = item.get("sort")
+        if sort is not None:
+            if not isinstance(sort, dict) \
+                    or any(k not in ("column", "order") for k in sort):
+                errors.append({"view": i, "reason": "bad_schema"})
+                continue
+            column = sort.get("column")
+            if not isinstance(column, str) or column not in columns:
+                errors.append({"view": i, "reason": "bad_sort"})
+                continue
+            order = sort.get("order", "asc")
+            if order not in _VIEW_SORT_ORDERS:
+                errors.append({"view": i, "reason": "bad_sort"})
+                continue
+            sort = {"column": column, "order": order}
+        description = item.get("description")
+        if description is not None and \
+                (not isinstance(description, str)
+                 or len(description) > VIEW_DESCRIPTION_MAX):
+            errors.append({"view": i, "reason": "bad_schema"})
+            continue
+        views.append({"name": name, "search": search,
+                      "where": list(where) if where is not None else None,
+                      "columns": list(columns), "sort": sort,
+                      "description": description})
+    return {"views": views, "errors": errors}
+
+
+def _dump_views_doc(doc):
+    """The canonical text of one definition document (indent 2, one
+    trailing newline, non-ASCII characters stay as written)."""
+    return json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
+
+
+def _views_doc_of(rows):
+    """The document of one row list (the key order `name`, `search`,
+    `where`, `columns`, `sort`, `description`; a key rides only when the
+    view carries it, and the `sort` keys keep the `column`, `order`
+    order)."""
+    views = []
+    for row in rows:
+        item = {"name": row["name"]}
+        if row["search"] is not None:
+            item["search"] = row["search"]
+        if row["where"] is not None:
+            item["where"] = list(row["where"])
+        item["columns"] = list(row["columns"])
+        if row["sort"] is not None:
+            item["sort"] = {"column": row["sort"]["column"],
+                            "order": row["sort"]["order"]}
+        if row["description"] is not None:
+            item["description"] = row["description"]
+        views.append(item)
+    return {"schema": 1, "views": views}
+
+
+def _write_views_definition(target, rows):
+    """Write the canonical definition file of one row list.
+
+    The write goes through a temporary file in the same folder, so a
+    failure leaves the old file in place; a target whose bytes already
+    match the canonical form is left untouched. Returns None or
+    "write_failed".
+    """
+    payload = _dump_views_doc(_views_doc_of(rows)).encode("utf-8")
+    try:
+        current = target.read_bytes()
+    except OSError:
+        current = None
+    if current == payload:
+        return None
+    tmp = target.with_name(target.name + ".tmp")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_bytes(payload)
+        os.replace(tmp, target)
+    except OSError:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        return "write_failed"
+    return None
+
+
+def _views_read_for_command(root, file, command):
+    """(rows, error) of one definition file for a command: a whole-file
+    or per-view defect refuses the command with its word (the view number
+    rides when the defect belongs to one view)."""
+    read = read_views(root, file)
+    for rec in read["errors"]:
+        result = _error_dict(command, rec["reason"])
+        if "view" in rec:
+            result["view"] = rec["view"]
+        return None, result
+    return read["views"], None
+
+
+def _views_saved_rows(root, views, command):
+    """(rows, error) of the saved searches the views reference: the
+    searches file is read only when at least one view names a search, and
+    a defect of that file refuses the command with its word."""
+    if not any(v["search"] is not None for v in views):
+        return [], None
+    return _searches_read_for_command(root, None, command)
+
+
+def _view_condition_texts(view, saved_rows):
+    """The condition texts of one view: the predicates of the saved search
+    the view names (the exact name; the file order decides when two
+    searches carry the same name) followed by the view's own `where`."""
+    texts = []
+    if view["search"] is not None:
+        for row in saved_rows:
+            if row["name"] == view["search"]:
+                texts = list(row["where"])
+                break
+    return texts + list(view["where"] or [])
+
+
+def _view_condition_defect(view, saved_rows):
+    """None, or (word, grammar, predicate) of the first condition defect
+    of one view: `unknown_search` when the named search is missing, and
+    `bad_predicate` with the grammar word (`bad_syntax`,
+    `unknown_predicate`, `bad_glob`) and the 1-based position inside the
+    condition list (the saved search's predicates first) when one
+    predicate breaks."""
+    if view["search"] is not None and \
+            not any(row["name"] == view["search"] for row in saved_rows):
+        return "unknown_search", None, None
+    for k, text in enumerate(_view_condition_texts(view, saved_rows), 1):
+        _word, _arg, reason = _parse_predicate(text)
+        if reason is not None:
+            return "bad_predicate", reason, k
+    return None
+
+
+def _view_property_entries(note):
+    """The property entries of one note keyed by the folded key (the same
+    fold the `property:KEY=VALUE` predicate matches with); the first entry
+    of a key wins (duplicate keys read as `other`, so the cell stays
+    empty either way)."""
+    entries = {}
+    parsed = parse_properties("\n".join(note["lines"]))
+    for entry in parsed["entries"]:
+        entries.setdefault(_fold_key(entry["key"]), entry)
+    return entries
+
+
+def _view_cell(note, column, resolved_counts, prop_entries):
+    """(text, unit) of one cell: the text every format writes, and the
+    typed unit the sort compares (`empty`, `num`, `text`). The property
+    text keeps the value as written (string, number, date), a boolean is
+    `true` or `false`, a list joins its items with `, `, and an empty,
+    missing or `other` value is the empty text. The link counts are the
+    `index` counts (`links.resolved` and `backlinks`) as decimal
+    integers."""
+    if column == "name":
+        text = _note_name(note["rel"])
+        return text, ("text", text)
+    if column == "path":
+        return note["rel"], ("text", note["rel"])
+    if column == "tags":
+        text = ", ".join(note["tag_data"]["names"])
+        if text == "":
+            return "", ("empty",)
+        return text, ("text", text)
+    if column == "links_out" or column == "links_in":
+        if column == "links_out":
+            value = resolved_counts.get(note["rel"], 0)
+        else:
+            value = note.get("backlinks", 0)
+        return str(value), ("num", float(value))
+    entry = prop_entries.get(_fold_key(column[len("property:"):]))
+    if entry is not None and entry["type"] == "list":
+        text = ", ".join(entry["items"] or [])
+    elif entry is not None and entry["type"] in ("string", "number",
+                                                 "boolean", "date"):
+        text = entry["value"] or ""
+    else:
+        text = ""
+    if entry is not None and entry["type"] == "number":
+        return text, ("num", float(text))
+    if text == "":
+        return "", ("empty",)
+    return text, ("text", text)
+
+
+def _view_unit_compare(a, b):
+    """The comparison of two typed units (both non-empty): numbers by
+    their value, texts by the folded order (NFKC is not involved: the
+    fold is the `find` fold, NFC and case-insensitive) with the written
+    text breaking a fold tie. A number sorts before a text when one
+    column carries both."""
+    if a[0] == b[0]:
+        if a[0] == "num":
+            if a[1] < b[1]:
+                return -1
+            if a[1] > b[1]:
+                return 1
+            return 0
+        fa, fb = _fold_key(a[1]), _fold_key(b[1])
+        if fa != fb:
+            return -1 if fa < fb else 1
+        if a[1] != b[1]:
+            return -1 if a[1] < b[1] else 1
+        return 0
+    return -1 if a[0] == "num" else 1
+
+
+def _view_sort_rows(rows, view):
+    """Order the built rows in place: the sort column first (a missing
+    value sorts last for both orders), the path ascending always last
+    (also when no sort is given)."""
+    if view["sort"] is None:
+        rows.sort(key=lambda r: r["path"])
+        return
+    descending = view["sort"]["order"] == "desc"
+
+    def compare(ra, rb):
+        a, b = ra["unit"], rb["unit"]
+        if a[0] == "empty" or b[0] == "empty":
+            if a[0] == "empty" and b[0] == "empty":
+                c = 0
+            else:
+                c = 1 if a[0] == "empty" else -1
+        else:
+            c = _view_unit_compare(a, b)
+            if descending:
+                c = -c
+        if c:
+            return c
+        if ra["path"] < rb["path"]:
+            return -1
+        if ra["path"] > rb["path"]:
+            return 1
+        return 0
+
+    rows.sort(key=functools.cmp_to_key(compare))
+
+
+def _view_build_table(loaded, view, saved_rows):
+    """The table of one view against one loaded vault: the matched notes
+    as {"path", "cells"} rows in the view order, capped at
+    VIEW_ROWS_MAX, with the uncapped row count and the truncated flag.
+    The rows carry no unit (the sort units are internal)."""
+    specs = []
+    for text in _view_condition_texts(view, saved_rows):
+        word, arg, _reason = _parse_predicate(text)
+        specs.append((word, arg))
+    rows_resolved = _resolved_rows(loaded)
+    matched = _search_matched_rels(loaded, specs, rows_resolved)
+    # the link columns read one resolution pass (the same counts `index`
+    # reports per note); the pass sets the backlinks on the note dicts
+    _resolve_vault_links(loaded["index"], True)
+    resolved_counts = {}
+    for note in loaded["index"].notes:
+        count = 0
+        for _line, link_type, raw_target in note["links"]:
+            state, _target, _reason, _candidates = _resolve_detailed(
+                link_type, raw_target, note["rel"], loaded["index"])
+            if state == "resolved":
+                count += 1
+        resolved_counts[note["rel"]] = count
+    notes = {n["rel"]: n for n in loaded["notes"]
+             if n["rel"] in set(matched)}
+    sort_column = view["sort"]["column"] if view["sort"] is not None \
+        else None
+    prop_cache = {}
+    rows = []
+    for rel in matched:
+        note = notes[rel]
+        cells = []
+        unit = ("empty",)
+        for column in view["columns"]:
+            if column.startswith("property:"):
+                if rel not in prop_cache:
+                    prop_cache[rel] = _view_property_entries(note)
+                entries = prop_cache[rel]
+            else:
+                entries = {}
+            text, unit_value = _view_cell(note, column, resolved_counts,
+                                          entries)
+            cells.append(text)
+            if column == sort_column:
+                unit = unit_value
+        rows.append({"path": rel, "cells": cells, "unit": unit})
+    _view_sort_rows(rows, view)
+    total = len(rows)
+    truncated = total > VIEW_ROWS_MAX
+    rows = rows[:VIEW_ROWS_MAX]
+    for row in rows:
+        del row["unit"]
+    return {"rows": rows, "total": total, "truncated": truncated}
+
+
+def _view_heading(column, lang):
+    """The heading of one column in the requested language (a
+    `property:KEY` column is headed with the KEY as written)."""
+    if column in VIEW_HEADINGS:
+        return VIEW_HEADINGS[column]["ja" if lang == "ja" else "en"]
+    return column[len("property:"):]
+
+
+def views_vault(path, *, file=None, counts=False,
+                include_hidden_dirs=False,
+                max_file_bytes=DEFAULT_MAX_FILE_BYTES,
+                max_files=DEFAULT_MAX_FILES):
+    """List the saved views of a vault (the same shape as the CLI).
+
+    One row per view: the file position, the name and the column count
+    and, with `counts`, the conditions (the `search` name, the `where`
+    texts, the `sort` and the description) and the row count the view
+    builds against the current vault (one vault index serves every view).
+    A view whose conditions refuse answers `invalid` with the word (the
+    predicate position rides `bad_predicate`) and no count. A whole-file
+    or per-view defect refuses with its word. Nothing is written.
+    """
+    command = "views"
+    root = Path(path)
+    if not root.exists():
+        return _error_dict(command, "input_not_found")
+    if not root.is_dir():
+        return _error_dict(command, "not_a_directory")
+    rows, error = _views_read_for_command(root, file, command)
+    if error is not None:
+        return error
+    saved_rows, error = _views_saved_rows(root, rows, command)
+    if error is not None:
+        return error
+    loaded = None
+    if counts:
+        loaded = _load_vault(path, include_hidden_dirs=include_hidden_dirs,
+                             max_file_bytes=max_file_bytes,
+                             max_files=max_files)
+    out = []
+    invalid = False
+    for i, view in enumerate(rows, 1):
+        entry = {"view": i, "name": view["name"],
+                 "columns": len(view["columns"])}
+        if counts:
+            entry["search"] = view["search"]
+            entry["where"] = list(view["where"]) \
+                if view["where"] is not None else None
+            entry["sort"] = dict(view["sort"]) \
+                if view["sort"] is not None else None
+            entry["description"] = view["description"]
+        defect = _view_condition_defect(view, saved_rows)
+        if defect is not None:
+            invalid = True
+            word, _grammar, predicate = defect
+            entry["invalid"] = True
+            entry["reason"] = word
+            if predicate is not None:
+                entry["predicate"] = predicate
+        elif counts:
+            entry["rows"] = _view_build_table(loaded, view,
+                                              saved_rows)["total"]
+        out.append(entry)
+    return {"notes_version": NOTES_VERSION, "command": command,
+            "totals": {"views": len(out)}, "views": out,
+            "exit_code": 1 if invalid else 0}
+
+
+def run_view(path, name, *, file=None, lang="ja", include_hidden_dirs=False,
+             max_file_bytes=DEFAULT_MAX_FILE_BYTES,
+             max_files=DEFAULT_MAX_FILES):
+    """Build the table of one saved view (the same shape as the CLI).
+
+    The name matches exactly (no pattern, no folding). The rows are
+    {"path", "cells"} pairs: the vault-relative path and one text per
+    column of the view, capped at VIEW_ROWS_MAX (the totals keep the
+    uncapped count, and `truncated` rides `totals` when the cap cut
+    rows). The `lang` picks the heading words. Nothing is written.
+    """
+    command = "view-run"
+    root = Path(path)
+    if not root.exists():
+        return _error_dict(command, "input_not_found")
+    if not root.is_dir():
+        return _error_dict(command, "not_a_directory")
+    rows, error = _views_read_for_command(root, file, command)
+    if error is not None:
+        return error
+    position = None
+    for i, view in enumerate(rows):
+        if view["name"] == name:
+            position = i
+            break
+    if position is None:
+        return _error_dict(command, "name_not_found")
+    view = rows[position]
+    saved_rows, error = _views_saved_rows(root, [view], command)
+    if error is not None:
+        return error
+    defect = _view_condition_defect(view, saved_rows)
+    if defect is not None:
+        word, grammar, predicate = defect
+        result = _error_dict(command, word)
+        result["view"] = position + 1
+        if predicate is not None:
+            result["predicate"] = predicate
+        if grammar is not None:
+            result["reason"] = grammar
+        return result
+    loaded = _load_vault(path, include_hidden_dirs=include_hidden_dirs,
+                         max_file_bytes=max_file_bytes,
+                         max_files=max_files)
+    table = _view_build_table(loaded, view, saved_rows)
+    totals = {"notes": table["total"]}
+    if table["truncated"]:
+        totals["truncated"] = True
+    return {"notes_version": NOTES_VERSION, "command": command,
+            "columns": [{"key": column, "label": _view_heading(column,
+                                                               lang)}
+                        for column in view["columns"]],
+            "rows": table["rows"], "totals": totals, "exit_code": 0}
+
+
+def _view_export_csv(labels, rows):
+    """The CSV bytes of one table: UTF-8 with BOM, LF line endings, one
+    heading line, and the quoting rule of the `csv` module (a cell that
+    carries `,`, `"` or a line break rides inside `"` pairs, a `"` is
+    doubled)."""
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow(labels)
+    for row in rows:
+        writer.writerow(row["cells"])
+    return b"\xef\xbb\xbf" + buf.getvalue().encode("utf-8")
+
+
+def _view_export_md(labels, rows):
+    """The Markdown table bytes: one `| a | b |` line per row, the
+    `| --- |` separator line second, a `|` inside a cell written as
+    `\\|` (a cell never carries a line break)."""
+    lines = ["| " + " | ".join(labels) + " |",
+             "| " + " | ".join(["---"] * len(labels)) + " |"]
+    for row in rows:
+        cells = [cell.replace("|", "\\|") for cell in row["cells"]]
+        lines.append("| " + " | ".join(cells) + " |")
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+def _view_export_html(view_name, labels, rows, lang):
+    """The self-contained HTML bytes of one table: one `<table>` (the
+    heading row inside `<thead>`, the body rows inside `<tbody>`), the
+    charset meta and the view name as the title, every text escaped, no
+    script and no outside reference."""
+    head = "".join("<th>%s</th>" % _html_escape(label, with_quote=True)
+                   for label in labels)
+    body_rows = []
+    for row in rows:
+        cells = "".join("<td>%s</td>" % _html_escape(cell, with_quote=True)
+                        for cell in row["cells"])
+        body_rows.append("<tr>%s</tr>" % cells)
+    text = ("<!DOCTYPE html>\n"
+            "<html lang=\"%s\">\n"
+            "<head>\n"
+            "<meta charset=\"utf-8\">\n"
+            "<title>%s</title>\n"
+            "</head>\n"
+            "<body>\n"
+            "<table>\n"
+            "<thead>\n"
+            "<tr>%s</tr>\n"
+            "</thead>\n"
+            "<tbody>\n"
+            "%s\n"
+            "</tbody>\n"
+            "</table>\n"
+            "</body>\n"
+            "</html>\n"
+            % (lang, _html_escape(view_name, with_quote=True), head,
+               "\n".join(body_rows)))
+    return text.encode("utf-8")
+
+
+def _view_export_bytes(view_name, labels, rows, fmt, lang):
+    """The file bytes of one export format (the formats of
+    VIEW_EXPORT_FORMATS)."""
+    if fmt == "csv":
+        return _view_export_csv(labels, rows)
+    if fmt == "md":
+        return _view_export_md(labels, rows)
+    return _view_export_html(view_name, labels, rows, lang)
+
+
+def export_view(path, name, fmt, out_path, *, file=None, lang="ja",
+                include_hidden_dirs=False,
+                max_file_bytes=DEFAULT_MAX_FILE_BYTES,
+                max_files=DEFAULT_MAX_FILES):
+    """Export the table of one saved view to one new file (the
+    `view-export` CLI).
+
+    The `fmt` is one of VIEW_EXPORT_FORMATS (`csv`, `md`, `html`). The
+    `out_path` must not exist (`output_exists`) and must not sit inside
+    the vault (`output_inside_vault`); the write goes through a temporary
+    file that replaces nothing on failure, so the run is all or nothing
+    (`write_failed` leaves no file). The rows are the capped rows of
+    `run_view`. Nothing else is written.
+    """
+    command = "view-export"
+    if fmt not in VIEW_EXPORT_FORMATS:
+        return _error_dict(command, "invalid_option")
+    root = Path(path)
+    if not root.exists():
+        return _error_dict(command, "input_not_found")
+    if not root.is_dir():
+        return _error_dict(command, "not_a_directory")
+    rows, error = _views_read_for_command(root, file, command)
+    if error is not None:
+        return error
+    position = None
+    for i, view in enumerate(rows):
+        if view["name"] == name:
+            position = i
+            break
+    if position is None:
+        return _error_dict(command, "name_not_found")
+    view = rows[position]
+    saved_rows, error = _views_saved_rows(root, [view], command)
+    if error is not None:
+        return error
+    defect = _view_condition_defect(view, saved_rows)
+    if defect is not None:
+        word, grammar, predicate = defect
+        result = _error_dict(command, word)
+        result["view"] = position + 1
+        if predicate is not None:
+            result["predicate"] = predicate
+        if grammar is not None:
+            result["reason"] = grammar
+        return result
+    out = Path(out_path)
+    out_abs = os.path.abspath(out)
+    vault_abs = os.path.abspath(root)
+    if out_abs == vault_abs or out_abs.startswith(vault_abs + os.sep):
+        return _error_dict(command, "output_inside_vault")
+    if out.exists():
+        return _error_dict(command, "output_exists")
+    loaded = _load_vault(path, include_hidden_dirs=include_hidden_dirs,
+                         max_file_bytes=max_file_bytes,
+                         max_files=max_files)
+    table = _view_build_table(loaded, view, saved_rows)
+    labels = [_view_heading(column, lang) for column in view["columns"]]
+    payload = _view_export_bytes(view["name"], labels, table["rows"], fmt,
+                                 lang)
+    tmp = out.with_name(out.name + ".tmp")
+    try:
+        tmp.write_bytes(payload)
+        os.replace(tmp, out)
+    except OSError:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        return _error_dict(command, "write_failed")
+    result = {"notes_version": NOTES_VERSION, "command": command,
+              "format": fmt, "out": str(out_path),
+              "totals": {"notes": table["total"],
+                         "rows": len(table["rows"])},
+              "exit_code": 0}
+    if table["truncated"]:
+        result["truncated"] = True
+    return result
+
+
+def _view_write_result(command, action, rows, added, changed, removed):
+    """The report of one view write command (the counts and the names of
+    the views the run adds, changes or removes)."""
+    return {"notes_version": NOTES_VERSION, "command": command,
+            "action": action,
+            "totals": {"views": len(rows), "added": len(added),
+                       "changed": len(changed), "removed": len(removed)},
+            "added": added, "changed": changed, "removed": removed,
+            "exit_code": 0}
+
+
+def _view_write_target(root, file):
+    """The definition file a view write command touches."""
+    return Path(file) if file is not None else \
+        root / VIEWS_DEFINITION_RELPATH
+
+
+def _view_write_finish(root, file, command, rows, result):
+    """The execute tail of one view write command: the definition file
+    only (the folder `.sieve-notes/` is created when missing; a file
+    whose bytes already match the canonical form is left untouched)."""
+    if result["action"] != "executed":
+        return result
+    if _write_views_definition(_view_write_target(root, file),
+                               rows) is not None:
+        return _error_dict(command, "write_failed")
+    return result
+
+
+def save_view(path, name, *, columns, search=None, where=None, sort=None,
+              description=None, file=None, execute=False):
+    """Save one named view (the `view-save` CLI).
+
+    The `columns` texts are the closed column forms, joined in the given
+    order; the conditions are one saved search name (`search`), `find`
+    predicates (`where`) or both (AND), and the `sort` is
+    {"column", "order"} with the column inside `columns`. A view of the
+    same name (NFKC, case-insensitive) is replaced in place; a new view
+    appends at the end of the file. The default is a dry run; `execute`
+    writes the definition file only. Saving the same name with the same
+    content restores the original bytes.
+    """
+    command = "view-save"
+    if _search_name_defect(name):
+        return _error_dict(command, "bad_name")
+    if not isinstance(columns, (list, tuple)) or not columns:
+        return _error_dict(command, "bad_columns")
+    if any(not isinstance(c, str) for c in columns):
+        return _error_dict(command, "bad_column")
+    if len(columns) > VIEW_COLUMNS_MAX:
+        return _error_dict(command, "bad_columns")
+    if len(set(columns)) != len(columns):
+        return _error_dict(command, "bad_columns")
+    if any(_view_column_defect(c) for c in columns):
+        return _error_dict(command, "bad_column")
+    if search is not None and not isinstance(search, str):
+        return _error_dict(command, "bad_schema")
+    if where is not None:
+        if not isinstance(where, (list, tuple)) or not where \
+                or any(not isinstance(w, str) for w in where):
+            return _error_dict(command, "bad_where")
+        if len(where) > VIEW_WHERE_MAX:
+            return _error_dict(command, "too_many")
+    if sort is not None:
+        if not isinstance(sort, dict) \
+                or any(k not in ("column", "order") for k in sort):
+            return _error_dict(command, "bad_schema")
+        column = sort.get("column")
+        if not isinstance(column, str) or column not in columns:
+            return _error_dict(command, "bad_sort")
+        order = sort.get("order", "asc")
+        if order not in _VIEW_SORT_ORDERS:
+            return _error_dict(command, "bad_sort")
+        sort = {"column": column, "order": order}
+    if description is not None and \
+            (not isinstance(description, str)
+             or len(description) > VIEW_DESCRIPTION_MAX):
+        return _error_dict(command, "bad_schema")
+    root = Path(path)
+    rows, error = _views_read_for_command(root, file, command)
+    if error is not None:
+        return error
+    fold = _search_name_fold(name)
+    position = None
+    for i, row in enumerate(rows):
+        if _search_name_fold(row["name"]) == fold:
+            position = i
+            break
+    added, changed, removed = [], [], []
+    new_rows = list(rows)
+    new_row = {"name": name,
+               "search": search if search is not None else None,
+               "where": list(where) if where is not None else None,
+               "columns": list(columns), "sort": sort,
+               "description": description}
+    if position is None:
+        if len(rows) + 1 > VIEWS_MAX:
+            return _error_dict(command, "too_many")
+        new_rows.append(new_row)
+        added = [name]
+    else:
+        old = rows[position]
+        if old["search"] != new_row["search"] \
+                or old["where"] != new_row["where"] \
+                or old["columns"] != new_row["columns"] \
+                or old["sort"] != new_row["sort"] \
+                or old["description"] != new_row["description"]:
+            changed = [name]
+        new_rows[position] = new_row
+    result = _view_write_result(command, "executed" if execute
+                                else "dry_run", new_rows, added, changed,
+                                removed)
+    return _view_write_finish(root, file, command, new_rows, result)
+
+
+def remove_view(path, name, *, file=None, execute=False):
+    """Remove one named view (the `view-remove` CLI).
+
+    The name matches under the same fold as the replace of `view-save`
+    (NFKC, case-insensitive). The default is a dry run; `execute` writes
+    the definition file only. Saving the same view again brings it back
+    at the end of the file.
+    """
+    command = "view-remove"
+    if not isinstance(name, str) or name == "":
+        return _error_dict(command, "invalid_option")
+    root = Path(path)
+    rows, error = _views_read_for_command(root, file, command)
+    if error is not None:
+        return error
+    fold = _search_name_fold(name)
+    new_rows = []
+    removed = []
+    for row in rows:
+        if _search_name_fold(row["name"]) == fold:
+            removed.append(row["name"])
+        else:
+            new_rows.append(row)
+    if not removed:
+        return _error_dict(command, "name_not_found")
+    result = _view_write_result(command, "executed" if execute
+                                else "dry_run", new_rows, [], [],
+                                removed)
+    return _view_write_finish(root, file, command, new_rows, result)
+
+
+def rename_view(path, name, new_name, *, file=None, execute=False):
+    """Rename one named view (the `view-rename` CLI); the conditions, the
+    columns and the description ride unchanged, and the view keeps its
+    place in the file.
+
+    The name matches under the same fold as the replace of `view-save`;
+    the new name must not fold to another view of the file
+    (`duplicate_name`). The default is a dry run; `execute` writes the
+    definition file only.
+    """
+    command = "view-rename"
+    if not isinstance(name, str) or name == "":
+        return _error_dict(command, "invalid_option")
+    if _search_name_defect(new_name):
+        return _error_dict(command, "bad_name")
+    root = Path(path)
+    rows, error = _views_read_for_command(root, file, command)
+    if error is not None:
+        return error
+    fold = _search_name_fold(name)
+    position = None
+    for i, row in enumerate(rows):
+        if _search_name_fold(row["name"]) == fold:
+            position = i
+            break
+    if position is None:
+        return _error_dict(command, "name_not_found")
+    new_fold = _search_name_fold(new_name)
+    for i, row in enumerate(rows):
+        if i != position and _search_name_fold(row["name"]) == new_fold:
+            return _error_dict(command, "duplicate_name")
+    new_rows = list(rows)
+    new_rows[position] = {"name": new_name,
+                          "search": rows[position]["search"],
+                          "where": rows[position]["where"],
+                          "columns": rows[position]["columns"],
+                          "sort": rows[position]["sort"],
+                          "description": rows[position]["description"]}
+    result = _view_write_result(command, "executed" if execute
+                                else "dry_run", new_rows, [],
+                                [new_name], [])
+    return _view_write_finish(root, file, command, new_rows, result)
+
+
+def _views_text(data, counts=False):
+    """The text report of `views`: one line per view (the number in the
+    file, the name and the column count; the row count with `--counts`),
+    a view whose conditions refuse riding `invalid` and its word."""
+    lines = ["views %d" % data["totals"]["views"]]
+    for row in data["views"]:
+        if row.get("invalid"):
+            lines.append("%d %s invalid %s"
+                         % (row["view"], row["name"], row["reason"]))
+        elif counts:
+            lines.append("%d %s %d rows=%d"
+                         % (row["view"], row["name"], row["columns"],
+                            row["rows"]))
+        else:
+            lines.append("%d %s %d"
+                         % (row["view"], row["name"], row["columns"]))
+    return "\n".join(lines) + "\n"
+
+
+def _view_run_text(data):
+    """The text report of `view-run`: the heading line and one line per
+    row, the cells joined with tabs (the label words ride the `--lang` of
+    the run)."""
+    lines = ["\t".join(column["label"] for column in data["columns"])]
+    for row in data["rows"]:
+        lines.append("\t".join(row["cells"]))
+    return "\n".join(lines) + "\n"
+
+
+def _view_export_text(data):
+    """The text report of `view-export`: the format, the row count and
+    the output file."""
+    lines = ["view-export %s" % data["format"],
+             "rows %d" % data["totals"]["rows"],
+             "out %s" % data["out"]]
+    return "\n".join(lines) + "\n"
+
+
+def _view_write_text(data, lang="ja"):
+    """The text report of `view-save`, `view-remove` and
+    `view-rename`: the action word, the resulting view count and the
+    names of the views the run adds, changes or removes (the change
+    words ride `--lang`)."""
+    lines = ["%s %s" % (data["command"], data["action"]),
+             "views %d" % data["totals"]["views"]]
+    for kind in ("added", "changed", "removed"):
+        names = data[kind]
+        if not names:
+            continue
+        word = VIEW_WORDS[kind]["ja" if lang == "ja" else "en"]
+        lines.append("%s %d" % (word, len(names)))
+        for name in names:
+            lines.append("  %s %s" % (word, name))
+    return "\n".join(lines) + "\n"
+
+
+def _emit_views(data, fmt, text_fn):
+    """Print the result of one view command (or a closed-vocabulary
+    error; the view number rides the JSON and the plain error line)."""
+    if data.get("error"):
+        if fmt == "json":
+            _write_out(_dump_json(data))
+        else:
+            line = "sieve-notes: error: %s" % data["error"]
+            if "view" in data:
+                line += " view=%d" % data["view"]
+            _write_out((line + "\n").encode("utf-8"))
+        return
+    if fmt == "json":
+        _write_out(_dump_json(data))
+    else:
+        _write_out(text_fn(data).encode("utf-8"))
+
+
+def _run_views_command(rest, fmt):
+    """The CLI of `views`: the listing of the saved views."""
+    counts = False
+    views_file = None
+    missing_value = False
+    cleaned = []
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a in ("--format", "--views"):
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            if a == "--views":
+                views_file = rest[i + 1]
+            i += 2
+            continue
+        if a == "--counts":
+            counts = True
+            i += 1
+            continue
+        if a.startswith("--"):
+            i += 1
+            continue
+        cleaned.append(a)
+        i += 1
+    if len(cleaned) != 1 or missing_value:
+        data = _error_dict("views", "invalid_option")
+        _emit_views(data, fmt, None)
+        return 2
+    data = views_vault(cleaned[0], file=views_file, counts=counts)
+    _emit_views(data, fmt, lambda d: _views_text(d, counts))
+    return data["exit_code"]
+
+
+def _run_view_run_command(rest, fmt):
+    """The CLI of `view-run`: one saved view as a table."""
+    views_file = None
+    lang = "ja"
+    missing_value = False
+    cleaned = []
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a in ("--format", "--views", "--lang"):
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            if a == "--views":
+                views_file = rest[i + 1]
+            elif a == "--lang":
+                lang = rest[i + 1]
+            i += 2
+            continue
+        if a.startswith("--"):
+            i += 1
+            continue
+        cleaned.append(a)
+        i += 1
+    if len(cleaned) != 2 or missing_value or lang not in VIEW_LANGS:
+        data = _error_dict("view-run", "invalid_option")
+        _emit_views(data, fmt, None)
+        return 2
+    data = run_view(cleaned[0], cleaned[1], file=views_file, lang=lang)
+    _emit_views(data, fmt, _view_run_text)
+    return data["exit_code"]
+
+
+def _run_view_export_command(rest, fmt):
+    """The CLI of `view-export`: the table of one view as one new file."""
+    out_path = None
+    export_format = None
+    views_file = None
+    lang = "ja"
+    missing_value = False
+    cleaned = []
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a in ("--format", "--out", "--views", "--lang"):
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            if a == "--out":
+                out_path = rest[i + 1]
+            elif a == "--views":
+                views_file = rest[i + 1]
+            elif a == "--lang":
+                lang = rest[i + 1]
+            elif a == "--format":
+                export_format = rest[i + 1]
+            i += 2
+            continue
+        if a.startswith("--"):
+            i += 1
+            continue
+        cleaned.append(a)
+        i += 1
+    if len(cleaned) != 2 or missing_value or out_path is None or \
+            export_format is None or lang not in VIEW_LANGS:
+        data = _error_dict("view-export", "invalid_option")
+        _emit_views(data, fmt, None)
+        return 2
+    data = export_view(cleaned[0], cleaned[1], export_format, out_path,
+                       file=views_file, lang=lang)
+    _emit_views(data, fmt, _view_export_text)
+    return data["exit_code"]
+
+
+def _parse_sort_arg(text):
+    """The `--sort COL[:asc|desc]` value: a trailing `:asc` or `:desc`
+    picks the order (the default is `asc`); the rest is the column (a
+    `property:` column carries its own colons, so only the trailing
+    order word counts)."""
+    for order in _VIEW_SORT_ORDERS:
+        suffix = ":" + order
+        if text.endswith(suffix):
+            return text[:-len(suffix)], order
+    return text, "asc"
+
+
+_VIEW_WRITE_ARITY = {"view-save": 2, "view-remove": 2, "view-rename": 3}
+
+
+def _run_view_write_command(rest, fmt, command):
+    """The CLI of `view-save`, `view-remove` and `view-rename` (the dry
+    run is the default; `--execute` writes the definition file)."""
+    columns = []
+    search = None
+    where = []
+    sort = None
+    description = None
+    views_file = None
+    lang = "ja"
+    execute = False
+    missing_value = False
+    cleaned = []
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a in ("--format", "--views", "--lang", "--description",
+                 "--search", "--sort"):
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            if a == "--views":
+                views_file = rest[i + 1]
+            elif a == "--lang":
+                lang = rest[i + 1]
+            elif a == "--description":
+                description = rest[i + 1]
+            elif a == "--search":
+                search = rest[i + 1]
+            elif a == "--sort":
+                sort_column, sort_order = _parse_sort_arg(rest[i + 1])
+                sort = {"column": sort_column, "order": sort_order}
+            i += 2
+            continue
+        if a == "--where":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            where.append(rest[i + 1])
+            i += 2
+            continue
+        if a == "--columns":
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            columns = rest[i + 1].split(",")
+            i += 2
+            continue
+        if a == "--execute":
+            execute = True
+            i += 1
+            continue
+        if a.startswith("--"):
+            i += 1
+            continue
+        cleaned.append(a)
+        i += 1
+    if len(cleaned) != _VIEW_WRITE_ARITY[command] or missing_value or \
+            lang not in VIEW_LANGS or (command == "view-save"
+                                       and not columns):
+        data = _error_dict(command, "invalid_option")
+        _emit_views(data, fmt, None)
+        return 2
+    if command == "view-save":
+        data = save_view(cleaned[0], cleaned[1], columns=columns,
+                         search=search, where=where or None, sort=sort,
+                         description=description, file=views_file,
+                         execute=execute)
+    elif command == "view-remove":
+        data = remove_view(cleaned[0], cleaned[1], file=views_file,
+                           execute=execute)
+    else:
+        data = rename_view(cleaned[0], cleaned[1], cleaned[2],
+                           file=views_file, execute=execute)
+    _emit_views(data, fmt, lambda d: _view_write_text(d, lang))
     return data["exit_code"]
 
 
@@ -22812,7 +24195,8 @@ def main(argv=None) -> int:
     fmt = opt_value(rest, "--format", "text")
     if has_flag(rest, "--json"):
         fmt = "json"
-    if cmd not in ("graph", "plan", "apply", "undo", "props-apply") and \
+    if cmd not in ("graph", "plan", "apply", "undo", "props-apply",
+                   "view-export") and \
             fmt not in ("text", "json"):
         data = _error_dict(cmd, "invalid_option")
         _emit(data, "json", None)
@@ -23046,6 +24430,8 @@ def main(argv=None) -> int:
         properties_schema = None
         searches = False
         searches_file = None
+        views = False
+        views_file = None
         skip_next = False
         missing_value = False
         i = 0
@@ -23097,6 +24483,17 @@ def main(argv=None) -> int:
                 searches_file = rest[i + 1]
                 i += 2
                 continue
+            if a == "--views":
+                views = True
+                i += 1
+                continue
+            if a == "--views-file":
+                if i + 1 >= len(rest):
+                    missing_value = True
+                    break
+                views_file = rest[i + 1]
+                i += 2
+                continue
             if a.startswith("--"):
                 i += 1
                 continue
@@ -23104,7 +24501,8 @@ def main(argv=None) -> int:
             i += 1
         if not cleaned or missing_value or (properties_schema is not None
                                             and not properties) \
-                or (searches_file is not None and not searches):
+                or (searches_file is not None and not searches) \
+                or (views_file is not None and not views):
             data = _error_dict("diagnose", "invalid_option")
             _emit(data, fmt, None)
             return 2
@@ -23128,6 +24526,8 @@ def main(argv=None) -> int:
             properties_schema=properties_schema,
             searches=searches,
             searches_file=searches_file,
+            views=views,
+            views_file=views_file,
         )
         if data.get("error") == "invalid_properties":
             if fmt == "json":
@@ -23137,18 +24537,26 @@ def main(argv=None) -> int:
                             "key=%s reason=%s\n"
                             % (data["key"], data["reason"])).encode("utf-8"))
             return 2
-        if data.get("error") in SEARCH_ERROR_WORDS:
+        if data.get("error") in SEARCH_ERROR_WORDS or \
+                data.get("error") in VIEW_ERROR_WORDS:
             if fmt == "json":
                 _write_out(_dump_json(data))
             else:
                 row = "sieve-notes: error: %s" % data["error"]
                 if "search" in data:
                     row += " search=%d" % data["search"]
+                if "view" in data:
+                    row += " view=%d" % data["view"]
                 _write_out((row + "\n").encode("utf-8"))
             return 2
         code = data["exit_code"]
         if code == 0 and searches and \
                 any(data["counts"].get(k, 0) for k in SEARCH_FINDING_KINDS):
+            code = 1
+            data = dict(data)
+            data["exit_code"] = 1
+        if code == 0 and views and \
+                any(data["counts"].get(k, 0) for k in VIEW_FINDING_KINDS):
             code = 1
             data = dict(data)
             data["exit_code"] = 1
@@ -23211,6 +24619,19 @@ def main(argv=None) -> int:
         return _run_search_write_command(rest, fmt, "search-remove")
     if cmd == "search-rename":
         return _run_search_write_command(rest, fmt, "search-rename")
+
+    if cmd == "views":
+        return _run_views_command(rest, fmt)
+    if cmd == "view-run":
+        return _run_view_run_command(rest, fmt)
+    if cmd == "view-export":
+        return _run_view_export_command(rest, fmt)
+    if cmd == "view-save":
+        return _run_view_write_command(rest, fmt, "view-save")
+    if cmd == "view-remove":
+        return _run_view_write_command(rest, fmt, "view-remove")
+    if cmd == "view-rename":
+        return _run_view_write_command(rest, fmt, "view-rename")
 
     if cmd == "diff":
         cleaned = []
