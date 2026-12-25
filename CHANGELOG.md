@@ -1,3 +1,16 @@
+## [0.34.0] - 2026-12-25
+
+### Added
+
+- The mermaid fence draws the sequence diagrams (`sequenceDiagram`) as a deterministic inline SVG: the participant boxes (`participant`, `actor`, the display names after `as`), the dotted lifelines and the messages of the four arrow forms (`->>`, `-->>`, `->`, `-->`), with the text of a message that does not fit widening the interval between its lifelines and the closed words for the lines outside the subset (an arrow outside the four draws as the solid arrowhead form).
+- The mermaid fence draws the mind maps (`mindmap`) through the indentation tree (the root on the left, the leaves 60 apart, the parents at the mean of their children; the bracket shapes ride out with a notice and the box draws plain) and the timelines (`timeline`) as one column per period with the event boxes under it, the axis behind the boxes and the section bands above them.
+- The math conversion draws the equation environments: `align`, `align*`, `flalign`, `flalign*`, `eqnarray` and `eqnarray*` ride the `aligned` table, `equation` and `equation*` the body as one expression, `multline`, `multline*` and `gather*` the `gather` table, `Vmatrix` the `vmatrix` form with the double bars and `smallmatrix` the plain `matrix` table (`alignat`, `alignat*`, `subequations`, `displaymath`, `math` and `CD` stay outside).
+- `diagram` answers the `participants`/`messages` counts of the sequence diagrams, the `nodes`/`depth` counts of the mind maps and the `sections`/`periods`/`events` counts of the timelines, `diagnose --checks mermaid` observes the new closed words under the same finding kinds, and `render_mermaid` accepts all three subsets.
+
+### Changed
+
+- `sequenceDiagram`, `mindmap` and `timeline` draw now and no longer answer `unsupported_diagram_type`.
+
 ## [0.33.0] - 2026-12-24
 
 ### Added

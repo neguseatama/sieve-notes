@@ -26,7 +26,7 @@ per group, the names the engine reads):
 | Structures | `\atop`, `\binom`, `\bmod`, `\choose`, `\dbinom`, `\dfrac`, `\displaystyle`, `\hspace`, `\limits`, `\mathop`, `\newcommand`, `\nolimits`, `\not`, `\over`, `\overbrace`, `\overset`, `\phantom`, `\pmod`, `\pod`, `\renewcommand`, `\stackrel`, `\substack`, `\tag`, `\tbinom`, `\textstyle`, `\tfrac`, `\underbrace`, `\underset`, `\xleftarrow`, `\xrightarrow` |
 | Forms | `\begin`, `\end`, `\frac`, `\left`, `\operatorname`, `\right`, `\sqrt`, `\text` |
 | Spaces | `\\ `, `\,`, `\:`, `\;`, `\quad`, `\qquad`, `\!`, `\hspace{..}` |
-| Environments | `Bmatrix`, `aligned`, `array`, `bmatrix`, `cases`, `gather`, `gathered`, `matrix`, `pmatrix`, `split`, `vmatrix` |
+| Environments | `Bmatrix`, `Vmatrix`, `align`, `align*`, `aligned`, `array`, `bmatrix`, `cases`, `eqnarray`, `eqnarray*`, `equation`, `equation*`, `flalign`, `flalign*`, `gather`, `gather*`, `gathered`, `matrix`, `multline`, `multline*`, `pmatrix`, `smallmatrix`, `split`, `vmatrix` |
 
 The font commands (`\mathit` through `\mathfrak`) rewrite their letters
 onto the fixed tables of the Unicode mathematical alphanumerics; the
@@ -34,9 +34,28 @@ script and the fraktur capitals the letterlike forms carry (`\mathcal{L}`
 is `ℒ`) and the italic small `h` ride the same tables. The refused
 commands below render nothing (the raw form stays, the report names the
 command): `\bcancel`, `\boxed`, `\cancel`, `\color`, `\colorbox`, `\fbox`, `\href`, `\includegraphics`, `\require`, `\sout`, `\textcolor`, `\url`, `\verb`, any command whose name starts with `html`, the
-environments `CD` and every command outside the two tables.
+environments `CD`, `alignat`, `alignat*`, `subequations`, `displaymath`, `math` and every command outside the two tables.
 
 Anything outside the set is not rendered.
+
+## The equation environments
+
+The equation environments of `align`, `align*`, `flalign`, `flalign*`, `eqnarray`, `eqnarray*`, `equation`, `equation*`, `multline`, `multline*`, `gather*`, `Vmatrix`, `smallmatrix` draw now. The render rides
+the same forms the table environments carry, so the MathML of one
+environment matches the MathML of the environment it rides (the
+annotation keeps the input as it was written):
+
+| Environment | Draws as |
+|---|---|
+| `align`, `align*`, `flalign`, `flalign*`, `eqnarray`, `eqnarray*` | the `aligned` table (`columnalign="right left"`) |
+| `equation`, `equation*` | the body as one expression (no table) |
+| `multline`, `multline*`, `gather*` | the `gather` table (one centered column) |
+| `Vmatrix` | the `vmatrix` form with the double bars (`‖`) |
+| `smallmatrix` | the plain `matrix` table |
+
+The environments `CD`, `alignat`, `alignat*`, `subequations`, `displaymath`, `math` stay outside the drawn set and answer
+`unsupported_environment` (the `alignat` pair keeps its argument
+outside the closed set too).
 
 ## The reason words
 

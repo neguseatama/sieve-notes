@@ -1,6 +1,6 @@
 # Diagrams: the mermaid and chart fences as SVGs
 
-Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.33.0
+Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.34.0
 reads closed subsets of both and renders them as deterministic inline
 SVGs: the same input always produces the same bytes, the drawing colors
 ride the fixed eight-color cycle and `currentColor` (the stroke, the
@@ -48,8 +48,11 @@ wrong: the file, the block, the output path, or an unknown option).
 `--json` prints the counts only (`ok`, `notices`, `errors` and
 `nodes`/`edges` for the flowcharts and the state diagrams, `series`/
 `points` for the charts and the pies, `sections`/`tasks` for the gantt
-charts and `entities`/`relations` for the ER diagrams), and
-`--lang ja|en` picks the fixed words of the `aria-label`.
+charts, `entities`/`relations` for the ER diagrams,
+`participants`/`messages` for the sequence diagrams, `nodes`/`depth`
+for the mind maps and `sections`/`periods`/`events` for the
+timelines), and `--lang ja|en` picks the fixed words of the
+`aria-label`.
 
 ## The flowchart subset
 
@@ -394,6 +397,185 @@ int id PK
 }
 ```
 
+## The sequence diagrams
+
+A ` ```mermaid ` fence whose header line reads `sequenceDiagram` draws
+the participant boxes on top, the lifelines under them and the messages
+between the lifelines. The `title 文` line rides the drawing above the
+boxes and the `aria-label`; the `%%` lines are comments and the blank
+lines carry nothing.
+
+| Form | Carries |
+| --- | --- |
+| `participant ID` | one participant (the box shows the `ID`) |
+| `participant ID as 表示名` | one participant with the display name |
+| `actor ID [as 表示名]` | the same box with the class `node actor` |
+| `A->>B: 文` | a solid message with the arrowhead |
+| `A-->>B: 文` | a dotted message with the arrowhead |
+| `A->B: 文` | a solid message without the arrowhead |
+| `A-->B: 文` | a dotted message without the arrowhead |
+| `A->>+B: 文` / `A->>-B: 文` | the activation marks ride out with a notice and the message draws |
+
+The `ID` rides letters, digits and `_`. A message that names a
+participant the code never defined registers it there (the display
+name stays the `ID`; an explicit definition of the same `ID` later
+renames the box). The text after the first colon may stay empty (the
+message draws without a label).
+
+| Limit | Value |
+| --- | --- |
+| the participants of one diagram | 20 |
+| the messages of one diagram | 200 |
+| one message text or display name | 200 characters |
+
+| Error word | The defect |
+| --- | --- |
+| `missing_header` | the first line is no `sequenceDiagram` header |
+| `bad_participant` | a `participant`/`actor` line outside the two forms |
+| `bad_message` | a line outside the message forms (a wrong arrow, a missing sender or receiver) |
+| `too_large` | the diagram carries more than the limits allow |
+
+| Notice word | What the render does |
+| --- | --- |
+| `unsupported_arrow` | an arrow outside the four (`-x`, `-)`, `--x`, `--)`, `<<->>`) draws as the solid arrowhead form |
+| `unsupported_subgraph` | the `loop`/`alt`/`else`/`opt`/`par`/`and`/`critical`/`option`/`break`/`rect`/`box` lines and their `end` ride out; the messages inside draw flat |
+| `unsupported_directive` | the `activate`, `deactivate`, `autonumber`, `Note …`, `links`, `link`, `create`, `destroy` and `%%{ … }%%` lines ride out; the `+`/`-` marks of a message ride out and the message draws |
+| `unsupported_style` | the `classDef`, `class` and `style` lines ride out |
+| `self_loop_skipped` | the message of a participant to itself rides out |
+
+The drawing is deterministic: the boxes ride the fixed width table
+(the width = the text width + 32, the height 44, the corner radius 8)
+and sit on one row with the top at the free border 8 (36 lower when a
+`title` rides). The lifeline of the first participant sits at
+`8 + the box width / 2`; the next one sits `max((the left box width +
+the right box width) / 2 + 24, 120)` right of it. A message line sits
+40 under the bottom of the boxes (the first one), the label rides 8
+above the line at its middle, and the lifelines run from the bottom of
+the boxes to 32 under the last message. A message text that does not
+fit between its two lifelines widens the rightmost interval between
+them by the missing room (the check runs over the messages with the
+fewest participants between them first, ties in the written order).
+The arrowhead rides the `<marker>` form, the dotted lines carry
+`stroke-dasharray="6 4"`, and the SVG keeps the classes `node`,
+`node actor`, `lifeline`, `edge`, `edge-label` and `diagram-title`.
+
+```mermaid
+sequenceDiagram
+participant U as 利用者
+participant S as サーバー
+U->>S: 要求
+S-->>U: 応答
+```
+
+## The mind maps
+
+A ` ```mermaid ` fence whose header line reads `mindmap` draws the
+indentation tree with the root on the left and the children to the
+right. The indentation carries the tree (spaces only): the first node
+line is the root, a deeper line rides the previous node as its child,
+a line of the same width rides it as its sibling, and a shallower line
+matches one of the widths of the ancestors above it (a second line of
+the root width is one root too many).
+
+| Form | Carries |
+| --- | --- |
+| `本文` | one node (the text rides the box) |
+| `ID[本文]` | the same node (the id rides out) |
+| `ID(本文)`, `ID((本文))`, `ID{{本文}}`, `ID))本 文((`, `ID)本文(` | the same node; the shape rides out with a notice and the box draws plain |
+
+| Limit | Value |
+| --- | --- |
+| the nodes of one map | 200 |
+| the depth (the root rides as the depth 1) | 8 |
+| one node text | 60 characters |
+
+| Error word | The defect |
+| --- | --- |
+| `missing_header` | the first line is no `mindmap` header |
+| `bad_indent` | a tab in the indentation, or a shallower line that no ancestor width matches |
+| `multiple_roots` | a second line of the root width |
+| `bad_node` | an empty body or a bracket that never closes |
+| `too_large` | the map carries more than the limits allow |
+
+| Notice word | What the render does |
+| --- | --- |
+| `unsupported_shape` | a bracket form other than `ID[本文]` draws as the plain box |
+| `unsupported_style` | the `::icon(…)` and `:::class` markers ride out |
+| `unsupported_directive` | the `%%{ … }%%` lines ride out |
+
+The drawing is deterministic: the box of one node rides the fixed
+width table (the width = the text width + 32, the height 44, the
+corner radius 8). The column of the depth `d` sits at the free border
+8 plus the widest box of every shallower column plus 56 per step, the
+leaves stack top down 60 apart, and the center of a parent rides the
+mean of the centers of its first and last child. The edge leaves the
+parent at the middle of its right side, bends at `x = the parent right
++ 28` and reaches the child at the middle of its left side (no
+arrowhead). The root box carries the class `node mindmap-root` and the
+stroke 2 wide; the other boxes ride `node`.
+
+```mermaid
+mindmap
+  root((計画))
+    設計
+      画面
+      API
+    実装
+```
+
+## The timelines
+
+A ` ```mermaid ` fence whose header line reads `timeline` draws one
+column per period with the event boxes under it. The `期` text rides
+any form (a year, a month, a word).
+
+| Form | Carries |
+| --- | --- |
+| `title 文` | the title line above the drawing |
+| `section 名` | the band above the period boxes of the section |
+| `期 : 出来事 [: 出来事 …]` | one column with its events |
+| `: 出来事 [: 出来事 …]` | more events of the previous period |
+| `%%` | a comment line |
+
+| Limit | Value |
+| --- | --- |
+| the periods of one timeline | 50 |
+| the events of one period | 10 |
+| the sections of one timeline | 20 |
+| one period, event, section or title text | 60 characters |
+
+| Error word | The defect |
+| --- | --- |
+| `missing_header` | the first line is no `timeline` header |
+| `bad_period` | the line carries no colon, or the period text stays empty (an event line before the first period too) |
+| `bad_event` | an event text stays empty |
+| `bad_section` | the section name stays empty |
+| `too_large` | the timeline carries more than the limits allow |
+
+| Notice word | What the render does |
+| --- | --- |
+| `unsupported_directive` | the `%%{ … }%%` lines ride out |
+| `unsupported_style` | the `classDef`, `class` and `style` lines ride out |
+
+The drawing is deterministic: the width of one column is the widest
+text of the column (the period and its events) + 32, the columns sit
+16 apart, and the period boxes (the height 44, the corner radius 8)
+ride one row (36 lower when a `title` rides, 28 lower still when a
+section band rides). The event boxes stack under their period box 16
+apart, and the horizontal axis runs through the middle of the period
+boxes behind them (the class `timeline-axis`). The section bands (the
+height 28, the text centered) span the columns of their periods; each
+`section` line opens one band. The boxes ride the classes `node` and
+`node event`, the bands `timeline-section`, and the title
+`diagram-title`.
+
+```mermaid
+timeline
+  title 沿革
+  2026 : 設計
+  2027 : 実装 : 公開
+```
+
 ## The words the render reports
 
 A form outside the subset carries a closed word with the 1-based line
@@ -401,8 +583,8 @@ inside the code. The error words stop the render (no SVG); the notice
 words skip the line (or draw the plainer form the table names) and the
 render continues. The error word table of the flowchart section above
 carries two more words for the mermaid pie (`bad_slice`, `bad_value`);
-the state diagram, the pie, the gantt and the ER sections name their
-own.
+the state diagram, the pie, the gantt, the ER, the sequence, the mind
+map and the timeline sections name their own.
 
 The line numbers stay inside the code; `find_mermaid_blocks` and
 `find_chart_blocks` carry the note line of every fence (`start`), so
@@ -435,8 +617,9 @@ all).
 `diagnose --checks mermaid` observes every mermaid fence of the vault:
 one `mermaid_syntax_error` finding per error word and one
 `mermaid_unsupported` finding per notice, each with the note and the
-note line of the code line — the state diagrams and the pie charts ride
-the same check. `diagnose --checks chart` observes every chart fence:
+note line of the code line — the state diagrams, the pie charts, the
+sequence diagrams, the mind maps and the timelines ride the same
+check. `diagnose --checks chart` observes every chart fence:
 one `chart_syntax_error` per error word and one `chart_unsupported` per
 notice. The counts and the rows ride the report only when the check
 runs; the other checks and the plain output stay what they are.
@@ -447,8 +630,10 @@ runs; the other checks and the plain output stay what they are.
 returns `svg` (the string, or `None` when an error word stopped the
 render), `notices`, `errors` (the closed words with their lines) and
 the `nodes`/`edges` counts (`series`/`points` for a pie,
-`sections`/`tasks` for a gantt chart and `entities`/`relations` for an
-ER diagram).
+`sections`/`tasks` for a gantt chart, `entities`/`relations` for an
+ER diagram, `participants`/`messages` for a sequence diagram,
+`nodes`/`depth` for a mind map and `sections`/`periods`/`events` for a
+timeline).
 `render_chart(text, lang="ja")` renders one chart code text and returns
 `svg`, `notices`, `errors`, `series` and `points`.
 `find_mermaid_blocks(note_text)` and `find_chart_blocks(note_text)`

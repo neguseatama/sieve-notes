@@ -1,4 +1,4 @@
-# Sieve Notes v0.33.0
+# Sieve Notes v0.34.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -332,7 +332,10 @@ SVG として描けます。閉じたフローチャートの記法は 5 つの�
 mermaid の円グラフは chart 側の描き方に乗ります。閉じたガントの記法は
 計画のタスクの棒を描き（1 日の幅は全体の期間で決まり、セクションの色は
 固定の巡回に乗り、タグがクラスを担います）、閉じた ER 図の記法は同じ
-層の配置で実体の箱と関係の線をカラスの足つきで描きます。chart の囲みは
+層の配置で実体の箱と関係の線をカラスの足つきで描きます。閉じた
+シーケンス図の記法は参加者の箱と生存線と 4 形のメッセージを描き、
+閉じたマインドマップの記法は字下げの木を根を左に描き、閉じた年表の
+記法は期ごとの列と出来事の箱を描きます。chart の囲みは
 自分の記法で棒・折れ線・円を描き（1-2-5 の目盛り・固定の 8 色・凡例）、
 同じ入力は常に同じバイトに描かれ、囲みのコード自身は変わりません。
 `diagram note.md` が 1 つのブロックを標準出力に描き、`--diagrams` が
@@ -376,6 +379,30 @@ CUSTOMER {
 string name
 int id PK
 }
+```
+
+```mermaid
+sequenceDiagram
+participant U as 利用者
+participant S as サーバー
+U->>S: 要求
+S-->>U: 応答
+```
+
+```mermaid
+mindmap
+  root((計画))
+    設計
+      画面
+      API
+    実装
+```
+
+```mermaid
+timeline
+  title 沿革
+  2026 : 設計
+  2027 : 実装 : 公開
 ```
 
 ```chart

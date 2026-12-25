@@ -49,6 +49,7 @@ def build():
     spaces += ", `\\hspace{..}`"
     envs = ", ".join("`%s`" % n for n in
                      tuple(sorted(sn._LATEX_ENVS)))
+    equation_envs = ", ".join("`%s`" % n for n in sn.MATH_EQUATION_ENVS)
     refused = ", ".join("`\\%s`" % n for n in sorted(sn.MATH_REFUSED_COMMANDS))
     refused_envs = ", ".join("`%s`" % n for n in sn.MATH_REFUSED_ENVS)
     reasons = ", ".join("`%s`" % n for n in sn.MATHML_REASON_WORDS)
@@ -98,6 +99,25 @@ command): {refused}, any command whose name starts with `html`, the
 environments {refused_envs} and every command outside the two tables.
 
 Anything outside the set is not rendered.
+
+## The equation environments
+
+The equation environments of {equation_envs} draw now. The render rides
+the same forms the table environments carry, so the MathML of one
+environment matches the MathML of the environment it rides (the
+annotation keeps the input as it was written):
+
+| Environment | Draws as |
+|---|---|
+| `align`, `align*`, `flalign`, `flalign*`, `eqnarray`, `eqnarray*` | the `aligned` table (`columnalign="right left"`) |
+| `equation`, `equation*` | the body as one expression (no table) |
+| `multline`, `multline*`, `gather*` | the `gather` table (one centered column) |
+| `Vmatrix` | the `vmatrix` form with the double bars (`‖`) |
+| `smallmatrix` | the plain `matrix` table |
+
+The environments {refused_envs} stay outside the drawn set and answer
+`unsupported_environment` (the `alignat` pair keeps its argument
+outside the closed set too).
 
 ## The reason words
 
