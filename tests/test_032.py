@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.33.0: the named searches of a vault live in
+"""Tests for Sieve Notes 0.34.0: the named searches of a vault live in
 `.sieve-notes/searches.json` (the `find --where` predicates under a name,
 written back in one canonical byte form), `searches` lists them with the
 note counts of the current vault, `search-run` runs one with the `find`

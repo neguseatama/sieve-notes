@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.33.0: the saved views of a vault live in
+"""Tests for Sieve Notes 0.34.0: the saved views of a vault live in
 `.sieve-notes/views.json` (the columns and the conditions of one table,
 written back in one canonical byte form), `views` lists them with the row
 counts of the current vault, `view-run` builds the table (text and JSON),

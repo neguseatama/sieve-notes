@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.33.0: the ` ```mermaid ` fence carries a
+"""Tests for Sieve Notes 0.34.0: the ` ```mermaid ` fence carries a
 closed flowchart subset that renders to a deterministic inline SVG
 (the fixed width table, the layered placement, the fixed classes), the
 `diagram` command reads one block, the exports replace the fence with
@@ -358,11 +358,18 @@ class T28_03_Errors(TempVaultTest):
             self.assertEqual(result["errors"][0]["line"], line, code)
 
     def test_the_unsupported_diagram_type(self):
+        # 0.34.0: the sequence diagram draws now, so the header check
+        # rides the class diagram that still stays outside the subsets
         result = render_mermaid("sequenceDiagram\nA->>B: hi\n")
-        self.assertEqual(result["svg"], None)
-        self.assertEqual(result["errors"][0]["word"],
+        self.assertNotEqual(result["svg"], None)
+        self.assertEqual(result["errors"], [])
+        self.assertEqual(result["participants"], 2)
+        self.assertEqual(result["messages"], 1)
+        still = render_mermaid("classDiagram\nA : b\n")
+        self.assertEqual(still["svg"], None)
+        self.assertEqual(still["errors"][0]["word"],
                          "unsupported_diagram_type")
-        self.assertEqual(result["errors"][0]["line"], 1)
+        self.assertEqual(still["errors"][0]["line"], 1)
 
     def test_too_large_stops_the_render(self):
         nodes = "\n".join("n%d --> m%d" % (i, i) for i in range(101))
