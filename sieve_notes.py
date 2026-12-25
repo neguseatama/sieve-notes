@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.34.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.35.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -74,6 +74,12 @@ Command-line tool and library for Markdown note vaults.
                                       round trip keeps the block structure.
 - `graph PATH`   : the link graph of a vault as svg, dot, mermaid or json
                                       (a new file with `-o`; nothing else is written).
+- `canvas FILE`  : one `.canvas` file (JSON Canvas 1.0) draws as a
+                                      deterministic SVG (`--vault PATH` names the
+                                      folder the `file` nodes resolve against;
+                                      nothing else is written).
+- `canvases PATH`: the `.canvas` files of a vault with their counts and
+                                      statuses (nothing is written).
 - `plan PATH`    : a placement plan from rules, or a per-folder order plan
                                       (plans only; nothing is moved). `--explain`
                                       adds the per-rule match counts.
@@ -175,7 +181,7 @@ from fractions import Fraction
 from math import ceil, cos, floor, isqrt, radians, sin
 from pathlib import Path
 
-__version__ = "0.34.0"
+__version__ = "0.35.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -202,7 +208,8 @@ FINDING_KINDS = ("broken_link", "ambiguous_link", "fragment_missing",
                  "mermaid_unsupported", "math_not_rendered",
                  "chart_syntax_error", "chart_unsupported",
                  "search_invalid", "search_empty",
-                 "view_invalid", "view_empty")
+                 "view_invalid", "view_empty",
+                 "canvas_invalid", "canvas_file_missing")
 LINK_REASONS = ("no_such_note", "no_such_attachment", "empty_target",
                 "no_such_block_id", "heading_missing", "block_id_missing",
                 "several_notes", "several_attachments",
@@ -261,7 +268,7 @@ RENAME_ERROR_WORDS = ("not_found", "case_only", "target_exists")
 
 # ---- 0.10.0: the markdown-checks, tasks and export-html vocabulary
 DIAGNOSE_CHECKS = ("markdown", "attachments", "duplicates", "mermaid",
-                   "math", "chart")
+                   "math", "chart", "canvas")
 TASK_KINDS = ("open", "done", "other")
 EXPORT_HTML_ON_EXISTS = ("error", "overwrite", "alias")
 EXPORT_HTML_ERROR_WORDS = ("input_not_found", "not_a_directory",
@@ -3047,7 +3054,7 @@ def _self_check():
             if again_back["output_text"].encode("utf-8") != \
                     back["output_text"].encode("utf-8"):
                 return 1, "P2 fixed point mismatch"
-            for words, expected in ((FINDING_KINDS, 25), (LINK_REASONS, 9),
+            for words, expected in ((FINDING_KINDS, 27), (LINK_REASONS, 9),
                                     (NOTE_DIFF_STATES, 4),
                                     (ROUND_TRIP_RESULTS, 2),
                                     (ACTION_WORDS, 5),
@@ -3320,7 +3327,7 @@ def _self_check():
                 return 1, f"reply quote types {qtypes}"
             # ---- 0.10.0: the markdown-checks, tasks and export-html
             # vocabulary counts, plus one tasks count and one html render
-            for words, expected in ((DIAGNOSE_CHECKS, 6),
+            for words, expected in ((DIAGNOSE_CHECKS, 7),
                                     (TASK_KINDS, 3),
                                     (EXPORT_HTML_ON_EXISTS, 3),
                                     (EXPORT_HTML_ERROR_WORDS, 5)):
@@ -3486,7 +3493,7 @@ def _self_check():
                     (MATH_REFUSED_ENVS, 6),
                     (MATH_EQUATION_ENVS, 13),
                     (MATH_EXTRA_ENVS, 5),
-                    (DIAGNOSE_CHECKS, 6)):
+                    (DIAGNOSE_CHECKS, 7)):
                 if len(words) != expected or len(set(words)) != expected:
                     return 1, f"vocabulary {words[0]}"
             for style, table in MATH_ALNUM_TABLES.items():
@@ -4126,6 +4133,159 @@ def _self_check():
                         r"\begin{math}a\end{math}"
                         )["reason"] != "unsupported_environment":
                 return 1, "math env equation"
+            # ---- 0.35.0: the canvas files (the closed words, the
+            # design values and the export switch)
+            for words, expected in (
+                    (CANVAS_NODE_TYPES, 4),
+                    (CANVAS_SIDES, 4),
+                    (CANVAS_ENDS, 2),
+                    (CANVAS_ERROR_WORDS, 9),
+                    (CANVAS_NOTICE_WORDS, 1),
+                    (CANVAS_FINDING_KINDS, 2),
+                    (CANVAS_COLORS, 6),
+                    (CANVAS_LANGS, 2),
+                    (CANVAS_INPUT_WORDS, 7)):
+                if len(words) != expected or len(set(words)) != expected:
+                    return 1, f"vocabulary {words[0]}"
+            for word_key, words in CANVAS_WORDS.items():
+                if sorted(words) != ["en", "ja"] or \
+                        not all(words.values()):
+                    return 1, f"canvas words {word_key}"
+            canvas_text = (
+                '{"nodes":['
+                '{"id":"n1","type":"text","text":"# 計画\\n設計から始める",'
+                '"x":0,"y":0,"width":240,"height":100},'
+                '{"id":"n2","type":"file","file":"a.md",'
+                '"x":320,"y":0,"width":240,"height":100},'
+                '{"id":"n3","type":"file","file":"zz.md",'
+                '"x":320,"y":160,"width":240,"height":100,"color":"4"}],'
+                '"edges":[{"id":"e1","fromNode":"n1","toNode":"n2",'
+                '"fromSide":"right","toSide":"left","label":"参照"}]}')
+            with tempfile.TemporaryDirectory() as cd:
+                croot = Path(cd)
+                write_vault_files(croot, {"a.md": "# A\n"})
+                canvas = render_canvas(canvas_text, vault=croot)
+                if canvas["errors"] or canvas["nodes"] != 3 or \
+                        canvas["edges"] != 1 or canvas["groups"] != 0 or \
+                        [(n["kind"], n["id"]) for n in
+                         canvas["notices"]] != [("file_missing", "n3")]:
+                    return 1, "canvas design counts"
+                csvg = canvas["svg"]
+                if csvg != render_canvas(canvas_text,
+                                         vault=croot)["svg"]:
+                    return 1, "canvas determinism"
+                if 'viewBox="0.0 0.0 576.0 276.0"' not in csvg or \
+                        'aria-label="キャンバス"' not in csvg:
+                    return 1, "canvas open"
+                if '<rect x="8.0" y="8.0" width="240.0" height="100.0" ' \
+                        'rx="8" fill="none" stroke="currentColor"/>' \
+                        not in csvg:
+                    return 1, "canvas node rect"
+                if 'x="20.0" y="35.0"' not in csvg or \
+                        "># 計画<" not in csvg or \
+                        'x="20.0" y="55.0"' not in csvg or \
+                        ">設計から始める<" not in csvg:
+                    return 1, "canvas text lines"
+                if 'class="canvas-node canvas-file canvas-broken"' \
+                        not in csvg or 'stroke-dasharray="3 3"' \
+                        not in csvg or 'fill-opacity="0.1"' not in csvg \
+                        or 'stroke="#388E3C"' not in csvg:
+                    return 1, "canvas broken file"
+                if 'd="M248.0 58.0 C288.0 58.0 288.0 58.0 328.0 58.0"' \
+                        not in csvg or 'x="288.0" y="63.0"' not in csvg \
+                        or ">参照<" not in csvg:
+                    return 1, "canvas edge"
+                if 'orient="auto-start-reverse"' not in csvg or \
+                        'marker-end="url(#arrow)"' not in csvg:
+                    return 1, "canvas marker"
+                if 'aria-label="Canvas"' not in render_canvas(
+                        canvas_text, vault=croot, lang="en")["svg"]:
+                    return 1, "canvas aria"
+            flat = render_canvas(
+                '{"nodes":[{"id":"n1","type":"text","text":"t",'
+                '"x":0,"y":0,"width":240,"height":100},'
+                '{"id":"n2","type":"text","text":"u",'
+                '"x":320,"y":0,"width":240,"height":100}],'
+                '"edges":[{"id":"e1","fromNode":"n1","toNode":"n2"}]}')
+            if flat["errors"] or \
+                    'd="M248.0 58.0 C288.0 58.0 288.0 58.0 328.0 58.0"' \
+                    not in flat["svg"]:
+                return 1, "canvas edge sides"
+            vertical = render_canvas(
+                '{"nodes":[{"id":"n2","type":"text","text":"u",'
+                '"x":320,"y":0,"width":240,"height":100},'
+                '{"id":"n3","type":"text","text":"v",'
+                '"x":320,"y":160,"width":240,"height":100}],'
+                '"edges":[{"id":"e1","fromNode":"n2","toNode":"n3"}]}')
+            if vertical["errors"] or \
+                    'd="M128.0 108.0 C128.0 148.0 128.0 128.0 128.0 ' \
+                    '168.0"' not in vertical["svg"]:
+                return 1, "canvas edge vertical"
+            for broken_canvas, word in (
+                    ("{", "bad_json"),
+                    ('{"nodes":[]}', "no_nodes"),
+                    ('{"nodes":[{"id":"n","type":"image","x":0,"y":0,'
+                     '"width":10,"height":10}]}', "bad_node"),
+                    ('{"nodes":[{"id":"n","type":"text","text":"t",'
+                     '"x":0,"y":0,"width":0,"height":10}]}', "bad_node"),
+                    ('{"nodes":[{"id":"n","type":"text","text":"t",'
+                     '"x":0,"y":0,"width":10,"height":10},'
+                     '{"id":"n","type":"text","text":"u","x":1,"y":1,'
+                     '"width":10,"height":10}]}', "duplicate_id"),
+                    ('{"nodes":[{"id":"n","type":"text","text":"t",'
+                     '"x":0,"y":0,"width":10,"height":10}],'
+                     '"edges":[{"id":"e","fromNode":"n",'
+                     '"toNode":"zz"}]}', "unknown_node"),
+                    ('{"nodes":[{"id":"n","type":"text","text":"t",'
+                     '"x":0,"y":0,"width":10,"height":10,'
+                     '"color":"9"}]}', "bad_color")):
+                failed = render_canvas(broken_canvas)
+                if failed["svg"] is not None or \
+                        failed["errors"][0]["word"] != word:
+                    return 1, f"canvas {word}"
+            write_vault_files(root, {
+                "canvas-note.md": ("# page\n\n![[c.canvas]]\n\n"
+                                   "see [[c.canvas]]\n"),
+                "c.canvas": canvas_text + "\n",
+            })
+            with tempfile.TemporaryDirectory() as hd:
+                out_root = Path(hd)
+                exp = export_html(str(root), "canvas-note.md",
+                                  str(out_root), diagrams=True)
+                if exp.get("error"):
+                    return 1, "export canvas"
+                page = (out_root / "canvas-note.html").read_bytes()
+                if page.count(b"<svg") != 1 or \
+                        b'<figure class="diagram">' not in page or \
+                        b'href="c.canvas"' not in page or \
+                        b'<p class="diagram-note">' not in page:
+                    return 1, "export canvas figure"
+                plain_root = Path(str(out_root) + "-plain")
+                exp2 = export_html(str(root), "canvas-note.md",
+                                   str(plain_root))
+                if exp2.get("error"):
+                    return 1, "export canvas plain"
+                plain = (plain_root / "canvas-note.html").read_bytes()
+                if b"<svg" in plain or \
+                        b'<figure class="diagram">' in plain or \
+                        b'href="c.canvas"' not in plain:
+                    return 1, "export canvas off"
+            listing = list_canvases(str(root))
+            if listing["exit_code"] != 1 or \
+                    listing["totals"]["canvases"] != 1:
+                return 1, "canvases listing"
+            canvas_row = listing["canvases"][0]
+            if canvas_row["path"] != "c.canvas" or \
+                    canvas_row["nodes"] != 3 or \
+                    canvas_row["edges"] != 1 or \
+                    canvas_row["files"] != 2 or \
+                    canvas_row["missing"] != 1 or \
+                    canvas_row["status"] != "ok":
+                return 1, "canvases row"
+            canvas_diag = diagnose_vault(str(root), checks=("canvas",))
+            if canvas_diag["counts"]["canvas_file_missing"] != 1 or \
+                    canvas_diag["counts"]["canvas_invalid"] != 0:
+                return 1, "diagnose canvas"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -9396,6 +9556,882 @@ def _mindmap_svg(st, lang):
     return "\n".join(out) + "\n"
 
 
+# ----------------------- 0.35.0: the canvas files (`.canvas`) as SVGs
+#
+# A `.canvas` file (JSON Canvas 1.0) places nodes, edges and groups with
+# coordinates of its own; the renderer draws them exactly as they are
+# placed (no layout of its own). The unknown keys of the format ride out
+# silently on every level, so the files of the future extensions keep
+# reading.
+
+CANVAS_NODE_TYPES = ("text", "file", "link", "group")
+CANVAS_SIDES = ("top", "right", "bottom", "left")
+CANVAS_ENDS = ("none", "arrow")
+CANVAS_ERROR_WORDS = ("bad_json", "bad_schema", "bad_node", "duplicate_id",
+                      "bad_edge", "unknown_node", "bad_color", "no_nodes",
+                      "too_large")
+CANVAS_NOTICE_WORDS = ("file_missing",)
+CANVAS_FINDING_KINDS = ("canvas_invalid", "canvas_file_missing")
+CANVAS_COLORS = ("1", "2", "3", "4", "5", "6")
+CANVAS_COLOR_VALUES = {"1": "#D32F2F", "2": "#F57C00", "3": "#F9A825",
+                       "4": "#388E3C", "5": "#0097A7", "6": "#7B1FA2"}
+CANVAS_LIMIT_NODES = 500
+CANVAS_LIMIT_EDGES = 1000
+CANVAS_LIMIT_COORD = 100000
+CANVAS_LIMIT_SIZE = 20000
+CANVAS_LIMIT_TEXT = 2000
+CANVAS_MARGIN = 8.0             # the free border of the SVG canvas
+CANVAS_NODE_PAD = 12.0          # the text margin of one side of a node
+CANVAS_TEXT_LINE = 20.0         # the height of one text line
+CANVAS_TEXT_ASCENT = 15.0       # the baseline of one text line
+CANVAS_GROUP_LABEL_LIFT = 20.0  # the baseline of a group label
+CANVAS_ELLIPSIS_WIDTH = 14.0    # the width the ellipsis reserves
+CANVAS_EDGE_OFFSET_MIN = 40.0
+CANVAS_EDGE_OFFSET_MAX = 150.0
+CANVAS_LANGS = ("ja", "en")
+CANVAS_INPUT_WORDS = ("input_not_found", "not_a_directory", "output_exists",
+                      "unsupported_encoding", "too_large", "unreadable",
+                      "invalid_option")
+# the fixed human words (the `--lang` vocabulary, closed)
+CANVAS_WORDS = {
+    "aria": {"ja": "キャンバス", "en": "Canvas"},
+    "note": {"ja": "見つからないファイル %d 件",
+             "en": "%d missing file(s)"},
+}
+
+_CANVAS_HEX_COLOR_RE = re.compile(r"[0-9a-fA-F]{3}|[0-9a-fA-F]{6}")
+_CANVAS_SIDE_OUT = {"top": (0.0, -1.0), "right": (1.0, 0.0),
+                    "bottom": (0.0, 1.0), "left": (-1.0, 0.0)}
+
+
+class _CanvasStop(Exception):
+    """The first error word stops the parse."""
+
+
+class _CanvasParse:
+    """The mutable state of one canvas parse."""
+
+    def __init__(self):
+        self.nodes = []     # the validated nodes in the array order
+        self.edges = []     # the validated edges in the array order
+        self.notices = []   # {"kind", "id", "file"}
+        self.errors = []    # {"word", "kind", "index", "id"}
+
+    def error(self, word, kind=None, index=None, node_id=None):
+        """Carry the first error word and stop the parse (an error
+        carries the node or edge position instead of a line number)."""
+        if not self.errors:
+            self.errors.append({"word": word, "kind": kind,
+                                "index": index, "id": node_id})
+        raise _CanvasStop()
+
+    def notice(self, kind, node_id, file):
+        self.notices.append({"kind": kind, "id": node_id, "file": file})
+
+
+def _canvas_color_value(value):
+    """The color text of one `color` value, or None when the value sits
+    outside the closed set (the six numbers, or a `#RGB`/`#RRGGBB` hex
+    that reads in lowercase)."""
+    if isinstance(value, str):
+        if value in CANVAS_COLOR_VALUES:
+            return CANVAS_COLOR_VALUES[value]
+        if value.startswith("#") and \
+                _CANVAS_HEX_COLOR_RE.fullmatch(value[1:]):
+            return "#" + value[1:].lower()
+    return None
+
+
+def _canvas_int_field(raw, key):
+    """One required integer field, or None (`x`, `y`, `width`,
+    `height`; a JSON number with a fraction and `true`/`false` sit
+    outside)."""
+    value = raw.get(key)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def _canvas_text_field(raw, key):
+    """One required string field, or None."""
+    value = raw.get(key)
+    return value if isinstance(value, str) else None
+
+
+def _canvas_parse_node(st, raw, index, node_ids):
+    """Validate one node into the parse state (the first defect word
+    stops the parse; the position rides as the 1-based `index`)."""
+    node_id = raw.get("id")
+    node_type = raw.get("type")
+    if not isinstance(node_id, str) or not isinstance(node_type, str) \
+            or node_type not in CANVAS_NODE_TYPES:
+        st.error("bad_node", "node", index,
+                 node_id if isinstance(node_id, str) else None)
+    fields = {}
+    for key in ("x", "y", "width", "height"):
+        value = _canvas_int_field(raw, key)
+        if value is None:
+            st.error("bad_node", "node", index, node_id)
+        fields[key] = value
+    if fields["width"] < 1 or fields["height"] < 1:
+        st.error("bad_node", "node", index, node_id)
+    if max(abs(fields["x"]), abs(fields["y"])) > CANVAS_LIMIT_COORD:
+        st.error("too_large", "node", index, node_id)
+    color = None
+    if "color" in raw:
+        color = _canvas_color_value(raw["color"])
+        if color is None:
+            st.error("bad_color", "node", index, node_id)
+    node = {"index": index, "id": node_id, "type": node_type,
+            "x": fields["x"], "y": fields["y"],
+            "width": fields["width"], "height": fields["height"],
+            "color": color}
+    if node_type == "text":
+        text = _canvas_text_field(raw, "text")
+        if text is None:
+            st.error("bad_node", "node", index, node_id)
+        # the load cap cuts the text; it never errors
+        if len(text) > CANVAS_LIMIT_TEXT:
+            text = text[:CANVAS_LIMIT_TEXT]
+        node["text"] = text
+    elif node_type == "file":
+        rel = _canvas_text_field(raw, "file")
+        if rel is None:
+            st.error("bad_node", "node", index, node_id)
+        subpath = raw.get("subpath")
+        if subpath is not None and not isinstance(subpath, str):
+            st.error("bad_node", "node", index, node_id)
+        node["file"] = rel
+        node["subpath"] = subpath
+    elif node_type == "link":
+        url = _canvas_text_field(raw, "url")
+        if url is None:
+            st.error("bad_node", "node", index, node_id)
+        node["url"] = url
+    else:
+        label = raw.get("label")
+        if label is not None and not isinstance(label, str):
+            st.error("bad_node", "node", index, node_id)
+        node["label"] = label
+    if node_id in node_ids:
+        st.error("duplicate_id", "node", index, node_id)
+    node_ids.add(node_id)
+    st.nodes.append(node)
+
+
+def _canvas_parse_edge(st, raw, index, edge_ids, node_ids):
+    """Validate one edge into the parse state (the shape first, then
+    the color, the own id and the endpoints)."""
+    edge_id = raw.get("id")
+    from_node = raw.get("fromNode")
+    to_node = raw.get("toNode")
+    if not isinstance(edge_id, str) or not isinstance(from_node, str) \
+            or not isinstance(to_node, str):
+        st.error("bad_edge", "edge", index,
+                 edge_id if isinstance(edge_id, str) else None)
+    sides = {}
+    for key in ("fromSide", "toSide"):
+        value = raw.get(key)
+        if value is None:
+            sides[key] = None
+        elif isinstance(value, str) and value in CANVAS_SIDES:
+            sides[key] = value
+        else:
+            st.error("bad_edge", "edge", index, edge_id)
+    ends = {}
+    for key, default in (("fromEnd", "none"), ("toEnd", "arrow")):
+        value = raw.get(key)
+        if value is None:
+            ends[key] = default
+        elif isinstance(value, str) and value in CANVAS_ENDS:
+            ends[key] = value
+        else:
+            st.error("bad_edge", "edge", index, edge_id)
+    label = raw.get("label")
+    if label is not None and not isinstance(label, str):
+        st.error("bad_edge", "edge", index, edge_id)
+    color = None
+    if "color" in raw:
+        color = _canvas_color_value(raw["color"])
+        if color is None:
+            st.error("bad_color", "edge", index, edge_id)
+    if edge_id in edge_ids:
+        st.error("duplicate_id", "edge", index, edge_id)
+    if from_node not in node_ids or to_node not in node_ids:
+        st.error("unknown_node", "edge", index, edge_id)
+    edge_ids.add(edge_id)
+    st.edges.append({"index": index, "id": edge_id, "from": from_node,
+                     "to": to_node, "fromSide": sides["fromSide"],
+                     "toSide": sides["toSide"], "fromEnd": ends["fromEnd"],
+                     "toEnd": ends["toEnd"], "label": label,
+                     "color": color})
+
+
+def _canvas_reject_constant(_name):
+    raise ValueError("constant")
+
+
+def _canvas_parse(text, vault):
+    """Parse one canvas text under the closed subset (the unknown keys
+    of every level ride out)."""
+    st = _CanvasParse()
+    try:
+        data = json.loads(text, parse_constant=_canvas_reject_constant)
+    except ValueError:
+        st.errors.append({"word": "bad_json", "kind": None, "index": None,
+                          "id": None})
+        return st
+    try:
+        if not isinstance(data, dict):
+            st.error("bad_schema")
+        nodes = data.get("nodes")
+        edges = data.get("edges", [])
+        if not isinstance(nodes, list) or not isinstance(edges, list):
+            st.error("bad_schema")
+        if len(nodes) > CANVAS_LIMIT_NODES or \
+                len(edges) > CANVAS_LIMIT_EDGES:
+            st.error("too_large")
+        if not nodes:
+            st.error("no_nodes")
+        node_ids = set()
+        for index, raw in enumerate(nodes, 1):
+            if not isinstance(raw, dict):
+                st.error("bad_node", "node", index, None)
+            _canvas_parse_node(st, raw, index, node_ids)
+        edge_ids = set()
+        for index, raw in enumerate(edges, 1):
+            if not isinstance(raw, dict):
+                st.error("bad_edge", "edge", index, None)
+            _canvas_parse_edge(st, raw, index, edge_ids, node_ids)
+    except _CanvasStop:
+        pass
+    return st
+
+
+def _canvas_side_point(box, side):
+    """The midpoint of one side of a placed node."""
+    x, y, width, height = box
+    if side == "top":
+        return (x + width / 2.0, y)
+    if side == "right":
+        return (x + width, y + height / 2.0)
+    if side == "bottom":
+        return (x + width / 2.0, y + height)
+    return (x, y + height / 2.0)  # left
+
+
+def _canvas_default_sides(src_box, dst_box):
+    """The side pair of an edge that names no side (the center
+    difference picks the pair; a horizontal pair wins the tie)."""
+    dx = (dst_box[0] + dst_box[2] / 2.0) - \
+        (src_box[0] + src_box[2] / 2.0)
+    dy = (dst_box[1] + dst_box[3] / 2.0) - \
+        (src_box[1] + src_box[3] / 2.0)
+    if abs(dx) >= abs(dy):
+        if dx > 0:
+            return "right", "left"
+        return "left", "right"
+    if dy > 0:
+        return "bottom", "top"
+    return "top", "bottom"
+
+
+def _canvas_edge_curve(src_point, src_side, dst_point, dst_side):
+    """The `d` text of one edge: the cubic curve through the control
+    points that ride the outward directions of the sides at the offset
+    of the pair (the offset rounds to one decimal). Returns the text
+    and the two control points."""
+    distance = ((dst_point[0] - src_point[0]) ** 2 +
+                (dst_point[1] - src_point[1]) ** 2) ** 0.5
+    offset = float(_m1(min(CANVAS_EDGE_OFFSET_MAX,
+                           max(CANVAS_EDGE_OFFSET_MIN, distance / 2.0))))
+    out_x, out_y = _CANVAS_SIDE_OUT[src_side]
+    c1 = (src_point[0] + out_x * offset, src_point[1] + out_y * offset)
+    in_x, in_y = _CANVAS_SIDE_OUT[dst_side]
+    c2 = (dst_point[0] + in_x * offset, dst_point[1] + in_y * offset)
+    d_text = ("M%s %s C%s %s %s %s %s %s"
+              % (_m1(src_point[0]), _m1(src_point[1]),
+                 _m1(c1[0]), _m1(c1[1]), _m1(c2[0]), _m1(c2[1]),
+                 _m1(dst_point[0]), _m1(dst_point[1])))
+    return d_text, (c1, c2)
+
+
+def _canvas_curve_mid(src_point, c1, c2, dst_point):
+    """The point at the middle (t = 0.5) of the cubic curve."""
+    return ((src_point[0] + 3.0 * c1[0] + 3.0 * c2[0] + dst_point[0]) / 8.0,
+            (src_point[1] + 3.0 * c1[1] + 3.0 * c2[1] + dst_point[1]) / 8.0)
+
+
+def _canvas_wrap_line(line, limit):
+    """One text line wrapped at the character boundaries (the greedy
+    first fit of the fixed width table)."""
+    if _mermaid_text_width([line]) <= limit:
+        return [line]
+    segments = []
+    current = ""
+    current_width = 0
+    for ch in line:
+        width = _mermaid_char_width(ch)
+        if current and current_width + width > limit:
+            segments.append(current)
+            current = ch
+            current_width = width
+        else:
+            current += ch
+            current_width += width
+    if current:
+        segments.append(current)
+    return segments
+
+
+def _canvas_shrink_line(line, limit):
+    """One line that ends with the ellipsis and fits the width (the
+    characters drop from the end; the ellipsis reserves one fullwidth
+    slot)."""
+    shown = line
+    while shown and _mermaid_text_width([shown]) + \
+            CANVAS_ELLIPSIS_WIDTH > limit:
+        shown = shown[:-1]
+    if _mermaid_text_width([shown]) + CANVAS_ELLIPSIS_WIDTH <= limit:
+        return shown + "…"
+    return ""
+
+
+def _canvas_text_lines(node_text, limit, fit):
+    """The lines one node draws: the written lines wrap at the
+    character boundaries, and a count beyond `fit` shrinks the last
+    kept line to the ellipsis form."""
+    wrapped = []
+    for line in node_text.split("\n"):
+        wrapped.extend(_canvas_wrap_line(line, limit))
+    if len(wrapped) <= fit:
+        return wrapped
+    if fit < 1:
+        return []
+    kept = wrapped[:fit]
+    kept[-1] = _canvas_shrink_line(kept[-1], limit)
+    return kept
+
+
+def _canvas_text_element(text, x, y, cls=None):
+    """One left-aligned `<text>` element (the fixed font size)."""
+    opened = "<text"
+    if cls:
+        opened += ' class="%s"' % cls
+    opened += (' x="%s" y="%s" text-anchor="start" fill="currentColor" '
+               'font-size="14">' % (_m1(x), _m1(y)))
+    return opened + _html_escape(text) + "</text>"
+
+
+def _canvas_rect_element(x, y, width, height, color, dasharray=None):
+    """One node rectangle (`currentColor` without a color; a color
+    strokes and fills at one tenth)."""
+    attrs = '<rect x="%s" y="%s" width="%s" height="%s" rx="8"' % (
+        _m1(x), _m1(y), _m1(width), _m1(height))
+    if color:
+        attrs += ' fill="%s" fill-opacity="0.1" stroke="%s"' % (color,
+                                                                color)
+    else:
+        attrs += ' fill="none" stroke="currentColor"'
+    if dasharray:
+        attrs += ' stroke-dasharray="%s"' % dasharray
+    return attrs + "/>"
+
+
+def _canvas_file_exists(rel, vault):
+    """Whether one `file` node target exists in the vault (the plain
+    relative path; no vault finds no file)."""
+    if vault is None:
+        return False
+    return vault.joinpath(*rel.split("/")).is_file()
+
+
+def _canvas_svg(st, missing_ids, lang, marker_base, marker_no):
+    """The deterministic SVG of one parsed canvas (the classes stay
+    fixed: `canvas-group`, `canvas-group-label`, `canvas-node`,
+    `canvas-text`, `canvas-file`, `canvas-link`, `canvas-broken`,
+    `edge`, `edge-label`; the drawing order is the groups, the edges
+    and the other nodes, each in the array order). Returns the text and
+    the number of arrowhead markers the SVG defines."""
+    min_x = min(node["x"] for node in st.nodes)
+    min_y = min(node["y"] for node in st.nodes)
+    max_x = max(node["x"] + node["width"] for node in st.nodes)
+    max_y = max(node["y"] + node["height"] for node in st.nodes)
+    shift_x = CANVAS_MARGIN - min_x
+    shift_y = CANVAS_MARGIN - min_y
+    boxes = {node["id"]: (node["x"] + shift_x, node["y"] + shift_y,
+                          node["width"], node["height"])
+             for node in st.nodes}
+    canvas_w = (max_x - min_x) + 2 * CANVAS_MARGIN
+    canvas_h = (max_y - min_y) + 2 * CANVAS_MARGIN
+    # the arrowhead markers: one per head color, in the order the edges
+    # use them first (the per-document numbers keep the mermaid figures
+    # unique in one document)
+    marker_ids = {}
+    marker_colors = []
+    for edge in st.edges:
+        for end_key in ("fromEnd", "toEnd"):
+            if edge[end_key] != "arrow":
+                continue
+            key = edge["color"] or ""
+            if key not in marker_ids:
+                if marker_colors:
+                    marker_ids[key] = "arrow-%d" % (marker_no +
+                                                    len(marker_colors))
+                else:
+                    marker_ids[key] = marker_base
+                marker_colors.append(key)
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(canvas_w), _m1(canvas_h), _m1(canvas_w), _m1(canvas_h),
+              _html_escape(CANVAS_WORDS["aria"][lang], with_quote=True))]
+    out.append("<defs>")
+    for key in marker_colors:
+        fill = key if key else "currentColor"
+        out.append('<marker id="%s" viewBox="0.0 0.0 8.0 8.0" refX="8.0" '
+                   'refY="4.0" markerWidth="8.0" markerHeight="8.0" '
+                   'orient="auto-start-reverse">'
+                   '<path d="M0.0 0.0 L8.0 4.0 L0.0 8.0 Z" fill="%s"/>'
+                   "</marker>"
+                   % (_html_escape(marker_ids[key], with_quote=True),
+                      fill))
+    out.append("</defs>")
+    for node in st.nodes:
+        if node["type"] != "group":
+            continue
+        x, y, width, height = boxes[node["id"]]
+        out.append('<g class="canvas-group">')
+        out.append(_canvas_rect_element(x, y, width, height,
+                                        node["color"], "6 4"))
+        if node["label"]:
+            out.append(_canvas_text_element(
+                node["label"], x + CANVAS_NODE_PAD,
+                y + CANVAS_GROUP_LABEL_LIFT, "canvas-group-label"))
+        out.append("</g>")
+    for edge in st.edges:
+        src_box = boxes[edge["from"]]
+        dst_box = boxes[edge["to"]]
+        auto_src, auto_dst = _canvas_default_sides(src_box, dst_box)
+        src_side = edge["fromSide"] or auto_src
+        dst_side = edge["toSide"] or auto_dst
+        src_point = _canvas_side_point(src_box, src_side)
+        dst_point = _canvas_side_point(dst_box, dst_side)
+        d_text, (c1, c2) = _canvas_edge_curve(src_point, src_side,
+                                              dst_point, dst_side)
+        stroke = edge["color"] or "currentColor"
+        key = edge["color"] or ""
+        attrs = ['<path class="edge" d="%s" fill="none" stroke="%s"'
+                 % (d_text, stroke)]
+        if edge["fromEnd"] == "arrow":
+            attrs.append(' marker-start="url(#%s)"'
+                         % _html_escape(marker_ids[key], with_quote=True))
+        if edge["toEnd"] == "arrow":
+            attrs.append(' marker-end="url(#%s)"'
+                         % _html_escape(marker_ids[key], with_quote=True))
+        out.append("".join(attrs) + "/>")
+        if edge["label"]:
+            mid = _canvas_curve_mid(src_point, c1, c2, dst_point)
+            out.append(_mermaid_text_element([edge["label"]], mid[0],
+                                             mid[1], "edge-label"))
+    for node in st.nodes:
+        if node["type"] == "group":
+            continue
+        x, y, width, height = boxes[node["id"]]
+        classes = "canvas-node canvas-" + node["type"]
+        dasharray = None
+        if node["type"] == "file" and node["id"] in missing_ids:
+            classes += " canvas-broken"
+            dasharray = "3 3"
+        out.append('<g class="%s">' % classes)
+        out.append(_canvas_rect_element(x, y, width, height,
+                                        node["color"], dasharray))
+        limit = width - 2 * CANVAS_NODE_PAD
+        fit = max(0, (height - 24) // 20)
+        if node["type"] == "text":
+            lines = _canvas_text_lines(node["text"], limit, fit)
+        elif node["type"] == "file":
+            label = node["file"].rsplit("/", 1)[-1]
+            if label.lower().endswith(".md"):
+                label = label[:-3]
+            if node["subpath"]:
+                label += node["subpath"]
+            wrapped = _canvas_wrap_line(label, limit)
+            if len(wrapped) > 1:
+                lines = [_canvas_shrink_line(wrapped[0], limit)]
+            else:
+                lines = wrapped
+        else:
+            lines = _canvas_text_lines(node["url"], limit, fit)
+        for i, line in enumerate(lines):
+            out.append(_canvas_text_element(
+                line, x + CANVAS_NODE_PAD,
+                y + CANVAS_NODE_PAD + CANVAS_TEXT_LINE * i +
+                CANVAS_TEXT_ASCENT))
+        out.append("</g>")
+    out.append("</svg>")
+    return "\n".join(out) + "\n", len(marker_colors)
+
+
+def _render_canvas(text, vault=None, lang="ja", marker_base="arrow",
+                   marker_no=1):
+    """Render one canvas text (the engine of the `canvas` command, the
+    exports and `diagnose`).
+
+    Returns {"svg", "notices", "errors", "nodes", "edges", "groups",
+    "files", "markers"}: the `svg` is None when an error word stopped
+    the render, `notices` and `errors` carry the closed words (an error
+    carries the 1-based `index` and the `id` of its node or edge
+    instead of a line number), and the counts ride the keys of the
+    shape. `vault` is the folder the `file` nodes resolve against
+    (None finds no file). `lang` is `ja` or `en` and picks the fixed
+    words of the SVG label; `marker_base` and `marker_no` name the
+    first arrowhead marker the SVG defines (the exports pass the
+    per-document number)."""
+    if lang not in CANVAS_LANGS:
+        raise ValueError("unknown language")
+    root = Path(vault) if vault is not None else None
+    st = _canvas_parse(text, root)
+    result = {"svg": None, "notices": st.notices, "errors": st.errors,
+              "nodes": len(st.nodes), "edges": len(st.edges),
+              "groups": sum(1 for node in st.nodes
+                            if node["type"] == "group"),
+              "files": sum(1 for node in st.nodes
+                           if node["type"] == "file"),
+              "markers": 0}
+    if st.errors:
+        return result
+    # the whole-canvas limit: the bounding box of every node (the file
+    # notice collection and the draw ride behind it)
+    extent_w = max(node["x"] + node["width"] for node in st.nodes) - \
+        min(node["x"] for node in st.nodes)
+    extent_h = max(node["y"] + node["height"] for node in st.nodes) - \
+        min(node["y"] for node in st.nodes)
+    if extent_w > CANVAS_LIMIT_SIZE or extent_h > CANVAS_LIMIT_SIZE:
+        st.errors.append({"word": "too_large", "kind": None, "index": None,
+                          "id": None})
+        return result
+    missing_ids = set()
+    for node in st.nodes:
+        if node["type"] == "file" and not _canvas_file_exists(
+                node["file"], root):
+            missing_ids.add(node["id"])
+            st.notice("file_missing", node["id"], node["file"])
+    result["svg"], result["markers"] = _canvas_svg(
+        st, missing_ids, lang, marker_base, marker_no)
+    return result
+
+
+def render_canvas(text, *, vault=None, lang="ja"):
+    """Render one canvas text (the library form of the `canvas`
+    command).
+
+    Returns {"svg", "notices", "errors", "nodes", "edges", "groups"}
+    for the closed subset of the `.canvas` files (JSON Canvas 1.0): the
+    `svg` is None when an error word stopped the render, `notices` and
+    `errors` carry the closed words with the position of the node or
+    the edge, and the counts ride the keys of the shape. `vault` is the
+    folder the `file` nodes resolve against (None finds no file) and
+    `lang` is `ja` or `en` and picks the fixed words of the SVG
+    label."""
+    result = _render_canvas(text, vault, lang)
+    return {key: result[key]
+            for key in ("svg", "notices", "errors", "nodes", "edges",
+                        "groups")}
+
+
+def _canvas_default_vault(src):
+    """The vault folder of one canvas file: the first parent that
+    carries `.obsidian` or `.sieve-notes`, or the direct parent."""
+    folder = src.parent
+    for candidate in (folder, *folder.parents):
+        if (candidate / ".obsidian").is_dir() or \
+                (candidate / ".sieve-notes").is_dir():
+            return candidate
+    return folder
+
+
+def _canvas_object_name(entry):
+    """The node or edge name of one error entry (the id, or the 1-based
+    index when the object carries none)."""
+    where = "node" if entry["kind"] == "node" else "edge"
+    return "%s %s" % (where, entry["id"] if entry["id"] is not None
+                      else entry["index"])
+
+
+def _canvas_result_lines(result):
+    """The human lines of one canvas render (the closed words with the
+    node or edge name instead of a line number)."""
+    lines = []
+    for error in result["errors"]:
+        if error["kind"] is None:
+            lines.append("error %s" % error["word"])
+        else:
+            lines.append("error %s %s"
+                         % (error["word"],
+                            _canvas_object_name(error)))
+    for notice in result["notices"]:
+        lines.append("notice %s node %s"
+                     % (notice["kind"], notice["id"]))
+    return lines
+
+
+def _run_canvas_command(rest, fmt):
+    """The `canvas` command: one `.canvas` file renders to the
+    deterministic SVG.
+
+    Exit codes: 0 = drawn without notices, 1 = the closed error or
+    notice words rode along (an error carries no SVG), 2 = the input is
+    wrong (the file, the output path, an unknown option)."""
+    source = None
+    vault = None
+    out_path = None
+    lang = "ja"
+    missing_value = False
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a in ("--vault", "--lang", "-o", "--out"):
+            if i + 1 >= len(rest):
+                missing_value = True
+                break
+            if a == "--vault":
+                vault = rest[i + 1]
+            elif a == "--lang":
+                lang = rest[i + 1]
+            else:
+                out_path = rest[i + 1]
+            i += 2
+            continue
+        if a.startswith("--") or a == "-o":
+            i += 1
+            continue
+        source = a
+        i += 1
+    if missing_value or lang not in CANVAS_LANGS or source is None:
+        data = _error_dict("canvas", "invalid_option")
+        _write_out(_dump_json(data) if fmt == "json" else
+                   b"sieve-notes: error: invalid_option\n")
+        return 2
+    path = Path(source)
+    if not path.exists():
+        word = "input_not_found"
+    elif not path.is_file():
+        word = "not_a_directory"
+    elif out_path is not None and Path(out_path).exists():
+        word = "output_exists"
+    else:
+        word = None
+    if word is None:
+        data, reason = _read_note_bytes(path, DEFAULT_MAX_FILE_BYTES)
+        if reason is not None:
+            word = reason
+        else:
+            text, decode_reason = _decode_policy(data)
+            if decode_reason is not None:
+                word = decode_reason
+    if word is not None:
+        data = _error_dict("canvas", word)
+        _write_out(_dump_json(data) if fmt == "json" else
+                   ("sieve-notes: error: %s\n" % word).encode("utf-8"))
+        return 2
+    vault_path = Path(vault) if vault is not None \
+        else _canvas_default_vault(path)
+    result = _render_canvas(text, vault_path, lang)
+    lines = _canvas_result_lines(result)
+    if fmt == "json":
+        data = {"notes_version": NOTES_VERSION, "command": "canvas",
+                "ok": not result["errors"] and not result["notices"],
+                "nodes": result["nodes"], "edges": result["edges"],
+                "groups": result["groups"],
+                "notices": len(result["notices"]),
+                "errors": len(result["errors"])}
+        if out_path is not None and result["svg"] is not None:
+            Path(out_path).write_bytes(result["svg"].encode("utf-8"))
+        _write_out(_dump_json(data))
+    elif result["svg"] is not None:
+        if out_path is not None:
+            Path(out_path).write_bytes(result["svg"].encode("utf-8"))
+        else:
+            _write_out(result["svg"].encode("utf-8"))
+        if lines:
+            _write_out(("\n".join(lines) + "\n").encode("utf-8"))
+    else:
+        _write_out(("\n".join(lines) + "\n").encode("utf-8"))
+    if result["errors"] or result["notices"]:
+        return 1
+    return 0
+
+
+def _canvas_rels(root):
+    """The `.canvas` paths of one folder tree (the folders that start
+    with `.` ride out; the walk order is the code point order)."""
+    rels = []
+
+    def rec(dirpath, parts):
+        try:
+            entries = list(os.scandir(dirpath))
+        except OSError:
+            return
+        entries.sort(key=lambda entry: entry.name)
+        for entry in entries:
+            name = entry.name
+            try:
+                is_dir = entry.is_dir(follow_symlinks=False)
+            except OSError:
+                continue
+            if is_dir:
+                if name.startswith("."):
+                    continue
+                rec(Path(entry.path), parts + [name])
+            elif name.lower().endswith(".canvas"):
+                rels.append("/".join(parts + [name]))
+
+    rec(root, [])
+    return rels
+
+
+def list_canvases(path):
+    """List the `.canvas` files of a vault (the library form of the
+    `canvases` command; the same shape as the CLI).
+
+    One row per canvas in the walk order: the vault-relative `path`, the
+    `nodes`, `edges`, `files` (the `file` nodes) and `missing` counts,
+    and the `status` (`ok`, or the first error word, or the read reason
+    of the file). A canvas that carries no error but misses files counts
+    as a finding too. Nothing is written."""
+    command = "canvases"
+    root = Path(path)
+    if not root.exists():
+        return _error_dict(command, "input_not_found")
+    if not root.is_dir():
+        return _error_dict(command, "not_a_directory")
+    rows = []
+    troubled = False
+    for rel in _canvas_rels(root):
+        row = {"path": rel, "nodes": 0, "edges": 0, "files": 0,
+               "missing": 0, "status": "ok"}
+        data, reason = _read_note_bytes(
+            root.joinpath(*rel.split("/")), DEFAULT_MAX_FILE_BYTES)
+        if reason is None:
+            text, reason = _decode_policy(data)
+        if reason is not None:
+            row["status"] = reason
+            troubled = True
+            rows.append(row)
+            continue
+        result = _render_canvas(text, root)
+        if result["errors"]:
+            row["status"] = result["errors"][0]["word"]
+            troubled = True
+        else:
+            row["nodes"] = result["nodes"]
+            row["edges"] = result["edges"]
+            row["files"] = result["files"]
+            row["missing"] = len(result["notices"])
+            if row["missing"]:
+                troubled = True
+        rows.append(row)
+    return {"notes_version": NOTES_VERSION, "command": command,
+            "totals": {"canvases": len(rows)}, "canvases": rows,
+            "exit_code": 1 if troubled else 0}
+
+
+def _canvases_text(data):
+    """The text report of `canvases`: one line per canvas (the number
+    of the walk, the path, the counts and the status word)."""
+    lines = ["canvases %d" % data["totals"]["canvases"]]
+    for row in data["canvases"]:
+        lines.append("%d %s nodes=%d edges=%d files=%d missing=%d "
+                     "status=%s"
+                     % (len(lines), row["path"], row["nodes"],
+                        row["edges"], row["files"], row["missing"],
+                        row["status"]))
+    return "\n".join(lines) + "\n"
+
+
+def _run_canvases_command(rest, fmt):
+    """The CLI of `canvases`: the listing of the vault canvases (exit
+    codes 0 = every canvas reads clean, 1 = a canvas carries an error
+    word or a missing file, 2 = the input is wrong)."""
+    cleaned = []
+    skip_next = False
+    for a in rest:
+        if skip_next:
+            skip_next = False
+            continue
+        if a == "--format":
+            skip_next = True
+            continue
+        if a.startswith("--"):
+            continue
+        cleaned.append(a)
+    if len(cleaned) != 1:
+        data = _error_dict("canvases", "invalid_option")
+        _write_out(_dump_json(data) if fmt == "json" else
+                   b"sieve-notes: error: invalid_option\n")
+        return 2
+    data = list_canvases(cleaned[0])
+    if data.get("error"):
+        if fmt == "json":
+            _write_out(_dump_json(data))
+        else:
+            _write_out(("sieve-notes: error: %s\n"
+                        % data["error"]).encode("utf-8"))
+        return 2
+    if fmt == "json":
+        _write_out(_dump_json(data))
+    else:
+        _write_out(_canvases_text(data).encode("utf-8"))
+    return data["exit_code"]
+
+
+def _canvas_embed_figure(att_rel, ctx):
+    """The `<figure class="diagram">` form of one vault canvas (None
+    when the render carries an error word, so the embed keeps the link
+    form; the per-document marker numbers ride the same counter the
+    mermaid figures use)."""
+    if ctx.vault_root is None:
+        return None
+    path = ctx.vault_root.joinpath(*att_rel.split("/"))
+    data, reason = _read_note_bytes(path, DEFAULT_MAX_FILE_BYTES)
+    if reason is not None:
+        return None
+    text, decode_reason = _decode_policy(data)
+    if decode_reason is not None:
+        return None
+    ctx.diagram_seq += 1
+    result = _render_canvas(text, ctx.vault_root, ctx.diagram_lang,
+                            "arrow-%d" % ctx.diagram_seq, ctx.diagram_seq)
+    if result["errors"]:
+        return None
+    ctx.diagram_seq += result["markers"] - 1
+    figure = ['<figure class="diagram">', result["svg"].rstrip("\n")]
+    if result["notices"]:
+        count = len({notice["id"] for notice in result["notices"]})
+        figure.append('<p class="diagram-note">%s</p>' % _html_escape(
+            CANVAS_WORDS["note"]["en" if ctx.diagram_lang == "en"
+                       else "ja"] % count))
+    figure.append("</figure>")
+    return "\n".join(figure)
+
+
+def _canvas_solo_figure(name, ctx):
+    """The figure form of one solo embed, or None (a name that carries
+    no vault canvas keeps the form it already had)."""
+    if ".." in name:
+        return None
+    kind, _path_part, _fragment = _classify_link_target(name)
+    if kind != "attach":
+        return None
+    att_rel = _resolve_attachment_rel(name, ctx.source_rel, ctx.vault)
+    if att_rel is None:
+        return None
+    if att_rel.rsplit(".", 1)[-1].lower() != "canvas":
+        return None
+    return _canvas_embed_figure(att_rel, ctx)
+
+
 # ---------------------------------------------------------- diagram command
 DIAGRAM_INPUT_WORDS = ("input_not_found", "not_a_directory", "block_not_found",
                        "output_exists", "unsupported_encoding", "too_large",
@@ -10286,7 +11322,12 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
     finding line carries the number of the search in the file, and the
     note field carries the name). A malformed definition file refuses the
     run with the closed word of the defect. The findings observe only;
-    nothing is written and no save is refused."""
+    nothing is written and no save is refused. With ``checks``
+    containing ``canvas`` the report also carries the findings of the
+    ``.canvas`` files: one ``canvas_invalid`` per canvas that does not
+    read or whose parse stops on an error word (the finding name carries
+    the word) and one ``canvas_file_missing`` per ``file`` node that no
+    vault file matches (the finding name carries the node id)."""
     root = Path(path)
     if not root.exists():
         return _error_dict("diagnose", "input_not_found")
@@ -10316,6 +11357,8 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
         active_kinds.extend(CHART_FINDING_KINDS)
     if "math" in checks:
         active_kinds.extend(MATH_FINDING_KINDS)
+    if "canvas" in checks:
+        active_kinds.extend(CANVAS_FINDING_KINDS)
     files, excluded_dirs, symlink_skipped, symlink_rels = _walk_vault(
         root, include_hidden_dirs)
     truncated = []
@@ -10420,6 +11463,33 @@ def diagnose_vault(path, *, include_hidden_dirs=False,
             if "lines" not in note:
                 continue
             findings.extend(_math_check_findings(note))
+    if "canvas" in checks:
+        # 0.35.0: one `canvas_invalid` per unreadable or broken canvas
+        # file and one `canvas_file_missing` per `file` node that no
+        # vault file matches (the finding name carries the word or the
+        # node id)
+        for rel in files:
+            if not rel.lower().endswith(".canvas"):
+                continue
+            canvas_data, canvas_reason = _read_note_bytes(
+                root.joinpath(*rel.split("/")), max_file_bytes)
+            if canvas_reason is None:
+                canvas_text, canvas_reason = _decode_policy(canvas_data)
+            if canvas_reason is not None:
+                findings.append({"note": rel, "line": 0,
+                                 "kind": "canvas_invalid",
+                                 "name": canvas_reason})
+                continue
+            canvas_result = _render_canvas(canvas_text, root)
+            if canvas_result["errors"]:
+                findings.append({"note": rel, "line": 0,
+                                 "kind": "canvas_invalid",
+                                 "name": canvas_result["errors"][0]["word"]})
+                continue
+            for canvas_notice in canvas_result["notices"]:
+                findings.append({"note": rel, "line": 0,
+                                 "kind": "canvas_file_missing",
+                                 "name": canvas_notice["id"]})
     if searches:
         rows_saved, error = _searches_read_for_command(root, searches_file,
                                                        "diagnose")
@@ -17711,7 +18781,7 @@ class _HtmlInlineCtx:
                  "attachments_skipped", "embed_counter", "embed_id_prefix",
                  "block_anchors", "block_markers", "highlight_lang",
                  "highlight_stats", "diagrams", "diagram_lang",
-                 "diagram_seq")
+                 "diagram_seq", "vault_root")
 
     def __init__(self, vault, selection, heading_ids, image_exts,
                  aliases=False, link_ext=".html", embeds="keep",
@@ -17747,6 +18817,10 @@ class _HtmlInlineCtx:
         # 0.29.0: the per-document diagram count (the marker ids of the
         # figures stay unique inside one document: arrow-1, arrow-2, ...)
         self.diagram_seq = 0
+        # 0.35.0: the vault root the `.canvas` embeds read their file
+        # through (the exports fill it; the render callers without a
+        # root keep None)
+        self.vault_root = None
         self.link_counts = {s: 0 for s in EXPORT_SITE_LINK_STATES}
         self.embed_counts = {s: 0 for s in EXPORT_SITE_EMBED_STATES}
         self.embed_expand_counts = {
@@ -20919,6 +21993,18 @@ def render_html_body(text, ctx=None, *, math="raw", math_stats=None,
                 level))
         elif ntype == "paragraph":
             body = _paragraph_body_join(node["lines"])
+            # 0.35.0: with --diagrams a paragraph that carries nothing
+            # but one `.canvas` embed renders the figure form (a figure
+            # inside a <p> would not be valid HTML; an embed inside a
+            # longer paragraph keeps the link form)
+            if ctx is not None and ctx.diagrams:
+                solo = _SOLO_EMBED_RE.fullmatch(body)
+                if solo:
+                    figure = _canvas_solo_figure(solo.group(1), ctx)
+                    if figure is not None:
+                        out.append(figure)
+                        i += 1
+                        continue
             if ctx is not None and ctx.embeds == "expand":
                 solo = _SOLO_EMBED_RE.fullmatch(body)
                 if solo:
@@ -21515,6 +22601,8 @@ def export_html(vault, note, out_dir, *, on_exists="error", lang="ja",
     # 0.28.0: with --diagrams the mermaid fences render to the inline
     # SVG figures (the words follow the export language)
     ctx.diagrams = diagrams
+    # 0.35.0: the `.canvas` embeds read their file through the vault root
+    ctx.vault_root = root
     ctx.diagram_lang = "en" if lang == "en" else "ja"
     math_stats = _new_math_stats() if math == "mathml" else None
     if footnotes == "render":
@@ -21987,6 +23075,8 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     # 0.28.0: with --diagrams the mermaid fences render to the inline
     # SVG figures (the words follow the export language)
     ctx.diagrams = diagrams
+    # 0.35.0: the `.canvas` embeds read their file through the vault root
+    ctx.vault_root = root
     ctx.diagram_lang = "en" if lang == "en" else "ja"
     # 0.20.0: the `blk-` anchor map of every selected page, read from
     # the loaded text (the frontmatter rides protected in the scan, so
@@ -22694,6 +23784,8 @@ def export_epub(vault, out_path, *, roots=None, hops=1, direction="both",
     # 0.28.0: with --diagrams the mermaid fences render to the inline
     # SVG figures (the words follow the export language)
     ctx.diagrams = diagrams
+    # 0.35.0: the `.canvas` embeds read their file through the vault root
+    ctx.vault_root = root
     ctx.diagram_lang = "en" if lang == "en" else "ja"
     # 0.20.0: the `blk-` anchor map of every chapter (the fragment
     # links of the book point at the anchors the chapters carry)
@@ -25751,6 +26843,10 @@ def main(argv=None) -> int:
 
     if cmd == "diagram":
         return _run_diagram_command(rest, fmt)
+    if cmd == "canvas":
+        return _run_canvas_command(rest, fmt)
+    if cmd == "canvases":
+        return _run_canvases_command(rest, fmt)
     if cmd == "graph":
         return _run_graph_command(rest)
     if cmd == "plan":
