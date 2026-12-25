@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.33.0: the ` ```chart ` fence draws the bar,
+"""Tests for Sieve Notes 0.34.0: the ` ```chart ` fence draws the bar,
 the line and the pie charts through the fixed width table (the 1-2-5
 ticks, the fixed eight colors, the legend), the mermaid fence draws the
 state diagrams through the same layered placement (the start and the
@@ -844,7 +844,12 @@ class T30_06_ExportsAndRegression(TempVaultTest):
         self.assertNotIn("stateDiagram", MERMAID_DIAGRAM_TYPE_WORDS)
         self.assertNotIn("stateDiagram-v2", MERMAID_DIAGRAM_TYPE_WORDS)
         self.assertNotIn("pie", MERMAID_DIAGRAM_TYPE_WORDS)
-        self.assertIn("sequenceDiagram", MERMAID_DIAGRAM_TYPE_WORDS)
+        # 0.34.0: the sequence diagrams, the mind maps and the
+        # timelines ride their own subsets too
+        self.assertNotIn("sequenceDiagram", MERMAID_DIAGRAM_TYPE_WORDS)
+        self.assertNotIn("mindmap", MERMAID_DIAGRAM_TYPE_WORDS)
+        self.assertNotIn("timeline", MERMAID_DIAGRAM_TYPE_WORDS)
+        self.assertIn("classDiagram", MERMAID_DIAGRAM_TYPE_WORDS)
 
 
 class T30_07_DiagnoseChecks(TempVaultTest):
@@ -1100,7 +1105,7 @@ class T30_09_Surface(unittest.TestCase):
                 (CHART_LANGS, 2),
                 (MERMAID_ERROR_WORDS, 9),
                 (MERMAID_NOTICE_WORDS, 8),
-                (MERMAID_DIAGRAM_TYPE_WORDS, 15),
+                (MERMAID_DIAGRAM_TYPE_WORDS, 12),
                 (DIAGNOSE_CHECKS, 6)):
             self.assertEqual(len(words), expected, words[0])
             self.assertEqual(len(set(words)), expected, words[0])

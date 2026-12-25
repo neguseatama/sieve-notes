@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.33.0 are limited to the
+The words that appear in the output of Sieve Notes 0.34.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -743,3 +743,39 @@ see `docs/views.md`.
   totals (`notes`, `rows`), and `save_view` / `remove_view` /
   `rename_view` answer the action (`dry_run` / `executed`), the totals
   and the `added` / `changed` / `removed` name lists.
+
+## Diagram and math words (0.34.0, closed sets)
+
+The ` ```mermaid ` fence draws the sequence diagrams, the mind maps and
+the timelines; see `docs/diagrams.md`. The words ride the same finding
+kinds the other mermaid subsets carry (`mermaid_syntax_error` and
+`mermaid_unsupported`).
+
+- The error words of the sequence diagrams (exactly four):
+  `missing_header`, `bad_participant`, `bad_message`, `too_large`.
+- The notice words of the sequence diagrams (exactly five):
+  `unsupported_arrow`, `unsupported_subgraph`,
+  `unsupported_directive`, `unsupported_style`, `self_loop_skipped`.
+- The error words of the mind maps (exactly five): `missing_header`,
+  `bad_indent`, `multiple_roots`, `bad_node`, `too_large`.
+- The notice words of the mind maps (exactly three):
+  `unsupported_shape`, `unsupported_style`, `unsupported_directive`.
+- The error words of the timelines (exactly five): `missing_header`,
+  `bad_period`, `bad_event`, `bad_section`, `too_large`.
+- The notice words of the timelines (exactly two):
+  `unsupported_directive`, `unsupported_style`.
+- The limits: 20 participants and 200 messages of one sequence diagram
+  with 200 characters for one message text or display name; 200 nodes,
+  a depth of 8 and 60 characters for one node text of one mind map;
+  50 periods, 10 events of one period, 20 sections and 60 characters
+  for one text of one timeline.
+- The fixed human words (Japanese and English, `--lang ja|en`) of the
+  `aria-label`: `シーケンス図` / `Sequence diagram`,
+  `マインドマップ` / `Mind map`, `年表` / `Timeline` (the `title`
+  follows).
+- The math conversion draws the equation environments (exactly
+  thirteen): `align`, `align*`, `flalign`, `flalign*`, `eqnarray`,
+  `eqnarray*`, `equation`, `equation*`, `multline`, `multline*`,
+  `gather*`, `Vmatrix`, `smallmatrix`; see `docs/math.md`. The
+  environments that stay outside (exactly six): `CD`, `alignat`,
+  `alignat*`, `subequations`, `displaymath`, `math`.

@@ -128,6 +128,14 @@ jobs:
             "$RUNNER_TEMP/wheel-gantt/tests/fixtures/"
           cd "$RUNNER_TEMP/wheel-gantt"
           "$GITHUB_WORKSPACE/.fresh-venv/bin/python" -m unittest test_031 -v
+      - name: wheel feature check (the sequence, mind map and timeline diagrams run from the installed wheel)
+        run: |
+          mkdir -p "$RUNNER_TEMP/wheel-diagrams2/tests/fixtures"
+          cp tests/test_034.py "$RUNNER_TEMP/wheel-diagrams2/test_034.py"
+          cp tests/fixtures/mermaid_034.json \
+            "$RUNNER_TEMP/wheel-diagrams2/tests/fixtures/"
+          cd "$RUNNER_TEMP/wheel-diagrams2"
+          "$GITHUB_WORKSPACE/.fresh-venv/bin/python" -m unittest test_034 -v
       - name: wheel feature check (the saved searches run from the installed wheel)
         run: |
           mkdir -p "$RUNNER_TEMP/wheel-searches/examples/vault_searches/.sieve-notes"

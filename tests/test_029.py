@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.33.0: the math conversion covers the wider
+"""Tests for Sieve Notes 0.34.0: the math conversion covers the wider
 closed command set (the fixed Unicode tables, the structures, the
 environments, the equation tag and the macro definitions), a failed
 conversion names its command, `diagnose --checks math` observes the
@@ -26,6 +26,7 @@ import sieve_notes
 from sieve_notes import (
     DIAGNOSE_CHECKS,
     MATH_ACCENT_COMMANDS,
+    MATH_EQUATION_ENVS,
     MATH_EXTRA_ENVS,
     MATH_FINDING_KINDS,
     MATH_FENCE_COMMANDS,
@@ -434,8 +435,10 @@ class T29_05_ReasonAndCommand(unittest.TestCase):
         r = latex_to_mathml("   ")
         self.assertEqual(r["reason"], "empty")
         self.assertEqual(r["command"], None)
-        r = latex_to_mathml("\\begin{gather*} a \\end{gather*}")
-        self.assertEqual(r["command"], "gather*")
+        # 0.34.0: gather* draws now, so the command name rides the
+        # alignat that still stays outside the drawn set
+        r = latex_to_mathml("\\begin{alignat} a \\end{alignat}")
+        self.assertEqual(r["command"], "alignat")
         self.assertEqual(list(r.keys()),
                          ["command", "mathml", "reason", "state"])
 
@@ -470,7 +473,15 @@ class T29_05_ReasonAndCommand(unittest.TestCase):
         self.assertEqual(len(MATH_SYMBOL_COMMANDS), 21)
         self.assertEqual(len(MATH_FENCE_COMMANDS), 8)
         self.assertEqual(len(MATH_REFUSED_COMMANDS), 13)
-        self.assertEqual(MATH_REFUSED_ENVS, ("CD",))
+        self.assertEqual(
+            MATH_REFUSED_ENVS,
+            ("CD", "alignat", "alignat*", "subequations",
+             "displaymath", "math"))
+        self.assertEqual(
+            MATH_EQUATION_ENVS,
+            ("align", "align*", "flalign", "flalign*", "eqnarray",
+             "eqnarray*", "equation", "equation*", "multline",
+             "multline*", "gather*", "Vmatrix", "smallmatrix"))
         self.assertEqual(MATH_EXTRA_ENVS,
                          ("array", "split", "gather", "gathered",
                           "Bmatrix"))

@@ -1,0 +1,115 @@
+{
+ "mindmap_design": {
+  "code": "mindmap\n  root((計画))\n    設計\n      画面\n      API\n    実装\n",
+  "depth": 3,
+  "errors": [],
+  "nodes": 5,
+  "notices": [
+   {
+    "kind": "unsupported_shape",
+    "line": 2
+   }
+  ],
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0.0 0.0 308.0 180.0\" width=\"308.0\" height=\"180.0\" role=\"img\" aria-label=\"マインドマップ\">\n<path class=\"edge\" d=\"M68.0 105.0 L96.0 105.0 L96.0 60.0 L124.0 60.0\" fill=\"none\" stroke=\"currentColor\"/>\n<path class=\"edge\" d=\"M184.0 60.0 L212.0 60.0 L212.0 30.0 L240.0 30.0\" fill=\"none\" stroke=\"currentColor\"/>\n<path class=\"edge\" d=\"M184.0 60.0 L212.0 60.0 L212.0 90.0 L240.0 90.0\" fill=\"none\" stroke=\"currentColor\"/>\n<path class=\"edge\" d=\"M68.0 105.0 L96.0 105.0 L96.0 150.0 L124.0 150.0\" fill=\"none\" stroke=\"currentColor\"/>\n<g class=\"node mindmap-root\">\n<rect x=\"8.0\" y=\"83.0\" width=\"60.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/>\n<text x=\"38.0\" y=\"110.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">計画</text>\n</g>\n<g class=\"node\">\n<rect x=\"124.0\" y=\"38.0\" width=\"60.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"154.0\" y=\"65.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">設計</text>\n</g>\n<g class=\"node\">\n<rect x=\"240.0\" y=\"8.0\" width=\"60.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"270.0\" y=\"35.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">画面</text>\n</g>\n<g class=\"node\">\n<rect x=\"240.0\" y=\"68.0\" width=\"56.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"268.0\" y=\"95.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">API</text>\n</g>\n<g class=\"node\">\n<rect x=\"124.0\" y=\"128.0\" width=\"60.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"154.0\" y=\"155.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">実装</text>\n</g>\n</svg>\n"
+ },
+ "mindmap_shapes": {
+  "code": "mindmap\n  根\n    a[角]\n    b(丸)\n    c((円))\n    d{{六}}\n    e))爆((\n    f)波(\n",
+  "depth": 2,
+  "errors": [],
+  "nodes": 7,
+  "notices": [
+   {
+    "kind": "unsupported_shape",
+    "line": 4
+   },
+   {
+    "kind": "unsupported_shape",
+    "line": 5
+   },
+   {
+    "kind": "unsupported_shape",
+    "line": 6
+   },
+   {
+    "kind": "unsupported_shape",
+    "line": 7
+   },
+   {
+    "kind": "unsupported_shape",
+    "line": 8
+   }
+  ],
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0.0 0.0 164.0 360.0\" width=\"164.0\" height=\"360.0\" role=\"img\" aria-label=\"マインドマップ\">\n<path class=\"edge\" d=\"M54.0 180.0 L82.0 180.0 L82.0 30.0 L110.0 30.0\" fill=\"none\" stroke=\"currentColor\"/>\n<path class=\"edge\" d=\"M54.0 180.0 L82.0 180.0 L82.0 90.0 L110.0 90.0\" fill=\"none\" stroke=\"currentColor\"/>\n<path class=\"edge\" d=\"M54.0 180.0 L82.0 180.0 L82.0 150.0 L110.0 150.0\" fill=\"none\" stroke=\"currentColor\"/>\n<path class=\"edge\" d=\"M54.0 180.0 L82.0 180.0 L82.0 210.0 L110.0 210.0\" fill=\"none\" stroke=\"currentColor\"/>\n<path class=\"edge\" d=\"M54.0 180.0 L82.0 180.0 L82.0 270.0 L110.0 270.0\" fill=\"none\" stroke=\"currentColor\"/>\n<path class=\"edge\" d=\"M54.0 180.0 L82.0 180.0 L82.0 330.0 L110.0 330.0\" fill=\"none\" stroke=\"currentColor\"/>\n<g class=\"node mindmap-root\">\n<rect x=\"8.0\" y=\"158.0\" width=\"46.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/>\n<text x=\"31.0\" y=\"185.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">根</text>\n</g>\n<g class=\"node\">\n<rect x=\"110.0\" y=\"8.0\" width=\"46.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"133.0\" y=\"35.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">角</text>\n</g>\n<g class=\"node\">\n<rect x=\"110.0\" y=\"68.0\" width=\"46.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"133.0\" y=\"95.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">丸</text>\n</g>\n<g class=\"node\">\n<rect x=\"110.0\" y=\"128.0\" width=\"46.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"133.0\" y=\"155.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">円</text>\n</g>\n<g class=\"node\">\n<rect x=\"110.0\" y=\"188.0\" width=\"46.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"133.0\" y=\"215.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">六</text>\n</g>\n<g class=\"node\">\n<rect x=\"110.0\" y=\"248.0\" width=\"46.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"133.0\" y=\"275.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">爆</text>\n</g>\n<g class=\"node\">\n<rect x=\"110.0\" y=\"308.0\" width=\"46.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"133.0\" y=\"335.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">波</text>\n</g>\n</svg>\n"
+ },
+ "sequence_actor_title": {
+  "code": "sequenceDiagram\ntitle 注文の流れ\nactor U as 利用者\nparticipant S\nU->>S: 注文\n",
+  "errors": [],
+  "messages": 1,
+  "notices": [],
+  "participants": 2,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0.0 0.0 193.0 168.0\" width=\"193.0\" height=\"168.0\" role=\"img\" aria-label=\"シーケンス図 注文の流れ\">\n<defs>\n<marker id=\"arrow\" viewBox=\"0.0 0.0 8.0 8.0\" refX=\"8.0\" refY=\"4.0\" markerWidth=\"8.0\" markerHeight=\"8.0\" orient=\"auto\"><path d=\"M0.0 0.0 L8.0 4.0 L0.0 8.0 Z\" fill=\"currentColor\"/></marker>\n</defs>\n<text class=\"diagram-title\" x=\"96.5\" y=\"31.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">注文の流れ</text>\n<line class=\"lifeline\" x1=\"45.0\" y1=\"88.0\" x2=\"45.0\" y2=\"160.0\" stroke=\"currentColor\" stroke-dasharray=\"6 4\"/>\n<line class=\"lifeline\" x1=\"165.0\" y1=\"88.0\" x2=\"165.0\" y2=\"160.0\" stroke=\"currentColor\" stroke-dasharray=\"6 4\"/>\n<path class=\"edge\" d=\"M45.0 128.0 L165.0 128.0\" fill=\"none\" stroke=\"currentColor\" marker-end=\"url(#arrow)\"/>\n<text class=\"edge-label\" x=\"105.0\" y=\"120.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">注文</text>\n<g class=\"node actor\">\n<rect x=\"8.0\" y=\"44.0\" width=\"74.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"45.0\" y=\"71.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">利用者</text>\n</g>\n<g class=\"node\">\n<rect x=\"145.0\" y=\"44.0\" width=\"40.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"165.0\" y=\"71.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">S</text>\n</g>\n</svg>\n"
+ },
+ "sequence_design": {
+  "code": "sequenceDiagram\nparticipant U as 利用者\nparticipant S as サーバー\nU->>S: 要求\nS-->>U: 応答\n",
+  "errors": [],
+  "messages": 2,
+  "notices": [],
+  "participants": 2,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0.0 0.0 217.0 172.0\" width=\"217.0\" height=\"172.0\" role=\"img\" aria-label=\"シーケンス図\">\n<defs>\n<marker id=\"arrow\" viewBox=\"0.0 0.0 8.0 8.0\" refX=\"8.0\" refY=\"4.0\" markerWidth=\"8.0\" markerHeight=\"8.0\" orient=\"auto\"><path d=\"M0.0 0.0 L8.0 4.0 L0.0 8.0 Z\" fill=\"currentColor\"/></marker>\n</defs>\n<line class=\"lifeline\" x1=\"45.0\" y1=\"52.0\" x2=\"45.0\" y2=\"164.0\" stroke=\"currentColor\" stroke-dasharray=\"6 4\"/>\n<line class=\"lifeline\" x1=\"165.0\" y1=\"52.0\" x2=\"165.0\" y2=\"164.0\" stroke=\"currentColor\" stroke-dasharray=\"6 4\"/>\n<path class=\"edge\" d=\"M45.0 92.0 L165.0 92.0\" fill=\"none\" stroke=\"currentColor\" marker-end=\"url(#arrow)\"/>\n<text class=\"edge-label\" x=\"105.0\" y=\"84.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">要求</text>\n<path class=\"edge\" d=\"M165.0 132.0 L45.0 132.0\" fill=\"none\" stroke=\"currentColor\" stroke-dasharray=\"6 4\" marker-end=\"url(#arrow)\"/>\n<text class=\"edge-label\" x=\"105.0\" y=\"124.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">応答</text>\n<g class=\"node\">\n<rect x=\"8.0\" y=\"8.0\" width=\"74.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"45.0\" y=\"35.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">利用者</text>\n</g>\n<g class=\"node\">\n<rect x=\"121.0\" y=\"8.0\" width=\"88.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"165.0\" y=\"35.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">サーバー</text>\n</g>\n</svg>\n"
+ },
+ "sequence_forms": {
+  "code": "sequenceDiagram\nA->>B: 実線の矢印\nA-->>B: 点線の矢印\nA->B: 実線\nA-->B: 点線\n",
+  "errors": [],
+  "messages": 4,
+  "notices": [],
+  "participants": 2,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0.0 0.0 176.0 252.0\" width=\"176.0\" height=\"252.0\" role=\"img\" aria-label=\"シーケンス図\">\n<defs>\n<marker id=\"arrow\" viewBox=\"0.0 0.0 8.0 8.0\" refX=\"8.0\" refY=\"4.0\" markerWidth=\"8.0\" markerHeight=\"8.0\" orient=\"auto\"><path d=\"M0.0 0.0 L8.0 4.0 L0.0 8.0 Z\" fill=\"currentColor\"/></marker>\n</defs>\n<line class=\"lifeline\" x1=\"28.0\" y1=\"52.0\" x2=\"28.0\" y2=\"244.0\" stroke=\"currentColor\" stroke-dasharray=\"6 4\"/>\n<line class=\"lifeline\" x1=\"148.0\" y1=\"52.0\" x2=\"148.0\" y2=\"244.0\" stroke=\"currentColor\" stroke-dasharray=\"6 4\"/>\n<path class=\"edge\" d=\"M28.0 92.0 L148.0 92.0\" fill=\"none\" stroke=\"currentColor\" marker-end=\"url(#arrow)\"/>\n<text class=\"edge-label\" x=\"88.0\" y=\"84.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">実線の矢印</text>\n<path class=\"edge\" d=\"M28.0 132.0 L148.0 132.0\" fill=\"none\" stroke=\"currentColor\" stroke-dasharray=\"6 4\" marker-end=\"url(#arrow)\"/>\n<text class=\"edge-label\" x=\"88.0\" y=\"124.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">点線の矢印</text>\n<path class=\"edge\" d=\"M28.0 172.0 L148.0 172.0\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"edge-label\" x=\"88.0\" y=\"164.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">実線</text>\n<path class=\"edge\" d=\"M28.0 212.0 L148.0 212.0\" fill=\"none\" stroke=\"currentColor\" stroke-dasharray=\"6 4\"/>\n<text class=\"edge-label\" x=\"88.0\" y=\"204.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">点線</text>\n<g class=\"node\">\n<rect x=\"8.0\" y=\"8.0\" width=\"40.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"28.0\" y=\"35.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">A</text>\n</g>\n<g class=\"node\">\n<rect x=\"128.0\" y=\"8.0\" width=\"40.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"148.0\" y=\"35.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">B</text>\n</g>\n</svg>\n"
+ },
+ "sequence_notices": {
+  "code": "sequenceDiagram\nloop 毎回\nU-xS: 失敗\nend\n",
+  "errors": [],
+  "messages": 1,
+  "notices": [
+   {
+    "kind": "unsupported_subgraph",
+    "line": 2
+   },
+   {
+    "kind": "unsupported_arrow",
+    "line": 3
+   },
+   {
+    "kind": "unsupported_subgraph",
+    "line": 4
+   }
+  ],
+  "participants": 2,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0.0 0.0 176.0 132.0\" width=\"176.0\" height=\"132.0\" role=\"img\" aria-label=\"シーケンス図\">\n<defs>\n<marker id=\"arrow\" viewBox=\"0.0 0.0 8.0 8.0\" refX=\"8.0\" refY=\"4.0\" markerWidth=\"8.0\" markerHeight=\"8.0\" orient=\"auto\"><path d=\"M0.0 0.0 L8.0 4.0 L0.0 8.0 Z\" fill=\"currentColor\"/></marker>\n</defs>\n<line class=\"lifeline\" x1=\"28.0\" y1=\"52.0\" x2=\"28.0\" y2=\"124.0\" stroke=\"currentColor\" stroke-dasharray=\"6 4\"/>\n<line class=\"lifeline\" x1=\"148.0\" y1=\"52.0\" x2=\"148.0\" y2=\"124.0\" stroke=\"currentColor\" stroke-dasharray=\"6 4\"/>\n<path class=\"edge\" d=\"M28.0 92.0 L148.0 92.0\" fill=\"none\" stroke=\"currentColor\" marker-end=\"url(#arrow)\"/>\n<text class=\"edge-label\" x=\"88.0\" y=\"84.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">失敗</text>\n<g class=\"node\">\n<rect x=\"8.0\" y=\"8.0\" width=\"40.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"28.0\" y=\"35.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">U</text>\n</g>\n<g class=\"node\">\n<rect x=\"128.0\" y=\"8.0\" width=\"40.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"148.0\" y=\"35.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">S</text>\n</g>\n</svg>\n"
+ },
+ "sequence_widen": {
+  "code": "sequenceDiagram\nparticipant A as 太い名前の参加者\nparticipant B as B\nA->>B: とても長いメッセージの文は入りきらないので間隔が広がる\n",
+  "errors": [],
+  "messages": 1,
+  "notices": [],
+  "participants": 2,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0.0 0.0 518.0 132.0\" width=\"518.0\" height=\"132.0\" role=\"img\" aria-label=\"シーケンス図\">\n<defs>\n<marker id=\"arrow\" viewBox=\"0.0 0.0 8.0 8.0\" refX=\"8.0\" refY=\"4.0\" markerWidth=\"8.0\" markerHeight=\"8.0\" orient=\"auto\"><path d=\"M0.0 0.0 L8.0 4.0 L0.0 8.0 Z\" fill=\"currentColor\"/></marker>\n</defs>\n<line class=\"lifeline\" x1=\"80.0\" y1=\"52.0\" x2=\"80.0\" y2=\"124.0\" stroke=\"currentColor\" stroke-dasharray=\"6 4\"/>\n<line class=\"lifeline\" x1=\"490.0\" y1=\"52.0\" x2=\"490.0\" y2=\"124.0\" stroke=\"currentColor\" stroke-dasharray=\"6 4\"/>\n<path class=\"edge\" d=\"M80.0 92.0 L490.0 92.0\" fill=\"none\" stroke=\"currentColor\" marker-end=\"url(#arrow)\"/>\n<text class=\"edge-label\" x=\"285.0\" y=\"84.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">とても長いメッセージの文は入りきらないので間隔が広がる</text>\n<g class=\"node\">\n<rect x=\"8.0\" y=\"8.0\" width=\"144.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"80.0\" y=\"35.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">太い名前の参加者</text>\n</g>\n<g class=\"node\">\n<rect x=\"470.0\" y=\"8.0\" width=\"40.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"490.0\" y=\"35.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">B</text>\n</g>\n</svg>\n"
+ },
+ "timeline_design": {
+  "code": "timeline\n  title 沿革\n  2026 : 設計\n  2027 : 実装 : 公開\n",
+  "errors": [],
+  "events": 3,
+  "notices": [],
+  "periods": 2,
+  "sections": 0,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0.0 0.0 160.0 216.0\" width=\"160.0\" height=\"216.0\" role=\"img\" aria-label=\"年表 沿革\">\n<text class=\"diagram-title\" x=\"80.0\" y=\"31.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">沿革</text>\n<line class=\"timeline-axis\" x1=\"8.0\" y1=\"66.0\" x2=\"152.0\" y2=\"66.0\" stroke=\"currentColor\"/>\n<g class=\"node\">\n<rect x=\"8.0\" y=\"44.0\" width=\"64.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"40.0\" y=\"71.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">2026</text>\n</g>\n<g class=\"node event\">\n<rect x=\"8.0\" y=\"104.0\" width=\"64.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"40.0\" y=\"131.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">設計</text>\n</g>\n<g class=\"node\">\n<rect x=\"88.0\" y=\"44.0\" width=\"64.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"120.0\" y=\"71.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">2027</text>\n</g>\n<g class=\"node event\">\n<rect x=\"88.0\" y=\"104.0\" width=\"64.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"120.0\" y=\"131.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">実装</text>\n</g>\n<g class=\"node event\">\n<rect x=\"88.0\" y=\"164.0\" width=\"64.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"120.0\" y=\"191.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">公開</text>\n</g>\n</svg>\n"
+ },
+ "timeline_sections": {
+  "code": "timeline\n  title 沿革\n  section 時代\n  2026 : 設計\n  2027 : 公開\n",
+  "errors": [],
+  "events": 2,
+  "notices": [],
+  "periods": 2,
+  "sections": 1,
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0.0 0.0 160.0 184.0\" width=\"160.0\" height=\"184.0\" role=\"img\" aria-label=\"年表 沿革\">\n<text class=\"diagram-title\" x=\"80.0\" y=\"31.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">沿革</text>\n<rect class=\"timeline-section\" x=\"8.0\" y=\"44.0\" width=\"144.0\" height=\"28.0\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"timeline-section\" x=\"80.0\" y=\"63.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">時代</text>\n<line class=\"timeline-axis\" x1=\"8.0\" y1=\"94.0\" x2=\"152.0\" y2=\"94.0\" stroke=\"currentColor\"/>\n<g class=\"node\">\n<rect x=\"8.0\" y=\"72.0\" width=\"64.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"40.0\" y=\"99.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">2026</text>\n</g>\n<g class=\"node event\">\n<rect x=\"8.0\" y=\"132.0\" width=\"64.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"40.0\" y=\"159.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">設計</text>\n</g>\n<g class=\"node\">\n<rect x=\"88.0\" y=\"72.0\" width=\"64.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"120.0\" y=\"99.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">2027</text>\n</g>\n<g class=\"node event\">\n<rect x=\"88.0\" y=\"132.0\" width=\"64.0\" height=\"44.0\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\n<text x=\"120.0\" y=\"159.0\" text-anchor=\"middle\" fill=\"currentColor\" font-size=\"14\">公開</text>\n</g>\n</svg>\n"
+ }
+}

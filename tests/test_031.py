@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.33.0: the ` ```mermaid ` fence draws the gantt
+"""Tests for Sieve Notes 0.34.0: the ` ```mermaid ` fence draws the gantt
 charts and the ER diagrams as deterministic inline SVGs (the fixed day
 widths and ticks, the section colors of the bars, the layered entity
 boxes and the crow's foot ends), the `diagram` command answers the
@@ -1107,7 +1107,12 @@ class T31_06_ExportsAndRegression(TempVaultTest):
     def test_the_type_words_of_the_removed_diagrams_draw(self):
         self.assertNotIn("gantt", MERMAID_DIAGRAM_TYPE_WORDS)
         self.assertNotIn("erDiagram", MERMAID_DIAGRAM_TYPE_WORDS)
-        self.assertIn("sequenceDiagram", MERMAID_DIAGRAM_TYPE_WORDS)
+        # 0.34.0: the sequence diagrams, the mind maps and the
+        # timelines ride their own subsets too
+        self.assertNotIn("sequenceDiagram", MERMAID_DIAGRAM_TYPE_WORDS)
+        self.assertNotIn("mindmap", MERMAID_DIAGRAM_TYPE_WORDS)
+        self.assertNotIn("timeline", MERMAID_DIAGRAM_TYPE_WORDS)
+        self.assertIn("classDiagram", MERMAID_DIAGRAM_TYPE_WORDS)
 
 
 class T31_07_DiagnoseChecks(TempVaultTest):
@@ -1383,7 +1388,7 @@ class T31_09_Surface(unittest.TestCase):
                 (ER_NOTICE_WORDS, 5),
                 (MERMAID_ERROR_WORDS, 9),
                 (MERMAID_NOTICE_WORDS, 8),
-                (MERMAID_DIAGRAM_TYPE_WORDS, 15),
+                (MERMAID_DIAGRAM_TYPE_WORDS, 12),
                 (DIAGNOSE_CHECKS, 6)):
             self.assertEqual(len(words), expected, words[0])
             self.assertEqual(len(set(words)), expected, words[0])

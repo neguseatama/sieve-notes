@@ -1,4 +1,4 @@
-# Sieve Notes v0.33.0
+# Sieve Notes v0.34.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -415,7 +415,11 @@ closed gantt subset draws the task bars of a plan (the day width rides
 the whole period, the section colors ride the fixed cycle, the tags
 carry the classes) and the closed ER subset draws the entity boxes and
 the relation lines with the crow's foot ends through the same layered
-placement. The chart fence draws the bar, the line and the pie charts
+placement. The closed sequence subset draws the participant boxes, the
+lifelines and the four message forms; the closed mind map subset draws
+the indentation tree with the root on the left; the closed timeline
+subset draws one column per period with the event boxes under it. The
+chart fence draws the bar, the line and the pie charts
 in its own notation (the 1-2-5 ticks, the fixed eight colors, the
 legend); the same input always renders to the same bytes, and the
 fence itself never changes. `diagram note.md` shows one block on the
@@ -460,6 +464,30 @@ CUSTOMER {
 string name
 int id PK
 }
+```
+
+```mermaid
+sequenceDiagram
+participant U as 利用者
+participant S as サーバー
+U->>S: 要求
+S-->>U: 応答
+```
+
+```mermaid
+mindmap
+  root((計画))
+    設計
+      画面
+      API
+    実装
+```
+
+```mermaid
+timeline
+  title 沿革
+  2026 : 設計
+  2027 : 実装 : 公開
 ```
 
 ```chart
