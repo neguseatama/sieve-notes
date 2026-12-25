@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.34.0: the ` ```mermaid ` fence draws the
+"""Tests for Sieve Notes 0.35.0: the ` ```mermaid ` fence draws the
 sequence diagrams, the mind maps and the timelines as deterministic
 inline SVGs (the participant boxes and the lifelines, the indentation
 tree from the root on the left, one column per period), the equation
@@ -1034,10 +1034,10 @@ class T34_11_Surface(unittest.TestCase):
         self.assertEqual(text, "self-check ok\n")
 
     def test_the_version_rides_the_new_release(self):
-        self.assertEqual(sieve_notes.__version__, "0.34.0")
+        self.assertEqual(sieve_notes.__version__, "0.35.0")
         code, text = run_cli(["--version"])
         self.assertEqual(code, 0)
-        self.assertIn("0.34.0", text)
+        self.assertIn("0.35.0", text)
 
 
 if __name__ == "__main__":

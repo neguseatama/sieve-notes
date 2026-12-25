@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.34.0: the saved views of a vault live in
+"""Tests for Sieve Notes 0.35.0: the saved views of a vault live in
 `.sieve-notes/views.json` (the columns and the conditions of one table,
 written back in one canonical byte form), `views` lists them with the row
 counts of the current vault, `view-run` builds the table (text and JSON),
@@ -246,9 +246,12 @@ class T33_01_DefinitionFile(TempVaultTest):
         self.assertEqual(VIEWS_DEFINITION_RELPATH, ".sieve-notes/views.json")
         for word_key, words in VIEW_WORDS.items():
             self.assertEqual(sorted(words), ["en", "ja"])
-        self.assertEqual(len(FINDING_KINDS), 25)
-        self.assertEqual(FINDING_KINDS[-2:], ("view_invalid",
-                                              "view_empty"))
+        # 0.35.0: the canvas findings ride the kinds
+        self.assertEqual(len(FINDING_KINDS), 27)
+        self.assertEqual(FINDING_KINDS[-4:-2], ("view_invalid",
+                                                "view_empty"))
+        self.assertEqual(FINDING_KINDS[-2:],
+                         ("canvas_invalid", "canvas_file_missing"))
 
     def test_the_limits_of_the_module(self):
         self.assertEqual(VIEW_NAME_MAX, 60)

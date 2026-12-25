@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.34.0: the ` ```mermaid ` fence draws the gantt
+"""Tests for Sieve Notes 0.35.0: the ` ```mermaid ` fence draws the gantt
 charts and the ER diagrams as deterministic inline SVGs (the fixed day
 widths and ticks, the section colors of the bars, the layered entity
 boxes and the crow's foot ends), the `diagram` command answers the
@@ -1153,7 +1153,8 @@ class T31_07_DiagnoseChecks(TempVaultTest):
         self.assertEqual(data["counts"]["mermaid_syntax_error"], 1)
 
     def test_the_word_list_stays_closed(self):
-        self.assertEqual(len(DIAGNOSE_CHECKS), 6)
+        # 0.35.0: the canvas check rides the diagnose checks
+        self.assertEqual(len(DIAGNOSE_CHECKS), 7)
         self.assertIn("mermaid", DIAGNOSE_CHECKS)
 
 
@@ -1389,7 +1390,8 @@ class T31_09_Surface(unittest.TestCase):
                 (MERMAID_ERROR_WORDS, 9),
                 (MERMAID_NOTICE_WORDS, 8),
                 (MERMAID_DIAGRAM_TYPE_WORDS, 12),
-                (DIAGNOSE_CHECKS, 6)):
+                # 0.35.0: the canvas check rides the diagnose checks
+                (DIAGNOSE_CHECKS, 7)):
             self.assertEqual(len(words), expected, words[0])
             self.assertEqual(len(set(words)), expected, words[0])
 

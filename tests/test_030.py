@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.34.0: the ` ```chart ` fence draws the bar,
+"""Tests for Sieve Notes 0.35.0: the ` ```chart ` fence draws the bar,
 the line and the pie charts through the fixed width table (the 1-2-5
 ticks, the fixed eight colors, the legend), the mermaid fence draws the
 state diagrams through the same layered placement (the start and the
@@ -901,10 +901,11 @@ class T30_07_DiagnoseChecks(TempVaultTest):
 
     def test_the_check_word_list_carries_the_chart(self):
         self.assertIn("chart", DIAGNOSE_CHECKS)
+        # 0.35.0: the canvas check rides the diagnose checks
         self.assertEqual(
             sorted(DIAGNOSE_CHECKS),
-            ["attachments", "chart", "duplicates", "markdown", "math",
-             "mermaid"])
+            ["attachments", "canvas", "chart", "duplicates", "markdown",
+             "math", "mermaid"])
         self.assertEqual(CHART_FINDING_KINDS,
                          ("chart_syntax_error", "chart_unsupported"))
 
@@ -1106,7 +1107,8 @@ class T30_09_Surface(unittest.TestCase):
                 (MERMAID_ERROR_WORDS, 9),
                 (MERMAID_NOTICE_WORDS, 8),
                 (MERMAID_DIAGRAM_TYPE_WORDS, 12),
-                (DIAGNOSE_CHECKS, 6)):
+                # 0.35.0: the canvas check rides the diagnose checks
+                (DIAGNOSE_CHECKS, 7)):
             self.assertEqual(len(words), expected, words[0])
             self.assertEqual(len(set(words)), expected, words[0])
 
