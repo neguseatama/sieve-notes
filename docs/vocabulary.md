@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.34.0 are limited to the
+The words that appear in the output of Sieve Notes 0.35.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -250,7 +250,7 @@ The recovery reject (exactly one):
 
 The encodings of the reading core (exactly two): `utf-8` and `cp932`.
 
-## Finding kinds (`diagnose`, sixteen in `FINDING_KINDS`)
+## Finding kinds (`diagnose`)
 
 `broken_link`, `ambiguous_link`, `fragment_missing`, `orphan_note`,
 `duplicate_name`, `empty_note`, `skipped_file` are always present.
@@ -591,7 +591,8 @@ MathML; see `docs/math.md`.
   the note line, the `reason` and the `command`; the body of the
   expression is not reported).
 - The checks of `diagnose --checks` (exactly six): `markdown`,
-  `attachments`, `duplicates`, `mermaid`, `math`, `chart`.
+  `attachments`, `duplicates`, `mermaid`, `math`, `chart` (0.35.0 adds
+  `canvas`; the list is exactly seven, see the canvas words below).
 - The return value of `latex_to_mathml`: the keys `command` (the name of
   the first command or environment that stopped the render, `null` for
   the other reasons), `mathml`, `reason` and `state`.
@@ -779,3 +780,44 @@ kinds the other mermaid subsets carry (`mermaid_syntax_error` and
   `gather*`, `Vmatrix`, `smallmatrix`; see `docs/math.md`. The
   environments that stay outside (exactly six): `CD`, `alignat`,
   `alignat*`, `subequations`, `displaymath`, `math`.
+
+## Canvas words (0.35.0, closed sets)
+
+The `.canvas` files (JSON Canvas 1.0) draw under a closed subset; see
+`docs/canvas.md`.
+
+- The node types (exactly four): `text`, `file`, `link`, `group`.
+- The sides (exactly four): `top`, `right`, `bottom`, `left`; the ends
+  (exactly two): `none`, `arrow`.
+- The colors (exactly six, in order): `#D32F2F`, `#F57C00`, `#F9A825`,
+  `#388E3C`, `#0097A7`, `#7B1FA2` (a `#RGB`/`#RRGGBB` hex reads in
+  lowercase).
+- The error words (exactly nine, no SVG): `bad_json`, `bad_schema`,
+  `bad_node`, `duplicate_id`, `bad_edge`, `unknown_node`, `bad_color`,
+  `no_nodes`, `too_large`.
+- The notice words (exactly one, the draw continues): `file_missing`.
+- The finding kinds of `diagnose --checks canvas` (exactly two, the last
+  two of `FINDING_KINDS`): `canvas_invalid`, `canvas_file_missing`.
+- The input error words of the `canvas` command: `input_not_found`,
+  `not_a_directory`, `output_exists`, `unsupported_encoding`,
+  `too_large`, `unreadable`, `invalid_option`.
+- The limits: 500 nodes, 1000 arrows, an absolute coordinate up to
+  100000, a whole-canvas width and height up to 20000, and a `text`
+  field that reads up to 2000 characters (a longer text cuts at the
+  limit).
+- The fixed human words (Japanese and English, `--lang ja|en`): the
+  `aria-label` of the SVG (`キャンバス` / `Canvas`) and the one line
+  under a figure with notices (`見つからないファイル N 件` /
+  `N missing file(s)`).
+- The marker ids of the SVG: one per head color, numbered in the
+  document order (`arrow-1`, `arrow-2`, ...); the standalone `canvas`
+  SVG keeps `arrow` first (`arrow-2` follows when a second head color
+  rides).
+- The fixed classes of the SVG: `canvas-group`, `canvas-group-label`,
+  `canvas-node` (one group per node with `canvas-text`, `canvas-file`
+  or `canvas-link`), `canvas-broken`, `edge` (one path per edge) and
+  `edge-label`; the colors ride `currentColor` and the node colors, and
+  every coordinate carries one decimal.
+- The return values of `render_canvas`: the keys `svg`, `notices`,
+  `errors`, `nodes`, `edges` and `groups`; `list_canvases` answers the
+  rows of the `canvases` command.

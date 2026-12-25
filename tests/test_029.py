@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.34.0: the math conversion covers the wider
+"""Tests for Sieve Notes 0.35.0: the math conversion covers the wider
 closed command set (the fixed Unicode tables, the structures, the
 environments, the equation tag and the macro definitions), a failed
 conversion names its command, `diagnose --checks math` observes the
@@ -464,9 +464,10 @@ class T29_05_ReasonAndCommand(unittest.TestCase):
             ("unsupported_command", "unsupported_environment",
              "unbalanced", "empty", "macro_recursion"))
         self.assertEqual(MATH_FINDING_KINDS, ("math_not_rendered",))
+        # 0.35.0: the canvas check rides the diagnose checks
         self.assertEqual(DIAGNOSE_CHECKS,
                          ("markdown", "attachments", "duplicates",
-                          "mermaid", "math", "chart"))
+                          "mermaid", "math", "chart", "canvas"))
         self.assertEqual(len(MATH_FONT_COMMANDS), 7)
         self.assertEqual(len(MATH_ACCENT_COMMANDS), 7)
         self.assertEqual(len(MATH_STRUCTURE_COMMANDS), 30)

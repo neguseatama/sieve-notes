@@ -677,9 +677,10 @@ class TestVocabularyAndDistribution(unittest.TestCase):
     """The vocabulary words and the new options survive into the wheel."""
 
     def test_constants(self):
+        # 0.35.0: the canvas check rides the diagnose checks
         self.assertEqual(sieve_notes.DIAGNOSE_CHECKS,
                          ("markdown", "attachments", "duplicates",
-                          "mermaid", "math", "chart"))
+                          "mermaid", "math", "chart", "canvas"))
         self.assertEqual(sieve_notes.FINDING_KINDS, (
             "broken_link", "ambiguous_link", "fragment_missing",
             "orphan_note", "duplicate_name", "empty_note", "skipped_file",
@@ -690,7 +691,9 @@ class TestVocabularyAndDistribution(unittest.TestCase):
             "mermaid_syntax_error", "mermaid_unsupported",
             "math_not_rendered", "chart_syntax_error",
             "chart_unsupported", "search_invalid", "search_empty",
-            "view_invalid", "view_empty"))
+            "view_invalid", "view_empty",
+            # 0.35.0: the canvas findings ride the kinds
+            "canvas_invalid", "canvas_file_missing"))
 
     def test_target_functions_accept_aliases(self):
         for name in ("index_vault", "diagnose_vault", "graph_vault",
@@ -742,7 +745,7 @@ class TestVocabularyAndDistribution(unittest.TestCase):
                         capture_output=True, encoding="utf-8")
 
                 self.assertEqual(in_wheel_cli(
-                    ["--version"]).stdout, "sieve-notes 0.34.0\n")
+                    ["--version"]).stdout, "sieve-notes 0.35.0\n")
                 self.assertEqual(in_wheel_cli(["--self-check"]).stdout,
                                  "self-check ok\n")
                 sig = subprocess.run(
@@ -754,10 +757,11 @@ class TestVocabularyAndDistribution(unittest.TestCase):
                      " m.export_vault, m.export_slides)));"
                      "print(m.DIAGNOSE_CHECKS)"],
                     capture_output=True, encoding="utf-8")
+                # 0.35.0: the canvas check rides the diagnose checks
                 self.assertEqual(sig.stdout,
                                  "True\n('markdown', 'attachments', "
                                  "'duplicates', 'mermaid', 'math', "
-                                 "'chart')\n")
+                                 "'chart', 'canvas')\n")
                 with tempfile.TemporaryDirectory() as td:
                     v = Path(td) / "v"
                     write_vault(v, {"a.md": INDEX_MD,
@@ -815,13 +819,13 @@ class TestVocabularyAndDistribution(unittest.TestCase):
 
 class TestVersion(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(sieve_notes.__version__, "0.34.0")
+        self.assertEqual(sieve_notes.__version__, "0.35.0")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.34.0"', pyproject)
+        self.assertIn('version = "0.35.0"', pyproject)
         changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertTrue(changelog.startswith("## [0.34.0]"))
+        self.assertTrue(changelog.startswith("## [0.35.0]"))
         proc = run_cli(["--version"])
-        self.assertEqual(proc.stdout, "sieve-notes 0.34.0\n")
+        self.assertEqual(proc.stdout, "sieve-notes 0.35.0\n")
 
 
 if __name__ == "__main__":

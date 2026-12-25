@@ -684,10 +684,10 @@ class TestReleaseArtifacts(unittest.TestCase):
 
     def test_the_wheel_metadata_keeps_the_two_version_words(self):
         wheel_dir, _sdist_root = self._unpacked()
-        dist_info = list(wheel_dir.glob("sieve_notes-0.34.0.dist-info"))
+        dist_info = list(wheel_dir.glob("sieve_notes-0.35.0.dist-info"))
         self.assertEqual(len(dist_info), 1)
         meta = (dist_info[0] / "METADATA").read_text(encoding="utf-8")
-        self.assertIn("Version: 0.34.0", meta)
+        self.assertIn("Version: 0.35.0", meta)
 
 
 if __name__ == "__main__":
