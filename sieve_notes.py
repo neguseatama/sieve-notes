@@ -3483,7 +3483,8 @@ def _self_check():
                     (MATH_FORM_COMMANDS, 8),
                     (MATH_FENCE_COMMANDS, 8),
                     (MATH_REFUSED_COMMANDS, 13),
-                    (MATH_REFUSED_ENVS, 1),
+                    (MATH_REFUSED_ENVS, 6),
+                    (MATH_EQUATION_ENVS, 13),
                     (MATH_EXTRA_ENVS, 5),
                     (DIAGNOSE_CHECKS, 6)):
                 if len(words) != expected or len(set(words)) != expected:
@@ -3948,7 +3949,8 @@ def _self_check():
                     diag["counts"]["view_empty"] != 0:
                 return 1, "diagnose views"
             # ---- 0.34.0: the sequence diagrams, the mind maps and the
-            # timelines (the closed words and the design values)
+            # timelines (the closed words, the design values, the
+            # equation environments)
             for words, expected in (
                     (SEQUENCE_ERROR_WORDS, 4),
                     (SEQUENCE_NOTICE_WORDS, 5),
@@ -3956,7 +3958,9 @@ def _self_check():
                     (MINDMAP_NOTICE_WORDS, 3),
                     (TIMELINE_ERROR_WORDS, 5),
                     (TIMELINE_NOTICE_WORDS, 2),
-                    (MERMAID_DIAGRAM_TYPE_WORDS, 12)):
+                    (MERMAID_DIAGRAM_TYPE_WORDS, 12),
+                    (MATH_EQUATION_ENVS, 13),
+                    (MATH_REFUSED_ENVS, 6)):
                 if len(words) != expected or len(set(words)) != expected:
                     return 1, f"vocabulary {words[0]}"
             seq_code = ("sequenceDiagram\n"
@@ -4079,6 +4083,49 @@ def _self_check():
             if sec["errors"] or sec["sections"] != 1 or \
                     'class="timeline-section"' not in sec["svg"]:
                 return 1, "timeline section"
+            # the equation environments ride the forms the table
+            # environments carry (the annotation keeps the input, so
+            # the comparison stops before it)
+            for new_latex, ref_latex in (
+                    (r"\begin{align}a&=b\\c&=d\end{align}",
+                     r"\begin{aligned}a&=b\\c&=d\end{aligned}"),
+                    (r"\begin{align*}a&=b\end{align*}",
+                     r"\begin{aligned}a&=b\end{aligned}"),
+                    (r"\begin{flalign}a&=b\end{flalign}",
+                     r"\begin{aligned}a&=b\end{aligned}"),
+                    (r"\begin{eqnarray}a&=b\end{eqnarray}",
+                     r"\begin{aligned}a&=b\end{aligned}"),
+                    (r"\begin{gather*}x\\y\end{gather*}",
+                     r"\begin{gather}x\\y\end{gather}"),
+                    (r"\begin{multline}x\\y\end{multline}",
+                     r"\begin{gather}x\\y\end{gather}"),
+                    (r"\begin{smallmatrix}a&b\end{smallmatrix}",
+                     r"\begin{matrix}a&b\end{matrix}")):
+                drawn = latex_to_mathml(new_latex)["mathml"]
+                base = latex_to_mathml(ref_latex)["mathml"]
+                if not drawn or \
+                        drawn.split("<annotation encoding")[0] != \
+                        base.split("<annotation encoding")[0]:
+                    return 1, f"math env {new_latex[:16]}"
+            double = latex_to_mathml(
+                r"\begin{Vmatrix}a\end{Vmatrix}")["mathml"]
+            single = latex_to_mathml(
+                r"\begin{vmatrix}a\end{vmatrix}")["mathml"]
+            if "\u2016" not in double or \
+                    double.split("<annotation encoding")[0] != \
+                    single.split("<annotation encoding")[0].replace(
+                        "|", "\u2016"):
+                return 1, "math env Vmatrix"
+            if latex_to_mathml(
+                    r"\begin{equation}E=mc^2\end{equation}"
+                    )["state"] != "rendered" or \
+                    latex_to_mathml(
+                        r"\begin{alignat}{2}a&=b\end{alignat}"
+                        )["reason"] != "unsupported_environment" or \
+                    latex_to_mathml(
+                        r"\begin{math}a\end{math}"
+                        )["reason"] != "unsupported_environment":
+                return 1, "math env equation"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -19044,7 +19091,14 @@ _LATEX_MATHBB = {"C": "\u2102", "H": "\u210d", "N": "\u2115", "P": "\u2119",
 _LATEX_ENVS = frozenset([
     "matrix", "pmatrix", "bmatrix", "vmatrix", "cases", "aligned",
     # 0.29.0: the wider environments
-    "array", "split", "gather", "gathered", "Bmatrix"])
+    "array", "split", "gather", "gathered", "Bmatrix",
+    # 0.34.0: the equation environments (the align family rides the
+    # aligned table, the equation body rides as one expression, the
+    # multline and the gather* ride the gather table) and the two
+    # matrix forms
+    "align", "align*", "flalign", "flalign*", "eqnarray", "eqnarray*",
+    "equation", "equation*", "multline", "multline*", "gather*",
+    "Vmatrix", "smallmatrix"])
 _LATEX_FENCE = {
     "(": "(", ")": ")", "[": "[", "]": "]",
     "\\{": "{", "\\}": "}", "|": "|", "\\|": "\u2016",
@@ -19095,8 +19149,21 @@ MATH_FENCE_COMMANDS = ("langle", "rangle", "lfloor", "rfloor",
 MATH_REFUSED_COMMANDS = ("color", "textcolor", "colorbox", "href", "url",
                          "cancel", "bcancel", "sout", "boxed", "fbox",
                          "includegraphics", "verb", "require")
-MATH_REFUSED_ENVS = ("CD",)
+# 0.34.0: the environments the equation family refuses (the closed list
+# keeps them outside the drawn set; they answer
+# `unsupported_environment` as they did)
+MATH_REFUSED_ENVS = ("CD", "alignat", "alignat*", "subequations",
+                     "displaymath", "math")
 MATH_EXTRA_ENVS = ("array", "split", "gather", "gathered", "Bmatrix")
+# 0.34.0: the equation environments the render draws now (the closed
+# list the docs carry: the align family rides the aligned table, the
+# equation body rides as one expression, the multline and the gather*
+# ride the gather table, the smallmatrix rides the matrix and the
+# Vmatrix the vmatrix with the double bars)
+MATH_EQUATION_ENVS = ("align", "align*", "flalign", "flalign*",
+                      "eqnarray", "eqnarray*", "equation", "equation*",
+                      "multline", "multline*", "gather*", "Vmatrix",
+                      "smallmatrix")
 MATH_FINDING_KINDS = ("math_not_rendered",)
 # the fixed letter tables of the mathematical alphanumerics (the blocks
 # the font commands map onto; the letterlike exceptions ride the same
@@ -20080,6 +20147,11 @@ class _LatexParser:
                 self.p += 1
             if self.p < self.n:
                 self.p += 1
+        # 0.34.0: the equation body rides as one expression (no table,
+        # no row or cell split)
+        if env in ("equation", "equation*"):
+            return "".join(_LatexParser(body, self.macros,
+                                        self.macro_stack).parse())
         rows = []
         cur = []
         db = 0
@@ -20129,10 +20201,24 @@ class _LatexParser:
             return '<mrow><mo fence="true" stretchy="true">|</mo>%s<mo fence="true" stretchy="true">|</mo></mrow>' % mt
         if env == "cases":
             return '<mrow><mo fence="true" stretchy="true">{</mo><mtable columnalign="left">%s</mtable></mrow>' % "".join(table_rows)
-        if env in ("aligned", "split"):
+        if env in ("aligned", "split", "align", "align*", "flalign",
+                   "flalign*", "eqnarray", "eqnarray*"):
+            # 0.34.0: the align family rides the aligned table (the
+            # right and the left columns alternate)
             return '<mrow><mtable columnalign="right left">%s</mtable></mrow>' % "".join(table_rows)
-        if env in ("gather", "gathered"):
+        if env in ("gather", "gathered", "multline", "multline*",
+                   "gather*"):
+            # 0.34.0: the multline and the gather* ride the gather table
+            # (one centered column)
             return '<mrow><mtable columnalign="center">%s</mtable></mrow>' % "".join(table_rows)
+        if env == "smallmatrix":
+            # 0.34.0: the small matrix rides the plain matrix table
+            return mt
+        if env == "Vmatrix":
+            # 0.34.0: the double bars ride the vmatrix form
+            return ('<mrow><mo fence="true" stretchy="true">\u2016</mo>'
+                    '%s<mo fence="true" stretchy="true">\u2016</mo></mrow>'
+                    % mt)
         raise _LatexError("unsupported_environment", env)
 
     def _parse_left(self):
