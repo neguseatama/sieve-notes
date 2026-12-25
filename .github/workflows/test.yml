@@ -136,6 +136,14 @@ jobs:
             "$RUNNER_TEMP/wheel-diagrams2/tests/fixtures/"
           cd "$RUNNER_TEMP/wheel-diagrams2"
           "$GITHUB_WORKSPACE/.fresh-venv/bin/python" -m unittest test_034 -v
+      - name: wheel feature check (the canvas command runs from the installed wheel)
+        run: |
+          mkdir -p "$RUNNER_TEMP/wheel-canvas/tests/fixtures"
+          cp tests/test_035.py "$RUNNER_TEMP/wheel-canvas/test_035.py"
+          cp tests/fixtures/canvas_035.json \
+            "$RUNNER_TEMP/wheel-canvas/tests/fixtures/"
+          cd "$RUNNER_TEMP/wheel-canvas"
+          "$GITHUB_WORKSPACE/.fresh-venv/bin/python" -m unittest test_035 -v
       - name: wheel feature check (the saved searches run from the installed wheel)
         run: |
           mkdir -p "$RUNNER_TEMP/wheel-searches/examples/vault_searches/.sieve-notes"
