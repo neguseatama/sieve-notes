@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.33.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.34.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -175,7 +175,7 @@ from fractions import Fraction
 from math import ceil, cos, floor, isqrt, radians, sin
 from pathlib import Path
 
-__version__ = "0.33.0"
+__version__ = "0.34.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -3393,7 +3393,7 @@ def _self_check():
                     (MERMAID_FINDING_KINDS, 2),
                     (DIAGRAM_INPUT_WORDS, 8),
                     (MERMAID_LANGS, 2),
-                    (MERMAID_DIAGRAM_TYPE_WORDS, 15)):
+                    (MERMAID_DIAGRAM_TYPE_WORDS, 12)):
                 if len(words) != expected or len(set(words)) != expected:
                     return 1, f"vocabulary {words[0]}"
             for word_key, words in MERMAID_WORDS.items():
@@ -3432,7 +3432,9 @@ def _self_check():
             for broken_code, word in (
                     ("flowchart LR\nA -->\n", "bad_edge"),
                     ("A --> B\n", "missing_header"),
-                    ("sequenceDiagram\nA->>B: hi\n",
+                    # 0.34.0: the sequence diagram draws now, so the
+                    # header check rides the class diagram
+                    ("classDiagram\nA : b\n",
                      "unsupported_diagram_type"),
                     ("flowchart LR\nA[開く\n", "unclosed_label")):
                 failed = render_mermaid(broken_code)
@@ -3945,6 +3947,138 @@ def _self_check():
             if diag["counts"]["view_invalid"] != 1 or \
                     diag["counts"]["view_empty"] != 0:
                 return 1, "diagnose views"
+            # ---- 0.34.0: the sequence diagrams, the mind maps and the
+            # timelines (the closed words and the design values)
+            for words, expected in (
+                    (SEQUENCE_ERROR_WORDS, 4),
+                    (SEQUENCE_NOTICE_WORDS, 5),
+                    (MINDMAP_ERROR_WORDS, 5),
+                    (MINDMAP_NOTICE_WORDS, 3),
+                    (TIMELINE_ERROR_WORDS, 5),
+                    (TIMELINE_NOTICE_WORDS, 2),
+                    (MERMAID_DIAGRAM_TYPE_WORDS, 12)):
+                if len(words) != expected or len(set(words)) != expected:
+                    return 1, f"vocabulary {words[0]}"
+            seq_code = ("sequenceDiagram\n"
+                        "participant U as 利用者\n"
+                        "participant S as サーバー\n"
+                        "U->>S: 要求\n"
+                        "S-->>U: 応答\n")
+            seq = render_mermaid(seq_code)
+            if seq["errors"] or seq["notices"] or \
+                    seq["participants"] != 2 or seq["messages"] != 2 or \
+                    seq["svg"] != render_mermaid(seq_code)["svg"]:
+                return 1, "sequence design"
+            ssvg = seq["svg"]
+            if 'viewBox="0.0 0.0 217.0 172.0"' not in ssvg or \
+                    ssvg.count('class="lifeline"') != 2 or \
+                    '<line class="lifeline" x1="45.0" y1="52.0"' \
+                    not in ssvg or \
+                    '<line class="lifeline" x1="165.0" y1="52.0"' \
+                    not in ssvg or \
+                    'y1="52.0" x2="165.0" y2="164.0"' not in ssvg or \
+                    '<g class="node">' not in ssvg or \
+                    'width="74.0" height="44.0"' not in ssvg or \
+                    'width="88.0" height="44.0"' not in ssvg or \
+                    'd="M45.0 92.0 L165.0 92.0"' not in ssvg or \
+                    'd="M165.0 132.0 L45.0 132.0"' not in ssvg or \
+                    'y="84.0"' not in ssvg or \
+                    'y="124.0"' not in ssvg or \
+                    '>要求<' not in ssvg or \
+                    'aria-label="シーケンス図"' not in ssvg:
+                return 1, "sequence geometry"
+            wide = render_mermaid(
+                "sequenceDiagram\nparticipant A as 太い名前の参加者\n"
+                "participant B as B\n"
+                "A->>B: とても長いメッセージの文は入りきらないので"
+                "間隔が広がる\n")
+            if wide["errors"] or 'x1="80.0"' not in wide["svg"] or \
+                    'x1="490.0"' not in wide["svg"]:
+                return 1, "sequence widen"
+            if 'aria-label="Sequence diagram"' not in \
+                    render_mermaid(seq_code, lang="en")["svg"]:
+                return 1, "sequence aria"
+            flat = render_mermaid("sequenceDiagram\nloop 毎回\n"
+                                  "U->>S: 要求\nend\n")
+            if flat["errors"] or \
+                    [(n["kind"], n["line"]) for n in flat["notices"]] != \
+                    [("unsupported_subgraph", 2),
+                     ("unsupported_subgraph", 4)] or \
+                    flat["messages"] != 1:
+                return 1, "sequence notices"
+            for broken_code, word in (
+                    ("sequenceDiagram\nU=>>S: x\n", "bad_message"),
+                    ("sequenceDiagram\nparticipant\n", "bad_participant"),
+                    ("sequenceDiagram\nU->>U: 自分\n", None),
+                    ("sequenceDiagram\nU-xS: 失敗\n", None),
+                    ("sequenceDiagram\nautonumber\n", None)):
+                mark = render_mermaid(broken_code)
+                if word is None:
+                    if mark["errors"] or not mark["notices"]:
+                        return 1, f"sequence notice {broken_code[15:25]}"
+                elif mark["svg"] is not None or \
+                        mark["errors"][0]["word"] != word:
+                    return 1, f"sequence {word}"
+            mind_code = ("mindmap\n  root((計画))\n    設計\n      画面\n"
+                         "      API\n    実装\n")
+            mind = render_mermaid(mind_code)
+            if mind["errors"] or mind["nodes"] != 5 or \
+                    mind["depth"] != 3 or \
+                    [(n["kind"], n["line"]) for n in mind["notices"]] != \
+                    [("unsupported_shape", 2)] or \
+                    mind["svg"] != render_mermaid(mind_code)["svg"]:
+                return 1, "mindmap design"
+            msvg = mind["svg"]
+            if 'viewBox="0.0 0.0 308.0 180.0"' not in msvg or \
+                    msvg.count('class="node mindmap-root"') != 1 or \
+                    'stroke-width="2"' not in msvg or \
+                    msvg.count('<path class="edge"') != 4 or \
+                    'width="56.0"' not in msvg or \
+                    '<rect x="124.0" y="38.0" width="60.0"' not in msvg or \
+                    'aria-label="マインドマップ"' not in msvg:
+                return 1, "mindmap geometry"
+            for broken_code, word, line_no in (
+                    ("mindmap\n  A\n  B\n", "multiple_roots", 3),
+                    ("mindmap\n\ta\n  b\n", "bad_indent", 2),
+                    ("mindmap\n    a\n        b\n      c\n",
+                     "bad_indent", 4),
+                    ("mindmap\n  a[\n", "bad_node", 2)):
+                failed = render_mermaid(broken_code)
+                if failed["svg"] is not None or \
+                        failed["errors"][0]["word"] != word or \
+                        failed["errors"][0]["line"] != line_no:
+                    return 1, f"mindmap {word}"
+            time_code = ("timeline\n  title 沿革\n  2026 : 設計\n"
+                         "  2027 : 実装 : 公開\n")
+            time = render_mermaid(time_code)
+            if time["errors"] or time["notices"] or \
+                    time["sections"] != 0 or time["periods"] != 2 or \
+                    time["events"] != 3 or \
+                    time["svg"] != render_mermaid(time_code)["svg"]:
+                return 1, "timeline design"
+            tsvg = time["svg"]
+            if 'viewBox="0.0 0.0 160.0 216.0"' not in tsvg or \
+                    tsvg.count('class="node event"') != 3 or \
+                    tsvg.count('class="timeline-axis"') != 1 or \
+                    '<line class="timeline-axis" x1="8.0" y1="66.0"' \
+                    not in tsvg or \
+                    '<rect x="88.0" y="104.0" width="64.0"' not in tsvg or \
+                    '<rect x="88.0" y="164.0" width="64.0"' not in tsvg or \
+                    'aria-label="年表 沿革"' not in tsvg:
+                return 1, "timeline geometry"
+            for broken_code, word in (
+                    ("timeline\n: 設計\n", "bad_period"),
+                    ("timeline\n2026 :\n", "bad_event"),
+                    ("timeline\nsection\n", "bad_section")):
+                failed = render_mermaid(broken_code)
+                if failed["svg"] is not None or \
+                        failed["errors"][0]["word"] != word:
+                    return 1, f"timeline {word}"
+            sec = render_mermaid("timeline\nsection 時代\n"
+                                 "2026 : 設計\n2027 : 公開\n")
+            if sec["errors"] or sec["sections"] != 1 or \
+                    'class="timeline-section"' not in sec["svg"]:
+                return 1, "timeline section"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -5328,10 +5462,11 @@ MERMAID_NODE_SHAPES = ("square", "round", "stadium", "diamond", "circle")
 MERMAID_LINK_STYLES = ("solid", "dotted", "thick")
 # the diagram type words the subset does not carry (the header check;
 # the state diagrams and the pie charts ride their own subsets since
-# 0.30.0)
+# 0.30.0, the sequence diagrams, the mind maps and the timelines since
+# 0.34.0)
 MERMAID_DIAGRAM_TYPE_WORDS = (
-    "sequenceDiagram", "classDiagram",
-    "journey", "mindmap", "timeline",
+    "classDiagram",
+    "journey",
     "zenuml", "sankey", "xychart", "quadrantChart", "requirementDiagram",
     "gitGraph", "block-beta", "flowchart-v2", "C4Context", "C4Container",
 )
@@ -5361,6 +5496,11 @@ MERMAID_WORDS = {
              "and %d edges"},
     "aria-gantt": {"ja": "ガントチャート", "en": "Gantt chart"},
     "aria-er": {"ja": "ER図", "en": "ER diagram"},
+    # 0.34.0: the three new subsets (the title follows when the code
+    # carries one)
+    "aria-sequence": {"ja": "シーケンス図", "en": "Sequence diagram"},
+    "aria-mindmap": {"ja": "マインドマップ", "en": "Mind map"},
+    "aria-timeline": {"ja": "年表", "en": "Timeline"},
     "note": {"ja": "%d 行は描いていません", "en": "%d line(s) are not drawn"},
 }
 MERMAID_LANGS = ("ja", "en")
@@ -5839,22 +5979,27 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
 
     The flowcharts keep the subset of 0.28.0; since 0.30.0 the state
     diagrams (`stateDiagram`, `stateDiagram-v2`) and the pie charts
-    (`pie`) ride their own subsets through the same engine, and since
+    (`pie`) ride their own subsets through the same engine, since
     0.31.0 the gantt charts (`gantt`) and the ER diagrams (`erDiagram`)
-    do too.
+    do too, and since 0.34.0 the sequence diagrams (`sequenceDiagram`),
+    the mind maps (`mindmap`) and the timelines (`timeline`) do.
 
     Returns {"svg", "notices", "errors", "nodes", "edges"} for the
     flowcharts and the state diagrams, {"svg", "notices", "errors",
     "series", "points"} for the pie charts, {"svg", "notices", "errors",
-    "sections", "tasks"} for the gantt charts and {"svg", "notices",
-    "errors", "entities", "relations"} for the ER diagrams: the `svg` is
-    None when an error word stopped the render, `notices` and `errors`
-    carry the closed words with the 1-based line inside the code, and
-    the counts ride the keys of the shape.  `lang` is `ja` or `en` and
-    picks the fixed words of the SVG label.  `marker_id` names the arrow
-    marker the SVG defines and references (the exports pass the
-    per-document number, the standalone SVG keeps the default; the
-    gantt and the ER diagrams carry no marker, so the SVG keeps no
+    "sections", "tasks"} for the gantt charts, {"svg", "notices",
+    "errors", "entities", "relations"} for the ER diagrams, {"svg",
+    "notices", "errors", "participants", "messages"} for the sequence
+    diagrams, {"svg", "notices", "errors", "nodes", "depth"} for the
+    mind maps and {"svg", "notices", "errors", "sections", "periods",
+    "events"} for the timelines: the `svg` is None when an error word
+    stopped the render, `notices` and `errors` carry the closed words
+    with the 1-based line inside the code, and the counts ride the keys
+    of the shape.  `lang` is `ja` or `en` and picks the fixed words of
+    the SVG label.  `marker_id` names the arrow marker the SVG defines
+    and references (the exports pass the per-document number, the
+    standalone SVG keeps the default; the gantt, the ER diagrams, the
+    mind maps and the timelines carry no marker, so the SVG keeps no
     `id`)."""
     if lang not in MERMAID_LANGS:
         raise ValueError("unknown language")
@@ -5884,6 +6029,33 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
                   "relations": len(st.edges)}
         if not st.errors:
             result["svg"] = _er_svg(st, lang, marker_id)
+        return result
+    if word == "sequenceDiagram":
+        st = _sequence_parse(text)
+        result = {"svg": None, "notices": st.notices,
+                  "errors": st.errors, "participants": len(st.people),
+                  "messages": len(st.messages)}
+        if not st.errors:
+            result["svg"] = _sequence_svg(st, lang, marker_id)
+        return result
+    if word == "mindmap":
+        st = _mindmap_parse(text)
+        result = {"svg": None, "notices": st.notices,
+                  "errors": st.errors, "nodes": len(st.nodes),
+                  "depth": max((node["depth"] for node in st.nodes),
+                               default=0) + 1 if st.nodes else 0}
+        if not st.errors:
+            result["svg"] = _mindmap_svg(st, lang)
+        return result
+    if word == "timeline":
+        st = _timeline_parse(text)
+        result = {"svg": None, "notices": st.notices,
+                  "errors": st.errors, "sections": len(st.runs),
+                  "periods": len(st.periods),
+                  "events": sum(len(period["events"])
+                                for period in st.periods)}
+        if not st.errors:
+            result["svg"] = _timeline_svg(st, lang)
         return result
     if word not in ("flowchart", "graph"):
         reason = ("unsupported_diagram_type"
@@ -8358,6 +8530,825 @@ def _chart_check_findings(note):
     return out
 
 
+# ----------------------- 0.34.0: the sequence diagrams, the mind maps
+# and the timelines of the mermaid fence
+#
+# Three more closed subsets of the ` ```mermaid ` fence.  The
+# `sequenceDiagram` header draws the participant boxes on top, the
+# lifelines and the messages between them; the `mindmap` header draws
+# the indentation tree with the root on the left; the `timeline` header
+# draws one column per period with the event boxes under it.  All three
+# keep the fixed width table, `currentColor`, the closed words and the
+# one-decimal coordinates, and none carries a script, a `foreignObject`,
+# an external reference, a timestamp, randomness or a bare `id`.  See
+# docs/diagrams.md.
+
+SEQUENCE_ERROR_WORDS = ("missing_header", "bad_participant",
+                        "bad_message", "too_large")
+SEQUENCE_NOTICE_WORDS = ("unsupported_arrow", "unsupported_subgraph",
+                         "unsupported_directive", "unsupported_style",
+                         "self_loop_skipped")
+SEQUENCE_LIMIT_PARTICIPANTS = 20
+SEQUENCE_LIMIT_MESSAGES = 200
+SEQUENCE_LIMIT_TEXT = MERMAID_LIMIT_TEXT  # one message text or name
+SEQUENCE_BOX_PAD_X = MERMAID_BOX_PAD_X    # one side of a box
+SEQUENCE_BOX_PAD_Y = MERMAID_BOX_PAD_Y    # one side of a box
+SEQUENCE_GAP_EXTRA = 24.0    # the room the two boxes add to one gap
+SEQUENCE_GAP_MIN = 120.0     # the smallest room between two lifelines
+SEQUENCE_MESSAGE_STEP = 40.0 # the room between two messages
+SEQUENCE_LABEL_LIFT = 8.0    # the label rides this above the line
+SEQUENCE_LIFELINE_TAIL = 32.0  # the lifeline runs this past the last line
+SEQUENCE_TITLE_H = 36.0      # the height of one title line
+SEQUENCE_ARROWS = ("->>", "-->>", "->", "-->")
+SEQUENCE_UNSUPPORTED_ARROWS = ("-x", "-)", "--x", "--)", "<<->>")
+SEQUENCE_SUBGRAPH_HEADS = ("loop", "alt", "else", "opt", "par", "and",
+                           "critical", "option", "break", "rect", "box",
+                           "end")
+SEQUENCE_DIRECTIVE_HEADS = ("activate", "deactivate", "autonumber",
+                            "links", "link", "create", "destroy", "Note")
+SEQUENCE_STYLE_HEADS = ("classDef", "class", "style")
+_SEQUENCE_ID_RE = re.compile(r"[A-Za-z0-9_]+")
+_SEQUENCE_PART_RE = re.compile(
+    r"^(participant|actor)\s+([A-Za-z0-9_]+)(?:\s+as\s+(.+))?$")
+# one message line: the sender, one arrow of the closed nine, an
+# optional `+`/`-` activation mark and the receiver (the alternation
+# runs longest first; the `)` of the two open arrows stays literal)
+_SEQUENCE_MSG_RE = re.compile(
+    r"^(?P<src>[A-Za-z0-9_]+)\s*"
+    r"(?P<arr><<->>|-->>|->>|-->|--x|--\)|->|-x|-\))"
+    r"\s*(?P<mark>[+-]?)\s*(?P<dst>[A-Za-z0-9_]+)$")
+
+
+class _SequenceParse:
+    """The mutable state of one sequence diagram parse."""
+
+    def __init__(self):
+        self.order = []     # the participant ids in the order they ride
+        self.people = {}    # id -> {"name": text, "actor": bool}
+        self.messages = []  # {"src", "dst", "style", "arrow", "text"}
+        self.title = ""
+        self.notices = []
+        self.errors = []
+        self.noticed = set()
+
+    def notice(self, kind, line):
+        if (kind, line) not in self.noticed:
+            self.noticed.add((kind, line))
+            self.notices.append({"kind": kind, "line": line})
+
+    def error(self, word, line):
+        if not self.errors:
+            self.errors.append({"word": word, "line": line})
+
+    def participant(self, pid, name, actor, line):
+        """Define one participant (the later explicit definition wins;
+        a first appearance registers at the end)."""
+        if pid in self.people:
+            self.people[pid] = {"name": name, "actor": actor}
+            return True
+        if len(self.people) >= SEQUENCE_LIMIT_PARTICIPANTS:
+            self.error("too_large", line)
+            return False
+        self.order.append(pid)
+        self.people[pid] = {"name": name, "actor": actor}
+        return True
+
+    def message(self, src, dst, style, arrow, text, line):
+        if src == dst:
+            self.notice("self_loop_skipped", line)
+            return True
+        if len(self.messages) >= SEQUENCE_LIMIT_MESSAGES:
+            self.error("too_large", line)
+            return False
+        self.messages.append({"src": src, "dst": dst, "style": style,
+                              "arrow": arrow, "text": text})
+        return True
+
+
+def _sequence_name(st, pid):
+    """The display name of one participant (the id when it never rode
+    an explicit definition)."""
+    return st.people[pid]["name"]
+
+
+def _sequence_message_line(st, line, idx):
+    """One message line (or the `bad_message` error): the sender, the
+    arrow, the receiver and the text after the first colon.  A `+`/`-`
+    mark before the receiver rides out with a notice; an arrow outside
+    the four draws as `->>` with a notice."""
+    left, colon, text = line.partition(":")
+    left = left.strip()
+    text = text.strip() if colon else ""
+    if len(text) > SEQUENCE_LIMIT_TEXT:
+        st.error("too_large", idx)
+        return
+    m = _SEQUENCE_MSG_RE.match(left)
+    if m is None:
+        st.error("bad_message", idx)
+        return
+    src = m.group("src")
+    dst = m.group("dst")
+    mark = m.group("mark") or None
+    arrow_text = m.group("arr")
+    if arrow_text in SEQUENCE_UNSUPPORTED_ARROWS:
+        st.notice("unsupported_arrow", idx)
+        arrow = "->>"
+    else:
+        arrow = arrow_text
+    if mark is not None:
+        st.notice("unsupported_directive", idx)
+    if len(st.people) + (0 if src in st.people else 1) + \
+            (0 if dst in st.people else 1) > SEQUENCE_LIMIT_PARTICIPANTS:
+        st.error("too_large", idx)
+        return
+    # the first appearance in a message registers the participant (the
+    # display name stays the id; an explicit definition never loses it)
+    if src not in st.people and not st.participant(src, src, False, idx):
+        return
+    if dst not in st.people and not st.participant(dst, dst, False, idx):
+        return
+    # the dotted arrows ride the second dash, the arrowheads the second
+    # `>` (the `->>` and the `-->>` carry one, the `->` and the `-->`
+    # keep the plain line)
+    style = "dotted" if arrow.startswith("--") else "solid"
+    tip = arrow.endswith(">>")
+    st.message(src, dst, style, tip, text, idx)
+
+
+def _sequence_parse(text):
+    """Parse one sequence diagram code text under the closed subset.
+
+    Returns the state: the participant order, the display names, the
+    messages, the title, the notices and the first fatal error.  The
+    fatal error stops the walk; the notices ride."""
+    st = _SequenceParse()
+    lines = _normalize_text(text).split("\n")
+    started = False
+    for idx, raw in enumerate(lines, 1):
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("%%"):
+            if line.startswith("%%{"):
+                st.notice("unsupported_directive", idx)
+            continue
+        if not started:
+            if line == "sequenceDiagram":
+                started = True
+                continue
+            head = line.split(None, 1)[0]
+            if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
+                    ("flowchart", "graph", "pie", "stateDiagram",
+                     "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
+                     "timeline", "sequenceDiagram"):
+                st.error("unsupported_diagram_type", idx)
+            else:
+                st.error("missing_header", idx)
+            return st
+        head = line.split(None, 1)[0]
+        if head == "title":
+            st.title = line[5:].strip()
+            if len(st.title) > SEQUENCE_LIMIT_TEXT:
+                st.error("too_large", idx)
+                return st
+            continue
+        if head in ("participant", "actor"):
+            m = _SEQUENCE_PART_RE.match(line)
+            if m is None:
+                st.error("bad_participant", idx)
+                return st
+            name = m.group(3).strip() if m.group(3) else m.group(2)
+            if not name:
+                st.error("bad_participant", idx)
+                return st
+            if len(name) > SEQUENCE_LIMIT_TEXT:
+                st.error("too_large", idx)
+                return st
+            if not st.participant(m.group(2), name,
+                                  m.group(1) == "actor", idx):
+                return st
+            continue
+        if head in SEQUENCE_SUBGRAPH_HEADS:
+            st.notice("unsupported_subgraph", idx)
+            continue
+        if head in SEQUENCE_DIRECTIVE_HEADS:
+            st.notice("unsupported_directive", idx)
+            continue
+        if head in SEQUENCE_STYLE_HEADS:
+            st.notice("unsupported_style", idx)
+            continue
+        _sequence_message_line(st, line, idx)
+        if st.errors:
+            return st
+    if not started:
+        st.error("missing_header", 1)
+    return st
+
+
+def _sequence_layout(st):
+    """The placement of one parsed sequence diagram: the participant
+    boxes on top, the lifelines under them, the messages between the
+    lifelines (the messages that do not fit widen the rightmost gap of
+    their interval).  Returns (xs, widths, box_h, ys, canvas_w,
+    canvas_h)."""
+    margin = float(MERMAID_CANVAS_MARGIN)
+    widths = [float(_mermaid_text_width([_sequence_name(st, pid)]))
+              + 2 * SEQUENCE_BOX_PAD_X for pid in st.order]
+    # the names ride one line, so every box rides the height 44
+    box_h = float(MERMAID_TEXT_LINE + 2 * SEQUENCE_BOX_PAD_Y)
+    top = margin + (SEQUENCE_TITLE_H if st.title else 0.0)
+    # the lifeline of the first participant and the gaps between the
+    # neighbours
+    if not st.order:
+        return ([], widths, box_h, [], 2 * margin, 2 * margin)
+    xs = [margin + widths[0] / 2.0]
+    gaps = []
+    for i in range(len(st.order) - 1):
+        gaps.append(max((widths[i] + widths[i + 1]) / 2.0
+                        + SEQUENCE_GAP_EXTRA, SEQUENCE_GAP_MIN))
+        xs.append(xs[-1] + gaps[-1])
+    # the messages that do not fit widen the rightmost gap of their
+    # interval; the check runs over the fewest intervals first, ties in
+    # the written order
+    index = {pid: i for i, pid in enumerate(st.order)}
+    plan = []
+    for i, msg in enumerate(st.messages):
+        a, b = index[msg["src"]], index[msg["dst"]]
+        plan.append((abs(a - b) - 1, i))
+    plan.sort()
+    for _between, i in plan:
+        msg = st.messages[i]
+        a, b = index[msg["src"]], index[msg["dst"]]
+        text = _mermaid_text_width([msg["text"]]) \
+            if msg["text"] else 0
+        want = float(text) + 2 * SEQUENCE_BOX_PAD_X
+        span = abs(xs[b] - xs[a])
+        if span < want:
+            high = max(a, b)
+            gaps[high - 1] += want - span
+            xs = [xs[0]]
+            for j in range(len(st.order) - 1):
+                xs.append(xs[-1] + gaps[j])
+    ys = [top + box_h + SEQUENCE_MESSAGE_STEP * (k + 1)
+          for k in range(len(st.messages))]
+    bottom = top + box_h
+    if ys:
+        bottom = ys[-1] + SEQUENCE_LIFELINE_TAIL
+    canvas_w = xs[-1] + widths[-1] / 2.0 + margin
+    canvas_h = bottom + margin
+    return (xs, widths, box_h, ys, canvas_w, canvas_h)
+
+
+def _sequence_svg(st, lang, marker_id="arrow"):
+    """The deterministic SVG of one parsed sequence diagram (the fixed
+    classes `node`, `actor`, `lifeline`, `edge`, `edge-label` and
+    `diagram-title`; the arrowhead rides the `<marker>` of 0.29.0)."""
+    xs, widths, box_h, ys, canvas_w, canvas_h = _sequence_layout(st)
+    margin = float(MERMAID_CANVAS_MARGIN)
+    top = margin + (SEQUENCE_TITLE_H if st.title else 0.0)
+    lifeline_bottom = ys[-1] + SEQUENCE_LIFELINE_TAIL if ys \
+        else top + box_h
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(canvas_w), _m1(canvas_h), _m1(canvas_w), _m1(canvas_h),
+              _html_escape(_mermaid_aria_word("aria-sequence", st, lang),
+                           with_quote=True))]
+    out.append("<defs>")
+    out.append('<marker id="%s" viewBox="0.0 0.0 8.0 8.0" refX="8.0" '
+               'refY="4.0" markerWidth="8.0" markerHeight="8.0" '
+               'orient="auto">'
+               '<path d="M0.0 0.0 L8.0 4.0 L0.0 8.0 Z" '
+               'fill="currentColor"/></marker>'
+               % _html_escape(marker_id, with_quote=True))
+    out.append("</defs>")
+    if st.title:
+        out.append(_mermaid_text_element([st.title], canvas_w / 2.0,
+                                         margin + SEQUENCE_TITLE_H / 2.0,
+                                         "diagram-title"))
+    for x in xs:
+        out.append('<line class="lifeline" x1="%s" y1="%s" x2="%s" '
+                   'y2="%s" stroke="currentColor" '
+                   'stroke-dasharray="6 4"/>'
+                   % (_m1(x), _m1(top + box_h), _m1(x),
+                      _m1(lifeline_bottom)))
+    for msg, y in zip(st.messages, ys):
+        x1 = xs[st.order.index(msg["src"])]
+        x2 = xs[st.order.index(msg["dst"])]
+        attrs = ['<path class="edge" d="M%s %s L%s %s" fill="none" '
+                 'stroke="currentColor"' % (_m1(x1), _m1(y), _m1(x2),
+                                            _m1(y))]
+        if msg["style"] == "dotted":
+            attrs.append(' stroke-dasharray="6 4"')
+        if msg["arrow"]:
+            attrs.append(' marker-end="url(#%s)"'
+                         % _html_escape(marker_id, with_quote=True))
+        out.append("".join(attrs) + "/>")
+        if msg["text"]:
+            mid = (x1 + x2) / 2.0
+            out.append(_mermaid_text_element([msg["text"]], mid,
+                                             y - SEQUENCE_LABEL_LIFT - 5.0,
+                                             "edge-label"))
+    for pid, x, w in zip(st.order, xs, widths):
+        person = st.people[pid]
+        out.append('<g class="%s">' % ("node actor" if person["actor"]
+                                       else "node"))
+        out.append('<rect x="%s" y="%s" width="%s" height="%s" rx="8" '
+                   'fill="none" stroke="currentColor"/>'
+                   % (_m1(x - w / 2.0), _m1(top), _m1(w), _m1(box_h)))
+        out.append(_mermaid_text_element([person["name"]], x,
+                                         top + box_h / 2.0))
+        out.append("</g>")
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def _mermaid_aria_word(key, st, lang):
+    """The fixed `aria-label` text: the word of the subset, then the
+    title (the shape rides the gantt and the ER aria)."""
+    word = MERMAID_WORDS[key][lang]
+    title = getattr(st, "title", "")
+    return word + " " + title if title else word
+
+
+MINDMAP_ERROR_WORDS = ("missing_header", "bad_indent", "multiple_roots",
+                       "bad_node", "too_large")
+MINDMAP_NOTICE_WORDS = ("unsupported_shape", "unsupported_style",
+                        "unsupported_directive")
+MINDMAP_LIMIT_NODES = 200
+MINDMAP_LIMIT_DEPTH = 8    # the root rides as the depth 1
+MINDMAP_LIMIT_TEXT = 60    # one node text
+MINDMAP_COLUMN_STEP = 56.0   # the room between two columns
+MINDMAP_ROW_STEP = 60.0      # the room between two leaves
+MINDMAP_BEND = 28.0          # the bend rides this right of the parent
+MINDMAP_ROOT_STROKE = 2      # the stroke of the root box
+_MINDMAP_ID_RE = re.compile(r"[A-Za-z0-9_-]*")
+_MINDMAP_STYLE_RE = re.compile(r"::icon\s*\([^()]*\)$|:::?[A-Za-z0-9_.-]+$")
+_MINDMAP_OPENERS = (("((", "))", "circle"), ("{{", "}}", "hexagon"),
+                    ("))", "((", "cloud"), ("[", "]", "square"),
+                    ("(", ")", "round"), (")", "(", "bang"))
+
+
+class _MindmapParse:
+    """The mutable state of one mind map parse."""
+
+    def __init__(self):
+        self.nodes = []   # {"text", "depth" (0-based), "parent" (index)}
+        self.title = ""
+        self.notices = []
+        self.errors = []
+
+    def notice(self, kind, line):
+        self.notices.append({"kind": kind, "line": line})
+
+    def error(self, word, line):
+        if not self.errors:
+            self.errors.append({"word": word, "line": line})
+
+
+def _mindmap_node_text(st, content, idx):
+    """The node text of one mind map line: the bare text, or the body
+    of the bracket form after the optional id (the shape rides out with
+    a notice and draws as the plain box).  Returns the text, or None
+    after a `bad_node` error."""
+    style_m = _MINDMAP_STYLE_RE.search(content)
+    if style_m is not None:
+        st.notice("unsupported_style", idx)
+        content = content[:style_m.start()].rstrip()
+    id_m = _MINDMAP_ID_RE.match(content)
+    rest = content[id_m.end():]
+    for opener, closer, shape in _MINDMAP_OPENERS:
+        if not rest.startswith(opener):
+            continue
+        if not rest.endswith(closer) or \
+                len(rest) <= len(opener) + len(closer) - 1:
+            st.error("bad_node", idx)
+            return None
+        body = rest[len(opener):len(rest) - len(closer)]
+        if not body:
+            st.error("bad_node", idx)
+            return None
+        if shape != "square":
+            st.notice("unsupported_shape", idx)
+        return body
+    return content
+
+
+def _mindmap_parse(text):
+    """Parse one mind map code text under the closed subset.
+
+    Returns the state: the nodes in document order (each with the text,
+    the 0-based depth and the parent index), the notices and the first
+    fatal error.  The indentation carries the tree (spaces only): a
+    deeper line rides the previous node as its child, a line of the
+    same width rides it as its sibling, and a shallower line matches
+    one of the widths of the ancestors above it (a second line of the
+    root width is one root too many)."""
+    st = _MindmapParse()
+    lines = _normalize_text(text).split("\n")
+    started = False
+    root_indent = None
+    last_indent = None      # the indent of the last node line
+    stack = []              # (node index, indent width) of the path
+    for idx, raw in enumerate(lines, 1):
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("%%"):
+            if stripped.startswith("%%{"):
+                st.notice("unsupported_directive", idx)
+            continue
+        if not started:
+            if stripped == "mindmap":
+                started = True
+                continue
+            head = stripped.split(None, 1)[0]
+            if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
+                    ("flowchart", "graph", "pie", "stateDiagram",
+                     "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
+                     "timeline", "sequenceDiagram"):
+                st.error("unsupported_diagram_type", idx)
+            else:
+                st.error("missing_header", idx)
+            return st
+        lead = re.match(r"[ \t]*", raw).group(0)
+        if "\t" in lead:
+            st.error("bad_indent", idx)
+            return st
+        indent = len(lead)
+        if root_indent is None:
+            root_indent = indent
+            depth = 0
+            parent = None
+        elif indent == root_indent:
+            st.error("multiple_roots", idx)
+            return st
+        elif indent > last_indent:
+            depth = len(stack)
+            parent = stack[-1][0]
+        elif indent == last_indent:
+            depth = len(stack) - 1
+            parent = stack[depth - 1][0]
+        else:
+            # the shallower line rides the level of the ancestor whose
+            # width it matches (the widths of one path never repeat)
+            depth = None
+            for level in range(len(stack) - 1, 0, -1):
+                if stack[level][1] == indent:
+                    depth = level
+                    break
+            if depth is None:
+                st.error("bad_indent", idx)
+                return st
+            parent = stack[depth - 1][0]
+        text = _mindmap_node_text(st, stripped, idx)
+        if text is None:
+            return st
+        if len(text) > MINDMAP_LIMIT_TEXT:
+            st.error("too_large", idx)
+            return st
+        if len(st.nodes) >= MINDMAP_LIMIT_NODES:
+            st.error("too_large", idx)
+            return st
+        if depth + 1 > MINDMAP_LIMIT_DEPTH:
+            st.error("too_large", idx)
+            return st
+        st.nodes.append({"text": text, "depth": depth, "parent": parent})
+        stack = stack[:depth] + [(len(st.nodes) - 1, indent)]
+        last_indent = indent
+    if not started:
+        st.error("missing_header", 1)
+    return st
+
+
+TIMELINE_ERROR_WORDS = ("missing_header", "bad_period", "bad_event",
+                        "bad_section", "too_large")
+TIMELINE_NOTICE_WORDS = ("unsupported_directive", "unsupported_style")
+TIMELINE_LIMIT_PERIODS = 50
+TIMELINE_LIMIT_EVENTS = 10   # the events of one period
+TIMELINE_LIMIT_SECTIONS = 20
+TIMELINE_LIMIT_TEXT = 60     # one period, event, section or title text
+TIMELINE_COLUMN_GAP = 16.0   # the room between two columns
+TIMELINE_EVENT_GAP = 16.0    # the room between two event boxes
+TIMELINE_SECTION_H = 28.0    # the height of one section band
+TIMELINE_TITLE_H = SEQUENCE_TITLE_H  # the height of one title line
+
+
+class _TimelineParse:
+    """The mutable state of one timeline parse."""
+
+    def __init__(self):
+        self.title = ""
+        self.runs = []    # {"name": text, "first": period index}
+        self.periods = []  # {"text", "events": [text], "run": index}
+        self.notices = []
+        self.errors = []
+
+    def notice(self, kind, line):
+        self.notices.append({"kind": kind, "line": line})
+
+    def error(self, word, line):
+        if not self.errors:
+            self.errors.append({"word": word, "line": line})
+
+
+def _timeline_events(st, parts, period_index, idx):
+    """The event texts of one period line (the parts after the first
+    colon) or one additional event line."""
+    events = []
+    for part in parts:
+        text = part.strip()
+        if not text:
+            st.error("bad_event", idx)
+            return False
+        if len(text) > TIMELINE_LIMIT_TEXT:
+            st.error("too_large", idx)
+            return False
+        events.append(text)
+    if not events:
+        st.error("bad_event", idx)
+        return False
+    if len(st.periods[period_index]["events"]) + len(events) > \
+            TIMELINE_LIMIT_EVENTS:
+        st.error("too_large", idx)
+        return False
+    st.periods[period_index]["events"].extend(events)
+    return True
+
+
+def _timeline_parse(text):
+    """Parse one timeline code text under the closed subset.
+
+    Returns the state: the title, the section runs (each `section`
+    line opens one run over the periods that follow it), the periods
+    (the text and the events of every column) and the closed words.
+    The fatal error stops the walk; the notices ride."""
+    st = _TimelineParse()
+    lines = _normalize_text(text).split("\n")
+    started = False
+    for idx, raw in enumerate(lines, 1):
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("%%"):
+            if line.startswith("%%{"):
+                st.notice("unsupported_directive", idx)
+            continue
+        if not started:
+            if line == "timeline":
+                started = True
+                continue
+            head = line.split(None, 1)[0]
+            if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
+                    ("flowchart", "graph", "pie", "stateDiagram",
+                     "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
+                     "timeline", "sequenceDiagram"):
+                st.error("unsupported_diagram_type", idx)
+            else:
+                st.error("missing_header", idx)
+            return st
+        head = line.split(None, 1)[0]
+        if head == "title":
+            st.title = line[6:].strip()
+            if len(st.title) > TIMELINE_LIMIT_TEXT:
+                st.error("too_large", idx)
+                return st
+            continue
+        if head == "section":
+            name = line[len("section"):].strip()
+            if not name:
+                st.error("bad_section", idx)
+                return st
+            if len(name) > TIMELINE_LIMIT_TEXT:
+                st.error("too_large", idx)
+                return st
+            if len(st.runs) >= TIMELINE_LIMIT_SECTIONS:
+                st.error("too_large", idx)
+                return st
+            st.runs.append({"name": name, "first": len(st.periods)})
+            continue
+        if head in ("classDef", "class", "style"):
+            st.notice("unsupported_style", idx)
+            continue
+        if line.startswith(":"):
+            if not st.periods:
+                st.error("bad_period", idx)
+                return st
+            if not _timeline_events(st, line.split(":")[1:],
+                                    len(st.periods) - 1, idx):
+                return st
+            continue
+        parts = line.split(":")
+        if len(parts) < 2:
+            st.error("bad_period", idx)
+            return st
+        period_text = parts[0].strip()
+        if not period_text:
+            st.error("bad_period", idx)
+            return st
+        if len(period_text) > TIMELINE_LIMIT_TEXT:
+            st.error("too_large", idx)
+            return st
+        if len(st.periods) >= TIMELINE_LIMIT_PERIODS:
+            st.error("too_large", idx)
+            return st
+        run = len(st.runs) - 1
+        st.periods.append({"text": period_text, "events": [],
+                           "run": run if run >= 0 else None})
+        if not _timeline_events(st, parts[1:], len(st.periods) - 1, idx):
+            return st
+    if not started:
+        st.error("missing_header", 1)
+    return st
+
+
+def _timeline_layout(st):
+    """The placement of one parsed timeline: one column per period, the
+    period boxes on top, the event boxes stacked under them, the axis
+    behind the period boxes and the section bands above them.  Returns
+    (xs, widths, top, event_tops, canvas_w, canvas_h) with one event
+    top list per period."""
+    margin = float(MERMAID_CANVAS_MARGIN)
+    widths = []
+    for period in st.periods:
+        widest = _mermaid_text_width([period["text"]])
+        for event in period["events"]:
+            widest = max(widest, _mermaid_text_width([event]))
+        widths.append(float(widest) + 2 * SEQUENCE_BOX_PAD_X)
+    xs = []
+    run = margin
+    for i, w in enumerate(widths):
+        if i:
+            run += widths[i - 1] + TIMELINE_COLUMN_GAP
+        xs.append(run)
+    top = margin + (TIMELINE_TITLE_H if st.title else 0.0)
+    if st.runs:
+        top += TIMELINE_SECTION_H
+    event_tops = []
+    bottom = top + (MERMAID_TEXT_LINE + 2 * SEQUENCE_BOX_PAD_Y
+                    if st.periods else 0.0)
+    for period in st.periods:
+        first = top + MERMAID_TEXT_LINE + 2 * SEQUENCE_BOX_PAD_Y \
+            + TIMELINE_EVENT_GAP
+        tops = [first + k * (MERMAID_TEXT_LINE + 2 * SEQUENCE_BOX_PAD_Y
+                             + TIMELINE_EVENT_GAP)
+                for k in range(len(period["events"]))]
+        event_tops.append(tops)
+        if tops:
+            bottom = max(bottom, tops[-1] + MERMAID_TEXT_LINE
+                         + 2 * SEQUENCE_BOX_PAD_Y)
+    canvas_w = (xs[-1] + widths[-1] + margin) if st.periods else 2 * margin
+    canvas_h = bottom + margin
+    return (xs, widths, top, event_tops, canvas_w, canvas_h)
+
+
+def _timeline_svg(st, lang):
+    """The deterministic SVG of one parsed timeline (the fixed classes
+    `node`, `node event`, `timeline-axis`, `timeline-section` and
+    `diagram-title`; the axis rides behind the period boxes)."""
+    xs, widths, top, event_tops, canvas_w, canvas_h = _timeline_layout(st)
+    margin = float(MERMAID_CANVAS_MARGIN)
+    box_h = float(MERMAID_TEXT_LINE + 2 * SEQUENCE_BOX_PAD_Y)
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(canvas_w), _m1(canvas_h), _m1(canvas_w), _m1(canvas_h),
+              _html_escape(_mermaid_aria_word("aria-timeline", st, lang),
+                           with_quote=True))]
+    if st.title:
+        out.append(_mermaid_text_element([st.title], canvas_w / 2.0,
+                                         margin + TIMELINE_TITLE_H / 2.0,
+                                         "diagram-title"))
+    band_top = margin + (TIMELINE_TITLE_H if st.title else 0.0)
+    for period_run in st.runs:
+        # the periods of one run ride between its first and the next
+        # run's first
+        own = [i for i in range(len(st.periods))
+               if _timeline_run_of(st, i) is period_run]
+        if not own:
+            continue
+        x1 = xs[own[0]]
+        x2 = xs[own[-1]] + widths[own[-1]]
+        out.append('<rect class="timeline-section" x="%s" y="%s" '
+                   'width="%s" height="%s" fill="none" '
+                   'stroke="currentColor"/>'
+                   % (_m1(x1), _m1(band_top), _m1(x2 - x1),
+                      _m1(TIMELINE_SECTION_H)))
+        out.append(_mermaid_text_element(
+            [period_run["name"]], (x1 + x2) / 2.0,
+            band_top + TIMELINE_SECTION_H / 2.0, "timeline-section"))
+    if st.periods:
+        axis_y = top + box_h / 2.0
+        out.append('<line class="timeline-axis" x1="%s" y1="%s" x2="%s" '
+                   'y2="%s" stroke="currentColor"/>'
+                   % (_m1(margin), _m1(axis_y), _m1(canvas_w - margin),
+                      _m1(axis_y)))
+    for period, x, w, tops in zip(st.periods, xs, widths, event_tops):
+        out.append('<g class="node">')
+        out.append('<rect x="%s" y="%s" width="%s" height="%s" rx="8" '
+                   'fill="none" stroke="currentColor"/>'
+                   % (_m1(x), _m1(top), _m1(w), _m1(box_h)))
+        out.append(_mermaid_text_element([period["text"]], x + w / 2.0,
+                                         top + box_h / 2.0))
+        out.append("</g>")
+        for event, event_y in zip(period["events"], tops):
+            out.append('<g class="node event">')
+            out.append('<rect x="%s" y="%s" width="%s" height="%s" '
+                       'rx="8" fill="none" stroke="currentColor"/>'
+                       % (_m1(x), _m1(event_y), _m1(w), _m1(box_h)))
+            out.append(_mermaid_text_element([event], x + w / 2.0,
+                                             event_y + box_h / 2.0))
+            out.append("</g>")
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def _timeline_run_of(st, period_index):
+    """The section run one period rides (None before the first
+    `section` line)."""
+    run_index = st.periods[period_index]["run"]
+    return st.runs[run_index] if run_index is not None else None
+
+
+def _mindmap_svg(st, lang):
+    """The deterministic SVG of one parsed mind map (the root on the
+    left, the children to the right, the edges bending `x = the parent
+    right + 28`; the fixed classes `node`, `node mindmap-root` and
+    `edge`)."""
+    margin = float(MERMAID_CANVAS_MARGIN)
+    box_h = float(MERMAID_TEXT_LINE + 2 * MERMAID_BOX_PAD_Y)
+    nodes = st.nodes
+    widths = [float(_mermaid_text_width([node["text"]]))
+              + 2 * MERMAID_BOX_PAD_X for node in nodes]
+    column_w = {}
+    for node, w in zip(nodes, widths):
+        d = node["depth"]
+        column_w[d] = max(column_w.get(d, 0.0), w)
+    xs = {}
+    run = margin
+    for d in sorted(column_w):
+        if d:
+            run += column_w[d - 1] + MINDMAP_COLUMN_STEP
+        xs[d] = run
+    # the leaves ride the rows in document order, the parents sit at
+    # the mean of the first and the last child
+    children = {}
+    for i, node in enumerate(nodes):
+        if node["parent"] is not None:
+            children.setdefault(node["parent"], []).append(i)
+    cy = [0.0] * len(nodes)
+    next_row = 0
+    for i, node in enumerate(nodes):
+        if i not in children:
+            cy[i] = margin + next_row * MINDMAP_ROW_STEP + box_h / 2.0
+            next_row += 1
+    for i in range(len(nodes) - 1, -1, -1):
+        if i in children:
+            kids = children[i]
+            cy[i] = (cy[kids[0]] + cy[kids[-1]]) / 2.0
+    height = (margin + (next_row - 1) * MINDMAP_ROW_STEP + box_h
+              + margin) if next_row else 2 * margin
+    last_d = max(xs) if xs else 0
+    canvas_w = (xs[last_d] + column_w[last_d] + margin) if xs \
+        else 2 * margin
+    canvas_h = height
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(canvas_w), _m1(canvas_h), _m1(canvas_w), _m1(canvas_h),
+              _html_escape(MERMAID_WORDS["aria-mindmap"][lang],
+                           with_quote=True))]
+    for i, node in enumerate(nodes):
+        if node["parent"] is None:
+            continue
+        px = xs[nodes[node["parent"]]["depth"]] + widths[node["parent"]]
+        pcy = cy[node["parent"]]
+        cx = xs[node["depth"]]
+        ccy = cy[i]
+        bend = px + MINDMAP_BEND
+        out.append('<path class="edge" d="M%s %s L%s %s L%s %s L%s %s" '
+                   'fill="none" stroke="currentColor"/>'
+                   % (_m1(px), _m1(pcy), _m1(bend), _m1(pcy),
+                      _m1(bend), _m1(ccy), _m1(cx), _m1(ccy)))
+    for i, node in enumerate(nodes):
+        x = xs[node["depth"]]
+        w = widths[i]
+        classes = "node mindmap-root" if node["parent"] is None \
+            else "node"
+        out.append('<g class="%s">' % classes)
+        tail = ' stroke-width="%s"' % MINDMAP_ROOT_STROKE \
+            if node["parent"] is None else ""
+        out.append('<rect x="%s" y="%s" width="%s" height="%s" rx="8" '
+                   'fill="none" stroke="currentColor"%s/>'
+                   % (_m1(x), _m1(cy[i] - box_h / 2.0), _m1(w), _m1(box_h),
+                      tail))
+        out.append(_mermaid_text_element([node["text"]], x + w / 2.0,
+                                         cy[i]))
+        out.append("</g>")
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
 # ---------------------------------------------------------- diagram command
 DIAGRAM_INPUT_WORDS = ("input_not_found", "not_a_directory", "block_not_found",
                        "output_exists", "unsupported_encoding", "too_large",
@@ -8484,7 +9475,23 @@ def _run_diagram_command(rest, fmt):
                 "ok": not result["errors"] and not result["notices"],
                 "notices": len(result["notices"]),
                 "errors": len(result["errors"])}
-        if "sections" in result:
+        if "participants" in result:
+            # 0.34.0: the sequence diagram carries the participant and
+            # the message counts
+            data["participants"] = result["participants"]
+            data["messages"] = result["messages"]
+        elif "periods" in result:
+            # 0.34.0: the timeline carries the section, period and event
+            # counts
+            data["sections"] = result["sections"]
+            data["periods"] = result["periods"]
+            data["events"] = result["events"]
+        elif "depth" in result:
+            # 0.34.0: the mind map carries the node count and the depth
+            # (the root rides as the depth 1)
+            data["nodes"] = result["nodes"]
+            data["depth"] = result["depth"]
+        elif "sections" in result:
             # 0.31.0: the gantt carries the section and the task counts
             data["sections"] = result["sections"]
             data["tasks"] = result["tasks"]
