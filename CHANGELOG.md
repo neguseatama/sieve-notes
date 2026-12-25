@@ -1,3 +1,12 @@
+## [0.35.0] - 2026-12-25
+
+### Added
+
+- The `canvas` command draws one `.canvas` file (JSON Canvas 1.0) as a deterministic inline SVG: the nodes are drawn exactly where the file places them (`text` with the written lines, `file` with the name without the `.md`, `link` with the `url` text), the groups ride first with their dashed rectangles and labels, and every edge rides one cubic curve between the midpoints of its sides with the fixed offset, the labeled middle and one arrowhead marker per head color (`canvases` lists the canvases of a vault with their counts and statuses, and both commands carry the closed error and notice words with the node or edge position instead of a line number).
+- The three exports carry the canvas figures with `--diagrams`: a note paragraph that carries nothing but one `![[x.canvas]]` embed renders as a `<figure class="diagram">` with the inline SVG and the fixed notice line (a canvas whose render carries an error word keeps the plain embed link form, a `[[x.canvas]]` link stays a link, and without `--diagrams` every export answers the same bytes as before).
+- `diagnose --checks canvas` observes the `.canvas` files of the vault: one `canvas_invalid` per canvas that does not read or whose parse stops on an error word and one `canvas_file_missing` per `file` node that no vault file matches (the finding name carries the word or the node id).
+- `render_canvas(text, *, vault=None, lang="ja")` and `list_canvases(vault)` carry the library forms, and the word lists ride the module as `CANVAS_ERROR_WORDS`, `CANVAS_NOTICE_WORDS` and `CANVAS_FINDING_KINDS`.
+
 ## [0.34.0] - 2026-12-25
 
 ### Added

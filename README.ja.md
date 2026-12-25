@@ -1,4 +1,4 @@
-# Sieve Notes v0.34.0
+# Sieve Notes v0.35.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -411,6 +411,25 @@ labels: [1月, 2月, 3月]
 values: [12, 18, 9]
 ```
 
+vault の `.canvas` ファイル（JSON Canvas 1.0 の形式。ノード・矢印・
+グループを座標つきで置いた図）は、決定的なインライン SVG として、
+置かれたとおりにそのまま描きます（配置の計算はなく、同じ入力は同じ
+バイトになります）。`canvas c.canvas` が 1 つのファイルを標準出力に
+描き、`canvases vault` が vault のキャンバスを件数と状態つきで一覧し、
+`--diagrams` が 3 つの書き出しの `![[x.canvas]]` の埋め込み（段落の
+内容が埋め込みだけのとき）を `<figure class="diagram">` に置き換え、
+`diagnose --checks canvas` が読めないキャンバスと、vault のどの
+ファイルにも当たらない `file` ノードを報告します。読み込む形と
+閉じた語の一覧は `docs/canvas.md` にあります。`docs/canvas.md` の例:
+
+```json
+{"nodes":[
+ {"id":"n1","type":"text","text":"# 計画\n設計から始める","x":0,"y":0,"width":240,"height":100},
+ {"id":"n2","type":"file","file":"a.md","x":320,"y":0,"width":240,"height":100},
+ {"id":"n3","type":"file","file":"zz.md","x":320,"y":160,"width":240,"height":100,"color":"4"}],
+ "edges":[{"id":"e1","fromNode":"n1","toNode":"n2","fromSide":"right","toSide":"left","label":"参照"}]}
+```
+
 数式の変換（`--math mathml`）は、対応する記法を広げました。記号と括弧、
 書体のコマンド（`\mathcal`・`\mathfrak`・`\boldsymbol` など。固定の
 Unicode の表で置き換えます）、アクセントと線、構造（`\binom`・
@@ -698,7 +717,8 @@ Python からは `index_vault` / `diagnose_vault` / `find_vault` /
 `docs/plan.md`（置き場所と並び順の計画）・
 `docs/tags.md`（タグと `tag:` 述語）・
 `docs/diagrams.md`（mermaid と chart の囲みから SVG へ: 記法の表と語と
-書き出し）・
+書き出し）・`docs/canvas.md`（`.canvas` ファイルから SVG へ: 読み込む
+形と語）・
 `docs/diagnose.md`（vault の所見）・`docs/markdown-checks.md`（`diagnose --checks markdown` と `--require-key` の所見）・`docs/diagnose-checks.md`（添付と重複の所見）・`docs/aliases.md`（別名でのリンク解決）・`docs/find.md`（述語での一覧）・
 `docs/diff.md`（vault の比較）・`docs/editor.md`（エディタのための
 エンジン: 安全な読み書きと復旧と増分観測）・`docs/tokens.md`

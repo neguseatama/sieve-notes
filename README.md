@@ -1,4 +1,4 @@
-# Sieve Notes v0.34.0
+# Sieve Notes v0.35.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -496,6 +496,26 @@ labels: [1月, 2月, 3月]
 values: [12, 18, 9]
 ```
 
+A `.canvas` file of the vault (a JSON Canvas 1.0 file: nodes, arrows
+and groups placed with coordinates of their own) draws as a
+deterministic inline SVG, exactly as it is placed — no layout of its
+own, the same bytes for the same input. `canvas c.canvas` draws one
+file on the standard output, `canvases vault` lists the canvases of a
+vault with their counts and statuses, `--diagrams` turns the solo
+`![[x.canvas]]` embeds of the three exports into
+`<figure class="diagram">`, and `diagnose --checks canvas` reports the
+canvases that do not read and the `file` nodes that no vault file
+matches. The reader rules and the closed words ride `docs/canvas.md`.
+The example of `docs/canvas.md`:
+
+```json
+{"nodes":[
+ {"id":"n1","type":"text","text":"# 計画\n設計から始める","x":0,"y":0,"width":240,"height":100},
+ {"id":"n2","type":"file","file":"a.md","x":320,"y":0,"width":240,"height":100},
+ {"id":"n3","type":"file","file":"zz.md","x":320,"y":160,"width":240,"height":100,"color":"4"}],
+ "edges":[{"id":"e1","fromNode":"n1","toNode":"n2","fromSide":"right","toSide":"left","label":"参照"}]}
+```
+
 The math conversion (`--math mathml`) carries the wider command set: the
 symbols and the fences, the font commands (`\mathcal`, `\mathfrak`,
 `\boldsymbol` and friends, drawn from the fixed Unicode tables), the
@@ -859,7 +879,9 @@ check), `docs/graph.md` (the link graph and its components),
 `docs/tags.md` (the tags and the `tag:` predicate),
 `docs/properties.md` (the properties of a note: the type list, the ops
 and the byte rules), `docs/diagrams.md` (the mermaid and chart fences
-as SVGs: the notation tables, the words and the exports), `docs/diagnose.md` (the health findings), `docs/markdown-checks.md` (the
+as SVGs: the notation tables, the words and the exports),
+`docs/canvas.md` (the `.canvas` files as SVGs: the reader rules and
+the closed words), `docs/diagnose.md` (the health findings), `docs/markdown-checks.md` (the
 `diagnose --checks markdown` and `--require-key` findings),
 `docs/diagnose-checks.md` (the attachment and duplicate findings),
 `docs/aliases.md` (the alias link resolution), `docs/find.md` (the
