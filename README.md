@@ -1,4 +1,4 @@
-# Sieve Notes v0.36.0
+# Sieve Notes v0.37.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -15,7 +15,9 @@ selection of notes:
 3. **Document ⇄ outline conversion** — a pure conversion through the tree.
    The original file is never modified; the result goes to a new file.
 4. **The link graph** — the note relations as a picture (`svg`) or as text
-   for existing drawing tools (`dot`, `mermaid`) or for machines (`json`).
+   for existing drawing tools (`dot`, `mermaid`) or for machines (`json`),
+   narrowed to one note's neighborhood or a saved search's selection and
+   colored by tag or folder.
 5. **Placement and order plans** — where each note could be placed, and in
    which order the notes of a folder would stand, before anything is moved.
 6. **Tag observation** — how often each `#tag` mark and each frontmatter
@@ -242,6 +244,47 @@ connected groups, `c1`...), `cycles` (groups whose notes reach each other,
 `s1`...) and `isolated` (the notes without an edge). `--no-names` shares the
 structure without the note names, and `--max-nodes` (default 200) stops with
 an error instead of drawing a huge graph.
+
+A large vault reads better narrowed: `--focus NOTE` draws the notes within
+`--depth N` steps of one note (the links count in both directions), and
+`--search NAME` / `--where PRED` keep the notes a saved search or a `find`
+condition matches, with an edge only when both ends stay. `--color-by tag`
+(or `folder`) colors the notes by their values and draws the legend under
+the figure, `--theme currentcolor` follows the text color of the screen the
+figure lands on, and `--mark-orphans` dashes the border of every note
+without an edge. The focused, colored neighborhood of the bundled tag
+example vault (`examples/vault_tags`):
+
+![Focused and colored neighborhood of examples/vault_tags](examples/graph-focus.svg)
+
+```console
+$ sieve-notes graph ./vault --focus index.md --color-by tag --format json
+{
+  "command": "graph",
+  "groups": [
+    {
+      "color": "#0072B2",
+      "count": 1,
+      "key": "daily"
+    },
+    {
+      "color": "#E69F00",
+      "count": 1,
+      "key": "planning"
+    },
+    {
+      "color": "#009E73",
+      "count": 1,
+      "key": "work"
+    }
+  ],
+  "view": "links"
+}
+```
+
+(the full JSON also carries the `nodes`, the `edges` and the `totals`; the
+`--focus index.md` neighborhood of the example vault is index, journal and
+notes/meeting)
 
 ```console
 $ sieve-notes plan ./vault --rules rules.txt

@@ -9,11 +9,16 @@ standard output.
 ```
 sieve_notes.py graph PATH [--view links|folders|tree] [--format svg|dot|mermaid|json]
                           [-o FILE] [--scope DIR] [--depth N] [--max-nodes N] [--no-names]
-                          [--include-hidden-dirs]
+                          [--include-hidden-dirs] [--aliases]
+                          [--focus NOTE] [--search NAME] [--where PRED]...
+                          [--color-by tag|folder|none] [--theme fixed|currentcolor]
+                          [--mark-orphans]
 ```
 
-Defaults: `--view links`, `--format svg`, `--max-nodes 200`, `--depth 1`.
-`--include-hidden-dirs` and the excluded folders follow `index`.
+Defaults: `--view links`, `--format svg`, `--max-nodes 200`, `--depth 1`,
+`--color-by none`, `--theme fixed`.  `--include-hidden-dirs` and the
+excluded folders follow `index`, and `--aliases` resolves the broken
+name-only links through the frontmatter `aliases` values like `index` does.
 
 ## Views
 
@@ -39,6 +44,58 @@ under it are subjects. Links with exactly one endpoint inside the scope are
 not edges and are counted in `totals.links_outside_scope`. A missing `DIR`
 is `input_not_found`, a file is `not_a_directory`, a malformed `DIR`
 (absolute, `..`, `\`) is `invalid_option`.
+
+## Narrowing the drawn graph (the `links` view)
+
+`--focus NOTE` draws one note's neighborhood: NOTE is a vault-relative
+note path, and only the notes within `--depth N` steps of it stay — the
+links count in both directions, so a backlink reaches as far as a link.
+The center note draws with a thicker border. `--depth` rides 1 to 5 with
+`--focus` (default 1); without `--focus` it stays a `--view folders`
+argument. A NOTE that names no note of the vault is `focus_not_found`
+(exit code 2, nothing written).
+
+`--search NAME` and `--where PRED` keep only the notes a saved search of
+the vault (`.sieve-notes/searches.json`, the exact name) or a `find`
+predicate matches; several `--where` values join with AND, and a saved
+search joins the `--where` predicates the same way `find` runs them. An
+edge stays only when both ends stay, and `--focus` together with a
+filter walks the neighborhood inside the filtered set. A filter that
+keeps no note is `graph_empty` (exit code 2, nothing written). A broken
+predicate answers `invalid_option` with the position and the reason word
+of the `find` grammar, a missing search name is `name_not_found` and a
+saved search with a broken predicate is `bad_predicate` — the same words
+`find` answers. The narrowing rides every format (svg, dot, mermaid,
+json); with `--view folders` or `--view tree` the narrowing arguments
+answer `invalid_option`.
+
+## Coloring the notes (`--color-by`)
+
+`--color-by tag` groups the notes by their first tag (the frontmatter
+`tags` list order first, the body `#tag` scan order second) and
+`--color-by folder` by the top-level folder name; a note the value
+misses (no tag, a note at the vault root) draws uncolored. The distinct
+values ride in ascending order and take the fixed eight colors in turn
+(`#0072B2 #E69F00 #009E73 #D55E00 #CC79A7 #56B4E9 #F0E442 #999999`);
+from the ninth value on, every value rides the last color. The svg draws
+the legend under the figure (the value name and its color; from nine
+values on, the first eight and one `others` row), the `json` carries the
+whole assignment as `groups` (`key`, `color`, `count`), `dot` writes
+`fillcolor="…"` on the colored nodes and `mermaid` one `style ID
+fill:…` line per colored node. The default `none` colors nothing and
+keeps every format at its previous bytes.
+
+## The figure words (`--theme`, `--mark-orphans`)
+
+`--theme currentcolor` draws the svg for the screen the figure lands on:
+the text, the borders, the lines and the arrowheads ride `currentColor`,
+the uncolored shapes stay hollow and the background rectangle is left
+out (the colored shapes keep their group color). The default `fixed` is
+the previous black-on-white figure. `--mark-orphans` draws the border of
+every note without an edge (the `isolated` list of the drawn graph) as a
+dashed line. Both words shape the svg figure of the `links` view alone;
+the other formats and views take them without an error and without a
+change.
 
 ## Limits
 
@@ -79,6 +136,7 @@ belongs to the `folders` view; an explicit `--depth` with another view is
   "components": [{"id": "c1", "size": 3, "paths": ["…", "…", "…"]}],
   "cycles": [{"id": "s1", "size": 2, "paths": ["…", "…"]}],
   "isolated": ["…"],
+  "groups": [{"key": "…", "color": "#0072B2", "count": 2}],
   "totals": {"nodes": 3, "edges": 4, "links_outside_scope": 0,
              "components": 1, "cycles": 1, "isolated": 0},
   "exit_code": 0
@@ -86,8 +144,10 @@ belongs to the `folders` view; an explicit `--depth` with another view is
 ```
 
 `internal_links` appears only in the `folders` view; `tree` edges carry
-`links: 1` (the containment). With `--no-names` the value of `path` is the
-identifier. Rendering details (colors, zooming, clicking) are the job of the
+`links: 1` (the containment). `groups` appears only with `--color-by
+tag` or `--color-by folder` (every drawn value, ascending; the svg
+legend caps its rows at the first eight and one `others` row). With
+`--no-names` the value of `path` is the identifier. Rendering details (colors, zooming, clicking) are the job of the
 viewer; this figure stays minimal and readable on its own.
 
 ## Components, cycles and isolated notes (`links` view, JSON)
@@ -116,11 +176,11 @@ not carry these fields, and none of the figure formats changes.
 ## Exit codes
 
 0 = emitted / 2 = cannot run (`input_not_found`, `not_a_directory`,
-`invalid_option`, `too_many_nodes`, `output_exists`). There is no
-`--strict`.
+`invalid_option`, `too_many_nodes`, `output_exists`, `focus_not_found`,
+`graph_empty`). There is no `--strict`.
 
 ## Not in this version
 
-No colors, themes, zooming or interaction (the viewer's job), no force-based
-layout, and no tag observation. Nothing is planned or moved here — see
-`docs/plan.md` for the placement plans.
+No zooming or interaction (the viewer's job) and no force-based layout.
+Nothing is planned or moved here — see `docs/plan.md` for the placement
+plans.
