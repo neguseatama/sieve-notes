@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.35.0: the `.canvas` files (JSON Canvas 1.0)
+"""Tests for Sieve Notes 0.36.0: the `.canvas` files (JSON Canvas 1.0)
 render to deterministic inline SVGs drawn exactly as they are placed
 (the fixed width table, the fixed classes, the closed error and notice
 words), the `canvas` and `canvases` commands ride the same closed
@@ -1020,7 +1020,7 @@ class T35_09_Surface(unittest.TestCase):
     def test_the_version(self):
         code, text = run_cli(["--version"])
         self.assertEqual(code, 0)
-        self.assertEqual(text, "sieve-notes 0.35.0\n")
+        self.assertEqual(text, "sieve-notes 0.36.0\n")
 
     def test_the_self_check(self):
         code, text = sieve_notes._self_check()

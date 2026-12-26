@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.35.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.36.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -181,7 +181,7 @@ from fractions import Fraction
 from math import ceil, cos, floor, isqrt, radians, sin
 from pathlib import Path
 
-__version__ = "0.35.0"
+__version__ = "0.36.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -3400,7 +3400,7 @@ def _self_check():
                     (MERMAID_FINDING_KINDS, 2),
                     (DIAGRAM_INPUT_WORDS, 8),
                     (MERMAID_LANGS, 2),
-                    (MERMAID_DIAGRAM_TYPE_WORDS, 12)):
+                    (MERMAID_DIAGRAM_TYPE_WORDS, 11)):
                 if len(words) != expected or len(set(words)) != expected:
                     return 1, f"vocabulary {words[0]}"
             for word_key, words in MERMAID_WORDS.items():
@@ -3439,10 +3439,6 @@ def _self_check():
             for broken_code, word in (
                     ("flowchart LR\nA -->\n", "bad_edge"),
                     ("A --> B\n", "missing_header"),
-                    # 0.34.0: the sequence diagram draws now, so the
-                    # header check rides the class diagram
-                    ("classDiagram\nA : b\n",
-                     "unsupported_diagram_type"),
                     ("flowchart LR\nA[開く\n", "unclosed_label")):
                 failed = render_mermaid(broken_code)
                 if failed["svg"] is not None or \
@@ -3965,7 +3961,7 @@ def _self_check():
                     (MINDMAP_NOTICE_WORDS, 3),
                     (TIMELINE_ERROR_WORDS, 5),
                     (TIMELINE_NOTICE_WORDS, 2),
-                    (MERMAID_DIAGRAM_TYPE_WORDS, 12),
+                    (MERMAID_DIAGRAM_TYPE_WORDS, 11),
                     (MATH_EQUATION_ENVS, 13),
                     (MATH_REFUSED_ENVS, 6)):
                 if len(words) != expected or len(set(words)) != expected:
@@ -4286,6 +4282,79 @@ def _self_check():
             if canvas_diag["counts"]["canvas_file_missing"] != 1 or \
                     canvas_diag["counts"]["canvas_invalid"] != 0:
                 return 1, "diagnose canvas"
+            # ---- 0.36.0: the class diagrams (the closed words, the
+            # design values and the six marker kinds)
+            for words, expected in (
+                    (CLASS_ERROR_WORDS, 6),
+                    (CLASS_NOTICE_WORDS, 1),
+                    (CLASS_RELATIONS, 8),
+                    (CLASS_VISIBILITY, 4)):
+                if len(words) != expected or len(set(words)) != expected:
+                    return 1, f"vocabulary {words[0]}"
+            class_code = ("classDiagram\n"
+                          "  class Animal {\n"
+                          "    +name\n"
+                          "    +speak()\n"
+                          "  }\n"
+                          "  class Dog\n"
+                          "  Animal <|-- Dog\n")
+            kls = render_mermaid(class_code)
+            if kls["errors"] or kls["classes"] != 2 or \
+                    kls["relations"] != 1 or kls["notices"]:
+                return 1, "class design counts"
+            ksvg = kls["svg"]
+            if ksvg != render_mermaid(class_code)["svg"]:
+                return 1, "class determinism"
+            if 'viewBox="0.0 0.0 112.0 264.0"' not in ksvg or \
+                    'aria-label="クラス図"' not in ksvg:
+                return 1, "class open"
+            if '<rect x="8.0" y="8.0" width="96.0" height="108.0" ' \
+                    not in ksvg or \
+                    '<rect x="8.0" y="188.0" width="56.0" height="68.0" ' \
+                    not in ksvg:
+                return 1, "class boxes"
+            if 'd="M36.0 188.0 L36.0 152.0 L56.0 152.0 L56.0 116.0"' \
+                    not in ksvg or \
+                    'marker-end="url(#arrow)"' not in ksvg or \
+                    'fill="none" stroke="currentColor"/></marker>' \
+                    not in ksvg:
+                return 1, "class inheritance"
+            if 'x="24.0" y="73.0"' not in ksvg or ">+name<" not in ksvg \
+                    or 'x="24.0" y="105.0"' not in ksvg \
+                    or ">+speak()<" not in ksvg:
+                return 1, "class members"
+            if 'aria-label="Class diagram"' not in \
+                    render_mermaid(class_code, lang="en")["svg"]:
+                return 1, "class aria"
+            for broken_code, word in (
+                    ("classDiagram\n", "class_none"),
+                    ("classDiagram\nA ?? B\n", "bad_relation"),
+                    ("classDiagram\nclass A {\n+name\n", "bad_member")):
+                failed = render_mermaid(broken_code)
+                if failed["svg"] is not None or \
+                        failed["errors"][0]["word"] != word:
+                    return 1, f"class {word}"
+            noted = render_mermaid("classDiagram\nnote for A \"x\"\n"
+                                   "class A {\n+name\n}\nclass B\n"
+                                   "A -- B\n")
+            if noted["errors"] or noted["classes"] != 2 or \
+                    noted["relations"] != 1 or \
+                    [(n["kind"], n["line"]) for n in noted["notices"]] != \
+                    [("unsupported_syntax", 2)]:
+                return 1, "class notices"
+            six = render_mermaid("classDiagram\nA <|-- B\nA *-- B\n"
+                                 "A o-- B\nA --> B\nA ..> B\nA ..|> B\n")
+            if six["errors"] or six["relations"] != 6 or \
+                    six["markers"] != 6 or \
+                    six["svg"].count("<marker ") != 6 or \
+                    'd="M0.0 4.0 L4.0 0.0 L8.0 4.0 L4.0 8.0 Z" ' \
+                    'fill="currentColor"' not in six["svg"]:
+                return 1, "class markers"
+            multi = render_mermaid("classDiagram\nclass A\nclass B\n"
+                                   'A "1" -- "*" B\n')
+            if multi["errors"] or '>1</text>' not in multi["svg"] or \
+                    '>*</text>' not in multi["svg"]:
+                return 1, "class multiplicities"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -5672,7 +5741,6 @@ MERMAID_LINK_STYLES = ("solid", "dotted", "thick")
 # 0.30.0, the sequence diagrams, the mind maps and the timelines since
 # 0.34.0)
 MERMAID_DIAGRAM_TYPE_WORDS = (
-    "classDiagram",
     "journey",
     "zenuml", "sankey", "xychart", "quadrantChart", "requirementDiagram",
     "gitGraph", "block-beta", "flowchart-v2", "C4Context", "C4Container",
@@ -5708,6 +5776,7 @@ MERMAID_WORDS = {
     "aria-sequence": {"ja": "シーケンス図", "en": "Sequence diagram"},
     "aria-mindmap": {"ja": "マインドマップ", "en": "Mind map"},
     "aria-timeline": {"ja": "年表", "en": "Timeline"},
+    "aria-class": {"ja": "クラス図", "en": "Class diagram"},
     "note": {"ja": "%d 行は描いていません", "en": "%d line(s) are not drawn"},
 }
 MERMAID_LANGS = ("ja", "en")
@@ -6158,7 +6227,8 @@ def _mermaid_parse(text):
             m = _MERMAID_HEADER_RE.match(line)
             if m is None:
                 head = line.split(None, 1)[0]
-                if head in MERMAID_DIAGRAM_TYPE_WORDS:
+                if head in MERMAID_DIAGRAM_TYPE_WORDS or \
+                        head == "classDiagram":
                     st.error("unsupported_diagram_type", idx)
                 else:
                     st.error("missing_header", idx)
@@ -6189,7 +6259,8 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     (`pie`) ride their own subsets through the same engine, since
     0.31.0 the gantt charts (`gantt`) and the ER diagrams (`erDiagram`)
     do too, and since 0.34.0 the sequence diagrams (`sequenceDiagram`),
-    the mind maps (`mindmap`) and the timelines (`timeline`) do.
+    the mind maps (`mindmap`) and the timelines (`timeline`) do, and
+    since 0.36.0 the class diagrams (`classDiagram`) do.
 
     Returns {"svg", "notices", "errors", "nodes", "edges"} for the
     flowcharts and the state diagrams, {"svg", "notices", "errors",
@@ -6199,7 +6270,9 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     "notices", "errors", "participants", "messages"} for the sequence
     diagrams, {"svg", "notices", "errors", "nodes", "depth"} for the
     mind maps and {"svg", "notices", "errors", "sections", "periods",
-    "events"} for the timelines: the `svg` is None when an error word
+    "events"} for the timelines and {"svg", "notices", "errors",
+    "classes", "relations", "markers"} for the class diagrams: the
+    `svg` is None when an error word
     stopped the render, `notices` and `errors` carry the closed words
     with the 1-based line inside the code, and the counts ride the keys
     of the shape.  `lang` is `ja` or `en` and picks the fixed words of
@@ -6207,7 +6280,9 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     and references (the exports pass the per-document number, the
     standalone SVG keeps the default; the gantt, the ER diagrams, the
     mind maps and the timelines carry no marker, so the SVG keeps no
-    `id`)."""
+    `id`; the class diagrams carry one marker per relation kind in the
+    first-use order, so the `markers` key counts them for the
+    per-document numbering)."""
     if lang not in MERMAID_LANGS:
         raise ValueError("unknown language")
     word, word_line, word_notices = _mermaid_first_word(text)
@@ -6263,6 +6338,15 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
                                 for period in st.periods)}
         if not st.errors:
             result["svg"] = _timeline_svg(st, lang)
+        return result
+    if word == "classDiagram":
+        st = _class_parse(text)
+        result = {"svg": None, "notices": st.notices,
+                  "errors": st.errors, "classes": len(st.classes),
+                  "relations": len(st.relations)}
+        if not st.errors:
+            result["svg"] = _class_svg(st, lang, marker_id)
+            result["markers"] = len(st.arrows)
         return result
     if word not in ("flowchart", "graph"):
         reason = ("unsupported_diagram_type"
@@ -6709,8 +6793,10 @@ def _diagram_figure(node, lang, marker_id="arrow"):
     class="diagram">` that carries the inline SVG (and, with notices,
     the one fixed line under it).  The fence word picks the renderer
     (the state diagrams and the pie charts ride the mermaid word).
-    Returns None when an error word stops the render, so the caller
-    keeps the plain code form."""
+    Returns (figure, markers): the figure is None when an error word
+    stops the render, so the caller keeps the plain code form, and the
+    markers count the arrowhead markers the figure defines (the
+    per-document numbering skips them)."""
     word = _fence_info_word(node["lines"][0]) if node["lines"] else ""
     inner = node["lines"][1:-1] if len(node["lines"]) >= 2 else []
     if word == "chart":
@@ -6720,14 +6806,14 @@ def _diagram_figure(node, lang, marker_id="arrow"):
         result = render_mermaid("\n".join(inner),
                                 "en" if lang == "en" else "ja", marker_id)
     if result["errors"]:
-        return None
+        return None, 1
     figure = ['<figure class="diagram">', result["svg"].rstrip("\n")]
     if result["notices"]:
         count = len({n["line"] for n in result["notices"]})
         figure.append('<p class="diagram-note">%s</p>' % _html_escape(
             MERMAID_WORDS["note"]["en" if lang == "en" else "ja"] % count))
     figure.append("</figure>")
-    return "\n".join(figure)
+    return "\n".join(figure), result.get("markers", 1)
 
 
 # ------------------------------------ 0.30.0: the chart fence, the state
@@ -7552,7 +7638,8 @@ def _state_parse(text):
                 continue
             head = line.split(None, 1)[0]
             if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
-                    ("pie", "stateDiagram", "stateDiagram-v2"):
+                    ("pie", "stateDiagram", "stateDiagram-v2",
+                     "classDiagram"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -8062,7 +8149,8 @@ def _gantt_parse(text):
                 continue
             head = line.split(None, 1)[0]
             if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
-                    ("pie", "stateDiagram", "stateDiagram-v2", "erDiagram"):
+                    ("pie", "stateDiagram", "stateDiagram-v2", "erDiagram",
+                     "classDiagram"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -8487,7 +8575,8 @@ def _er_parse(text):
                 continue
             head = line.split(None, 1)[0]
             if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
-                    ("pie", "stateDiagram", "stateDiagram-v2", "gantt"):
+                    ("pie", "stateDiagram", "stateDiagram-v2", "gantt",
+                     "classDiagram"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -8907,7 +8996,7 @@ def _sequence_parse(text):
             if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
                     ("flowchart", "graph", "pie", "stateDiagram",
                      "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
-                     "timeline", "sequenceDiagram"):
+                     "timeline", "sequenceDiagram", "classDiagram"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -9173,7 +9262,7 @@ def _mindmap_parse(text):
             if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
                     ("flowchart", "graph", "pie", "stateDiagram",
                      "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
-                     "timeline", "sequenceDiagram"):
+                     "timeline", "sequenceDiagram", "classDiagram"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -9309,7 +9398,7 @@ def _timeline_parse(text):
             if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
                     ("flowchart", "graph", "pie", "stateDiagram",
                      "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
-                     "timeline", "sequenceDiagram"):
+                     "timeline", "sequenceDiagram", "classDiagram"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -9551,6 +9640,616 @@ def _mindmap_svg(st, lang):
                       tail))
         out.append(_mermaid_text_element([node["text"]], x + w / 2.0,
                                          cy[i]))
+        out.append("</g>")
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+# ----------------------- 0.36.0: the class diagrams (`classDiagram`)
+# as SVGs
+
+CLASS_ERROR_WORDS = ("missing_header", "unsupported_diagram_type",
+                     "class_none", "bad_relation", "bad_member",
+                     "too_large")
+CLASS_NOTICE_WORDS = ("unsupported_syntax",)
+CLASS_LIMIT_CLASSES = 200
+CLASS_LIMIT_RELATIONS = 200
+CLASS_LIMIT_TEXT = MERMAID_LIMIT_TEXT     # one member, label or name
+CLASS_NAME_H = 44.0          # the height of the name band
+CLASS_MEMBER_LINE = MERMAID_TEXT_LINE  # 20: the height of one member line
+CLASS_BAND_PAD = 12.0        # the height of one empty members band
+CLASS_STEREOTYPE_H = MERMAID_TEXT_LINE  # 20: the height of the stereotype band
+CLASS_BOX_PAD_X = MERMAID_BOX_PAD_X    # 16: one side of the box width
+CLASS_LAYER_GAP = MERMAID_LAYER_GAP    # 72: the room between two layers
+CLASS_NODE_GAP = MERMAID_NODE_GAP      # 40: the room between two boxes
+CLASS_VISIBILITY = ("+", "-", "#", "~")
+# the heads the subset does not carry (the notice keeps the line
+# number and the rest of the diagram draws)
+CLASS_UNSUPPORTED_HEADS = ("note", "namespace", "direction", "click",
+                           "cssClass", "title")
+# the relation tokens (the closed eight; the mark rides the side the
+# token carries — `<|--` carries its triangle on the left, `..|>` on
+# the right), with the style of the line.  The head side of the
+# relation (the class that sits one layer above) is the marked side:
+# the inheritance, the composition and the aggregation carry their
+# mark on the left class, the realization on the right one.
+CLASS_RELATIONS = {
+    "<|--": ("inherit", "solid"),
+    "*--": ("compose", "solid"),
+    "o--": ("aggregate", "solid"),
+    "-->": ("associate", "solid"),
+    "..>": ("depend", "dotted"),
+    "..|>": ("realize", "dotted"),
+    "--": ("plain", "solid"),
+    "..": ("plain", "dotted"),
+}
+# the reversed tokens the subset does not carry (they read as
+# bad_relation)
+_CLASS_RELATION_BACKWARD = ("--|>", "--*", "--o", "<--", "<..", "<|..")
+# the marker shapes (one per relation kind in the first-use order; the
+# fixed 8x8 box, the tip at x=8, the hollow marks carry no fill)
+_CLASS_MARKER_SHAPES = {
+    "inherit": '<path d="M0.0 0.0 L8.0 4.0 L0.0 8.0 Z" fill="none" '
+               'stroke="currentColor"/>',
+    "compose": '<path d="M0.0 4.0 L4.0 0.0 L8.0 4.0 L4.0 8.0 Z" '
+               'fill="currentColor"/>',
+    "aggregate": '<path d="M0.0 4.0 L4.0 0.0 L8.0 4.0 L4.0 8.0 Z" '
+                 'fill="none" stroke="currentColor"/>',
+    "associate": '<path d="M0.0 0.0 L8.0 4.0 L0.0 8.0" fill="none" '
+                 'stroke="currentColor"/>',
+    "depend": '<path d="M0.0 0.0 L8.0 4.0 L0.0 8.0" fill="none" '
+              'stroke="currentColor"/>',
+    "realize": '<path d="M0.0 0.0 L8.0 4.0 L0.0 8.0 Z" fill="none" '
+               'stroke="currentColor"/>',
+}
+# the characters a class name never carries (the relation tokens, the
+# body braces, the generics tilde, the member parentheses)
+_CLASS_NAME_STOP = set(" \t:;{}<>|*~\"'-.")
+
+
+class _ClassParse:
+    """The mutable state of one class diagram parse."""
+
+    def __init__(self):
+        self.class_order = []
+        self.classes = {}    # id -> {"stereotype", "attrs", "methods"}
+        self.relations = []  # {"src", "dst", "rel", "style", "label",
+                             #  "mul_src", "mul_dst"}
+        self.notices = []
+        self.errors = []
+        self.noticed = set()
+        self.arrows = []     # the relation kinds in the first-use order
+
+    def notice(self, kind, line):
+        if (kind, line) not in self.noticed:
+            self.noticed.add((kind, line))
+            self.notices.append({"kind": kind, "line": line})
+
+    def error(self, word, line):
+        if not self.errors:
+            self.errors.append({"word": word, "line": line})
+
+    def klass(self, cid, line):
+        """Define one class (the first appearance adds the empty box;
+        a later declaration fills the members it carries)."""
+        if cid in self.classes:
+            return True
+        self.class_order.append(cid)
+        self.classes[cid] = {"stereotype": None, "attrs": [],
+                             "methods": []}
+        if len(self.classes) > CLASS_LIMIT_CLASSES:
+            self.error("too_large", line)
+            return False
+        return True
+
+    def relation(self, src, dst, rel, style, label, mul_src, mul_dst,
+                 line):
+        if len(self.relations) >= CLASS_LIMIT_RELATIONS:
+            self.error("too_large", line)
+            return False
+        if rel != "plain" and rel not in self.arrows:
+            self.arrows.append(rel)
+        self.relations.append({"src": src, "dst": dst, "rel": rel,
+                               "style": style, "label": label,
+                               "mul_src": mul_src, "mul_dst": mul_dst})
+        return True
+
+
+def _class_quoted(word):
+    """Whether one relation word rides a closed `"…"` quote."""
+    return len(word) >= 2 and word[0] == '"' and word[-1] == '"'
+
+
+def _class_name_ok(name):
+    """The characters a class name may carry (the fixed table keeps
+    the relation tokens, the braces and the generics out of the
+    names)."""
+    return all(ch not in _CLASS_NAME_STOP for ch in name)
+
+
+def _class_split_label(line):
+    """The first `:` outside the quotes splits the label off.  Returns
+    (left, has_label, label)."""
+    quoted = False
+    for i, ch in enumerate(line):
+        if ch == '"':
+            quoted = not quoted
+        elif ch == ":" and not quoted:
+            return line[:i], True, line[i + 1:]
+    return line, False, ""
+
+
+def _class_member(st, cls, line, idx):
+    """One member line of a class body: the whole line draws as it is
+    written (the visibility mark rides the text), the parentheses move
+    the member to the methods band, and a generics `~` past the
+    visibility mark rides out with a notice."""
+    body = line[1:] if line[0] in CLASS_VISIBILITY else line
+    if "~" in body:
+        st.notice("unsupported_syntax", idx)
+        return
+    if len(line) > CLASS_LIMIT_TEXT:
+        st.error("too_large", idx)
+        return
+    target = cls["methods"] if "(" in line else cls["attrs"]
+    target.append(line)
+
+
+def _class_declaration_line(st, line, idx):
+    """One `class Name` / `class Name {` line.  Returns the class id
+    when the body opens, None otherwise (or None with an error)."""
+    rest = line[5:].strip()
+    opens = False
+    if rest.endswith("{"):
+        opens = True
+        rest = rest[:-1].rstrip()
+    if not rest:
+        st.error("bad_member", idx)
+        return None
+    if "~" in rest:
+        st.notice("unsupported_syntax", idx)
+        return None
+    if not _class_name_ok(rest):
+        st.error("bad_member", idx)
+        return None
+    if len(rest) > CLASS_LIMIT_TEXT:
+        st.error("too_large", idx)
+        return None
+    if not st.klass(rest, idx):
+        return None
+    return rest if opens else None
+
+
+def _class_relation_line(st, line, idx):
+    """One relation line (or the `bad_relation` error): the left name,
+    one token of the closed eight, the right name, the quoted
+    multiplicities beside the token and the label after the first `:`
+    outside the quotes."""
+    left, has_label, label = _class_split_label(line)
+    label = label.strip()
+    if len(label) > CLASS_LIMIT_TEXT:
+        st.error("too_large", idx)
+        return
+    parts = left.split()
+    token_at = None
+    for i, word in enumerate(parts):
+        if i in (0, len(parts) - 1):
+            continue
+        if word in _CLASS_RELATION_BACKWARD:
+            st.error("bad_relation", idx)
+            return
+        if word in CLASS_RELATIONS:
+            if token_at is not None:
+                st.error("bad_relation", idx)
+                return
+            token_at = i
+        elif "-" in word or "." in word:
+            st.error("bad_relation", idx)
+            return
+    if token_at is None:
+        # the one-line member form: one name, one colon, one member
+        if has_label and len(parts) == 1:
+            name = parts[0]
+            if name.startswith('"'):
+                st.error("bad_relation", idx)
+                return
+            if "~" in name:
+                st.notice("unsupported_syntax", idx)
+                return
+            if not _class_name_ok(name):
+                st.error("bad_relation", idx)
+                return
+            if len(name) > CLASS_LIMIT_TEXT:
+                st.error("too_large", idx)
+                return
+            if not label:
+                st.error("bad_member", idx)
+                return
+            if not st.klass(name, idx):
+                return
+            _class_member(st, st.classes[name], label, idx)
+            return
+        st.error("bad_relation", idx)
+        return
+    left_part = parts[:token_at]
+    right_part = parts[token_at + 1:]
+    if len(left_part) == 1:
+        if left_part[0].startswith('"'):
+            st.error("bad_relation", idx)
+            return
+        name_a, mul_a = left_part[0], None
+    elif len(left_part) == 2 and _class_quoted(left_part[1]):
+        name_a, mul_a = left_part[0], left_part[1][1:-1]
+    else:
+        st.error("bad_relation", idx)
+        return
+    if len(right_part) == 1:
+        if right_part[0].startswith('"'):
+            st.error("bad_relation", idx)
+            return
+        name_b, mul_b = right_part[0], None
+    elif len(right_part) == 2 and _class_quoted(right_part[0]):
+        name_b, mul_b = right_part[1], right_part[0][1:-1]
+    else:
+        st.error("bad_relation", idx)
+        return
+    for mul in (mul_a, mul_b):
+        if mul is not None and not mul:
+            st.error("bad_relation", idx)
+            return
+        if mul is not None and len(mul) > CLASS_LIMIT_TEXT:
+            st.error("too_large", idx)
+            return
+    for name in (name_a, name_b):
+        if "~" in name:
+            st.notice("unsupported_syntax", idx)
+            return
+        if not _class_name_ok(name):
+            st.error("bad_relation", idx)
+            return
+        if len(name) > CLASS_LIMIT_TEXT:
+            st.error("too_large", idx)
+            return
+    rel, style = CLASS_RELATIONS[parts[token_at]]
+    if not st.klass(name_a, idx):
+        return
+    if not st.klass(name_b, idx):
+        return
+    if not st.relation(name_a, name_b, rel, style, label or None,
+                       mul_a, mul_b, idx):
+        return
+
+
+def _class_parse(text):
+    """Parse one class diagram code text under the closed subset.
+
+    Returns the state: the class order, the members, the relations,
+    the notices and the first fatal error.  The fatal error stops the
+    walk; the notices ride and the rest of the diagram draws."""
+    st = _ClassParse()
+    lines = _normalize_text(text).split("\n")
+    started = False
+    header_line = 1
+    body_of = None
+    body_line = 1
+    for idx, raw in enumerate(lines, 1):
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("%%"):
+            if line.startswith("%%{"):
+                st.notice("unsupported_syntax", idx)
+            continue
+        if not started:
+            if line == "classDiagram":
+                started = True
+                header_line = idx
+                continue
+            head = line.split(None, 1)[0]
+            if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
+                    ("flowchart", "graph", "pie", "stateDiagram",
+                     "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
+                     "timeline", "sequenceDiagram", "classDiagram"):
+                st.error("unsupported_diagram_type", idx)
+            else:
+                st.error("missing_header", idx)
+            return st
+        if body_of is not None:
+            if line == "}":
+                body_of = None
+                continue
+            if "}" in line:
+                st.error("bad_member", idx)
+                return st
+            cls = st.classes[body_of]
+            if line.startswith("<<") and line.endswith(">>"):
+                if cls["stereotype"] is None and not cls["attrs"] \
+                        and not cls["methods"]:
+                    if len(line) > CLASS_LIMIT_TEXT:
+                        st.error("too_large", idx)
+                        return st
+                    cls["stereotype"] = line
+                else:
+                    st.notice("unsupported_syntax", idx)
+                continue
+            _class_member(st, cls, line, idx)
+            if st.errors:
+                return st
+            continue
+        head = line.split(None, 1)[0]
+        if head in CLASS_UNSUPPORTED_HEADS:
+            st.notice("unsupported_syntax", idx)
+            continue
+        if head == "class":
+            opened = _class_declaration_line(st, line, idx)
+            if st.errors:
+                return st
+            if opened is not None:
+                body_of = opened
+                body_line = idx
+            continue
+        _class_relation_line(st, line, idx)
+        if st.errors:
+            return st
+    if not started:
+        st.error("missing_header", 1)
+        return st
+    if body_of is not None:
+        st.error("bad_member", body_line)
+        return st
+    if not st.classes:
+        st.error("class_none", header_line)
+    return st
+
+
+def _class_layers(st):
+    """The layer of every class: the marked side of the inheritance,
+    the composition, the aggregation and the realization sits one
+    layer above its partner (the depth-first back edges ride out of
+    the layering, the SVG still draws them)."""
+    ups = {cid: [] for cid in st.class_order}
+    for i, rel in enumerate(st.relations):
+        if rel["rel"] in ("associate", "depend", "plain"):
+            continue
+        head = rel["src"] if rel["rel"] != "realize" else rel["dst"]
+        other = rel["dst"] if rel["rel"] != "realize" else rel["src"]
+        ups[other].append((head, i))
+    color = {}
+    back = set()
+
+    def walk(cid):
+        color[cid] = 1
+        for parent, i in ups[cid]:
+            state = color.get(parent)
+            if state == 1:
+                back.add(i)
+            elif state is None:
+                walk(parent)
+        color[cid] = 2
+
+    for cid in st.class_order:
+        if cid not in color:
+            walk(cid)
+    memo = {}
+
+    def lay(cid):
+        if cid not in memo:
+            best = 0
+            for parent, i in ups[cid]:
+                if i in back:
+                    continue
+                best = max(best, lay(parent) + 1)
+            memo[cid] = best
+        return memo[cid]
+
+    for cid in st.class_order:
+        lay(cid)
+    return memo
+
+
+def _class_box(st, cid):
+    """The size of one class box: the width carries the widest line
+    (the stereotype, the name and the members) plus 32, the height
+    carries the stereotype band (20 when it rides), the name band (44)
+    and the two member bands (the lines times 20 + 12, the empty band
+    stays 12)."""
+    cls = st.classes[cid]
+    lines = ([cls["stereotype"]] if cls["stereotype"] else []) \
+        + [cid] + cls["attrs"] + cls["methods"]
+    width = _mermaid_text_width(lines) + 2 * CLASS_BOX_PAD_X
+    height = (CLASS_STEREOTYPE_H if cls["stereotype"] else 0.0) \
+        + CLASS_NAME_H \
+        + len(cls["attrs"]) * CLASS_MEMBER_LINE + CLASS_BAND_PAD \
+        + len(cls["methods"]) * CLASS_MEMBER_LINE + CLASS_BAND_PAD
+    return width, float(height)
+
+
+def _class_layout(st):
+    """The placement of one parsed class diagram: the marked side of
+    the hierarchical relations sits one layer above its partner, the
+    classes of one layer ride the appearance order from the left, and
+    the layers ride from the top.  Returns (boxes, points, extent_w,
+    extent_h) where the boxes carry {"x", "y", "w", "h"} and the
+    points carry the edge polylines in the relation order (the
+    hierarchical relations run from the partner box top edge up to the
+    marked box bottom edge, the other relations run between the
+    nearer box edges at the box centers)."""
+    layers = _class_layers(st)
+    max_layer = max(layers.values()) if layers else 0
+    rows = [[cid for cid in st.class_order if layers[cid] == l]
+            for l in range(max_layer + 1)]
+    boxes = {}
+    for cid in st.class_order:
+        w, h = _class_box(st, cid)
+        boxes[cid] = {"w": float(w), "h": float(h), "x": 0.0, "y": 0.0}
+    y = 0.0
+    for l in range(max_layer + 1):
+        band_h = max(boxes[cid]["h"] for cid in rows[l]) if rows[l] \
+            else 0.0
+        for cid in rows[l]:
+            boxes[cid]["y"] = y + (band_h - boxes[cid]["h"]) / 2.0
+        y += band_h + CLASS_LAYER_GAP
+    extent_h = y - CLASS_LAYER_GAP if rows else 0.0
+    extent_w = 0.0
+    for l in range(max_layer + 1):
+        u = 0.0
+        for cid in rows[l]:
+            boxes[cid]["x"] = u
+            u += boxes[cid]["w"] + CLASS_NODE_GAP
+        extent_w = max(extent_w, u - CLASS_NODE_GAP if rows[l] else 0.0)
+    points = []
+    for rel in st.relations:
+        src = boxes[rel["src"]]
+        dst = boxes[rel["dst"]]
+        if rel["rel"] in ("associate", "depend", "plain"):
+            cx_src = src["x"] + src["w"] / 2.0
+            cx_dst = dst["x"] + dst["w"] / 2.0
+            if cx_src <= cx_dst:
+                p0 = (src["x"] + src["w"], src["y"] + src["h"] / 2.0)
+                p1 = (dst["x"], dst["y"] + dst["h"] / 2.0)
+            else:
+                p0 = (src["x"], src["y"] + src["h"] / 2.0)
+                p1 = (dst["x"] + dst["w"], dst["y"] + dst["h"] / 2.0)
+            run = [(p0[0], p0[1]), (p1[0], p1[1])]
+        else:
+            head = rel["src"] if rel["rel"] != "realize" else rel["dst"]
+            other = rel["dst"] if rel["rel"] != "realize" else rel["src"]
+            up = boxes[head]
+            down = boxes[other]
+            up_cx = up["x"] + up["w"] / 2.0
+            down_cx = down["x"] + down["w"] / 2.0
+            sy = down["y"]
+            ey = up["y"] + up["h"]
+            if up_cx == down_cx:
+                run = [(down_cx, sy), (up_cx, ey)]
+            else:
+                mid = (sy + ey) / 2.0
+                run = [(down_cx, sy), (down_cx, mid), (up_cx, mid),
+                       (up_cx, ey)]
+        points.append(run)
+    return boxes, points, extent_w, extent_h
+
+
+def _class_member_text(x, y, text):
+    """One left-aligned member line (the fixed font, `currentColor`)."""
+    return ('<text x="%s" y="%s" text-anchor="start" '
+            'fill="currentColor" font-size="14">%s</text>'
+            % (_m1(x), _m1(y), _html_escape(text)))
+
+
+def _class_multiplicity(x, y, text, start_anchor):
+    """One multiplicity text beside the line (`edge-label`, the
+    middle anchor on the straight lines, the start anchor beside the
+    vertical ones)."""
+    anchor = "start" if start_anchor else "middle"
+    return ('<text class="edge-label" x="%s" y="%s" text-anchor="%s" '
+            'fill="currentColor" font-size="14">%s</text>'
+            % (_m1(x), _m1(y), anchor, _html_escape(text)))
+
+
+def _class_svg(st, lang, marker_id="arrow"):
+    """The deterministic SVG of one parsed class diagram (the fixed
+    classes `node`, `band`, `edge` and `edge-label`; the arrowhead
+    markers ride the `<marker>` of 0.29.0, one per relation kind in
+    the first-use order)."""
+    boxes, points, extent_w, extent_h = _class_layout(st)
+    margin = float(MERMAID_CANVAS_MARGIN)
+    canvas_w = extent_w + 2 * margin
+    canvas_h = extent_h + 2 * margin
+    no = 1 if marker_id == "arrow" else int(marker_id[6:])
+    ids = [marker_id] + ["arrow-%d" % (no + i)
+                         for i in range(1, len(st.arrows))]
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(canvas_w), _m1(canvas_h), _m1(canvas_w), _m1(canvas_h),
+              _html_escape(_mermaid_aria_word("aria-class", st, lang),
+                           with_quote=True))]
+    out.append("<defs>")
+    for kind, mid in zip(st.arrows, ids):
+        out.append('<marker id="%s" viewBox="0.0 0.0 8.0 8.0" refX="8.0" '
+                   'refY="4.0" markerWidth="8.0" markerHeight="8.0" '
+                   'orient="auto">%s</marker>'
+                   % (_html_escape(mid, with_quote=True),
+                      _CLASS_MARKER_SHAPES[kind]))
+    out.append("</defs>")
+    for rel, raw in zip(st.relations, points):
+        run = [(p[0] + margin, p[1] + margin) for p in raw]
+        d = "M%s %s" % (_m1(run[0][0]), _m1(run[0][1]))
+        for p in run[1:]:
+            d += " L%s %s" % (_m1(p[0]), _m1(p[1]))
+        attrs = ['<path class="edge" d="%s" fill="none" '
+                 'stroke="currentColor"' % d]
+        if rel["style"] == "dotted":
+            attrs.append(' stroke-dasharray="4 3"')
+        if rel["rel"] != "plain":
+            mid = ids[st.arrows.index(rel["rel"])]
+            attrs.append(' marker-end="url(#%s)"'
+                         % _html_escape(mid, with_quote=True))
+        out.append("".join(attrs) + "/>")
+        if rel["label"]:
+            mid_pt = _mermaid_polyline_mid(run)
+            out.append(_mermaid_text_element([rel["label"]], mid_pt[0],
+                                             mid_pt[1] + 5.0, "edge-label"))
+        if rel["rel"] in ("associate", "depend", "plain"):
+            sx, sy = run[0]
+            ex, ey = run[-1]
+            length = ((ex - sx) ** 2 + (ey - sy) ** 2) ** 0.5 or 1.0
+            ux, uy = (ex - sx) / length, (ey - sy) / length
+            for mul, near_start in ((rel["mul_src"], True),
+                                    (rel["mul_dst"], False)):
+                if not mul:
+                    continue
+                px = sx + 16.0 * ux if near_start else ex - 16.0 * ux
+                out.append(_class_multiplicity(px, sy - 6.0, mul, False))
+        else:
+            mul_down = rel["mul_dst"] if rel["rel"] != "realize" \
+                else rel["mul_src"]
+            mul_up = rel["mul_src"] if rel["rel"] != "realize" \
+                else rel["mul_dst"]
+            down_pt, up_pt = run[0], run[-1]
+            if mul_down:
+                out.append(_class_multiplicity(down_pt[0] + 6.0,
+                                               down_pt[1] - 16.0, mul_down,
+                                               True))
+            if mul_up:
+                out.append(_class_multiplicity(up_pt[0] + 6.0,
+                                               up_pt[1] + 16.0, mul_up,
+                                               True))
+    for cid in st.class_order:
+        box = boxes[cid]
+        cls = st.classes[cid]
+        x = box["x"] + margin
+        y = box["y"] + margin
+        out.append('<g class="node">')
+        out.append('<rect x="%s" y="%s" width="%s" height="%s" '
+                   'fill="none" stroke="currentColor"/>'
+                   % (_m1(x), _m1(y), _m1(box["w"]), _m1(box["h"])))
+        band = y
+        if cls["stereotype"]:
+            out.append(_mermaid_text_element([cls["stereotype"]],
+                                             x + box["w"] / 2.0,
+                                             band + CLASS_STEREOTYPE_H
+                                             / 2.0))
+            band += CLASS_STEREOTYPE_H
+        out.append(_mermaid_text_element([cid], x + box["w"] / 2.0,
+                                         band + CLASS_NAME_H / 2.0))
+        band += CLASS_NAME_H
+        out.append('<line class="band" x1="%s" y1="%s" x2="%s" y2="%s" '
+                   'stroke="currentColor"/>'
+                   % (_m1(x), _m1(band), _m1(x + box["w"]), _m1(band)))
+        for i, member in enumerate(cls["attrs"]):
+            out.append(_class_member_text(x + CLASS_BOX_PAD_X,
+                                          band + 21.0
+                                          + i * CLASS_MEMBER_LINE, member))
+        band += len(cls["attrs"]) * CLASS_MEMBER_LINE + CLASS_BAND_PAD
+        out.append('<line class="band" x1="%s" y1="%s" x2="%s" y2="%s" '
+                   'stroke="currentColor"/>'
+                   % (_m1(x), _m1(band), _m1(x + box["w"]), _m1(band)))
+        for i, member in enumerate(cls["methods"]):
+            out.append(_class_member_text(x + CLASS_BOX_PAD_X,
+                                          band + 21.0
+                                          + i * CLASS_MEMBER_LINE, member))
         out.append("</g>")
     out.append("</svg>")
     return "\n".join(out) + "\n"
@@ -10444,7 +11143,8 @@ def _run_diagram_command(rest, fmt):
 
     Exit codes: 0 = drawn without notices, 1 = the closed error or
     notice words rode along (the drawable part still drew), 2 = the
-    input is wrong (the file, the block, the output path)."""
+    input is wrong (the file, the block, the output path) — since
+    0.36.0 the class diagram errors ride the 2 as well."""
     source = None
     block = 1
     out_path = None
@@ -10558,7 +11258,12 @@ def _run_diagram_command(rest, fmt):
                 "ok": not result["errors"] and not result["notices"],
                 "notices": len(result["notices"]),
                 "errors": len(result["errors"])}
-        if "participants" in result:
+        if "classes" in result:
+            # 0.36.0: the class diagram carries the class and the
+            # relation counts
+            data["classes"] = result["classes"]
+            data["relations"] = result["relations"]
+        elif "participants" in result:
             # 0.34.0: the sequence diagram carries the participant and
             # the message counts
             data["participants"] = result["participants"]
@@ -10607,7 +11312,9 @@ def _run_diagram_command(rest, fmt):
     else:
         _write_out(("\n".join(lines) + "\n").encode("utf-8"))
     if result["errors"]:
-        return 1
+        # 0.36.0: the class diagram errors ride the 2 of the closed
+        # words; the other diagrams keep the 1
+        return 2 if "classes" in result else 1
     if result["notices"]:
         return 1
     return 0
@@ -22049,8 +22756,14 @@ def render_html_body(text, ctx=None, *, math="raw", math_stats=None,
                     # number (the marker id stays unique per document);
                     # 0.30.0: the chart fences ride the same figure form
                     ctx.diagram_seq += 1
-                    figure = _diagram_figure(node, ctx.diagram_lang,
-                                             "arrow-%d" % ctx.diagram_seq)
+                    figure, fig_markers = _diagram_figure(
+                        node, ctx.diagram_lang,
+                        "arrow-%d" % ctx.diagram_seq)
+                    if figure is not None:
+                        # 0.36.0: a figure that defines more arrowhead
+                        # markers than one (the class diagrams carry one
+                        # per relation kind) skips the rest of the numbers
+                        ctx.diagram_seq += fig_markers - 1
                 if figure is not None:
                     out.append(figure)
                 else:

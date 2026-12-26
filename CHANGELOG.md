@@ -1,3 +1,12 @@
+## [0.36.0] - 2026-12-26
+
+### Added
+
+- The ` ```mermaid ` fence draws the class diagrams (`classDiagram`): the three-band boxes carry the stereotype, the name and the members (the `+` `-` `#` `~` marks ride the text, the parentheses move the member into the methods band, and the one-line `Name : member` form adds a member to a class), the closed eight relation tokens draw the relation lines with one arrowhead marker per relation kind (`<|--` and `..|>` the hollow triangle, `*--` the filled diamond, `o--` the hollow diamond, `-->` and `..>` the open arrowheads, `--` and `..` the plain solid and dotted lines), the quoted multiplicities draw beside the line ends, and the marked side of the inheritance, the realization, the composition and the aggregation sits one layer above its partner while the other relations run left to right (`note`, `namespace`, `direction`, `click`, `cssClass`, `title` and the generics tilde ride out with the `unsupported_syntax` notice while the rest draws).
+- The `diagram` command answers the `classes` and the `relations` counts of a class diagram, the class error words (`class_none`, `bad_relation`, `bad_member`, `too_large`) ride the exit code 2, and `diagnose --checks mermaid` reports the class findings through the same closed kinds.
+- The arrowhead markers of the figures keep their per-document numbering when one figure carries several markers (a class diagram takes one number per relation kind its lines use).
+- The class subset rides the docs: the class diagram section of `docs/diagrams.md`, the closed word list of `docs/vocabulary.md`, and the example figure of both READMEs.
+
 ## [0.35.0] - 2026-12-25
 
 ### Added

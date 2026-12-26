@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.35.0 are limited to the
+The words that appear in the output of Sieve Notes 0.36.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -821,3 +821,40 @@ The `.canvas` files (JSON Canvas 1.0) draw under a closed subset; see
 - The return values of `render_canvas`: the keys `svg`, `notices`,
   `errors`, `nodes`, `edges` and `groups`; `list_canvases` answers the
   rows of the `canvases` command.
+
+## Class words (0.36.0, closed sets)
+
+The ` ```mermaid ` class diagrams draw under a closed subset; see
+`docs/diagrams.md`.
+
+- The relation tokens (exactly eight): `<|--`, `*--`, `o--`, `-->`,
+  `..>`, `..|>`, `--`, `..`. The reversed forms (`--|>`, `--*`, `--o`,
+  `<--`, `<..`, `<|..`) read as `bad_relation`.
+- The relation kinds of the markers (exactly six): `inherit`,
+  `compose`, `aggregate`, `associate`, `depend`, `realize` (the plain
+  lines carry no marker).
+- The visibility marks a member may carry (exactly four): `+`, `-`,
+  `#`, `~`.
+- The heads the reader skips with the notice (exactly six): `note`,
+  `namespace`, `direction`, `click`, `cssClass`, `title`.
+- The error words (exactly six, no SVG): `missing_header`,
+  `unsupported_diagram_type`, `class_none`, `bad_relation`,
+  `bad_member`, `too_large`.
+- The notice words (exactly one, the rest draws): `unsupported_syntax`.
+- The limits: 200 classes, 200 relations, and a member, label, name or
+  multiplicity text of up to 200 characters.
+- The fixed human words (Japanese and English, `--lang ja|en`): the
+  `aria-label` of the SVG (`クラス図` / `Class diagram`).
+- The marker ids of the SVG: one per relation kind, numbered in the
+  first-use order from the per-document number (`arrow-1`, `arrow-2`,
+  ...); the standalone `diagram` SVG keeps `arrow` first (`arrow-2`
+  follows when a second relation kind rides).
+- The fixed classes of the SVG: `node` (one group per class box),
+  `band` (the two band lines of each box), `edge` (one path per
+  relation), `edge-label` (the labels and the multiplicities); the
+  colors ride `currentColor` and every coordinate carries one decimal.
+- The return values of `render_mermaid` for a class diagram: the keys
+  `svg`, `notices`, `errors`, `classes`, `relations` and `markers`.
+- The `diagram` command: the JSON form carries the `classes` and the
+  `relations` counts, and the error words ride the exit code 2 (the
+  notices keep the exit code 1).

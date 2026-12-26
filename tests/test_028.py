@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.35.0: the ` ```mermaid ` fence carries a
+"""Tests for Sieve Notes 0.36.0: the ` ```mermaid ` fence carries a
 closed flowchart subset that renders to a deterministic inline SVG
 (the fixed width table, the layered placement, the fixed classes), the
 `diagram` command reads one block, the exports replace the fence with
@@ -359,13 +359,15 @@ class T28_03_Errors(TempVaultTest):
 
     def test_the_unsupported_diagram_type(self):
         # 0.34.0: the sequence diagram draws now, so the header check
-        # rides the class diagram that still stays outside the subsets
+        # rides the diagram types that stay outside the subsets
         result = render_mermaid("sequenceDiagram\nA->>B: hi\n")
         self.assertNotEqual(result["svg"], None)
         self.assertEqual(result["errors"], [])
         self.assertEqual(result["participants"], 2)
         self.assertEqual(result["messages"], 1)
-        still = render_mermaid("classDiagram\nA : b\n")
+        # 0.36.0: the class diagram draws now, so another known type
+        # word rides the refusal instead
+        still = render_mermaid("journey\n")
         self.assertEqual(still["svg"], None)
         self.assertEqual(still["errors"][0]["word"],
                          "unsupported_diagram_type")
