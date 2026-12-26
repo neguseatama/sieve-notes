@@ -81,7 +81,8 @@ from the ninth value on, every value rides the last color. The svg draws
 the legend under the figure (the value name and its color; from nine
 values on, the first eight and one `others` row), the `json` carries the
 whole assignment as `groups` (`key`, `color`, `count`), `dot` writes
-`fillcolor="…"` on the colored nodes and `mermaid` one `style ID
+`fillcolor="…"` and `style=filled` on the colored nodes (so Graphviz
+paints them; 0.38.0) and `mermaid` one `style ID
 fill:…` line per colored node. The default `none` colors nothing and
 keeps every format at its previous bytes.
 

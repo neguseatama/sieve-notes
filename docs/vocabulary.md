@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.37.0 are limited to the
+The words that appear in the output of Sieve Notes 0.38.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -501,6 +501,11 @@ is emitted. See `docs/export-site.md`.
   with the generated sitemap); the existing words are reused.
 - Export-site image extensions (exactly six): `png`, `jpg`, `jpeg`,
   `gif`, `svg`, `webp`.
+- Export-site notice words (exactly one, `EXPORT_SITE_NOTICE_WORDS`,
+  0.38.0): `graph_empty` — `--graph-page` on a vault without notes
+  writes no `graph.html` and reports the notice in the return value
+  (`notices`) and the text summary (`notices graph_empty`); a notice is
+  not an error, the exit code stays 0.
 
 The 0.11.0 function `export_vault` is public. It returns
 `{"notes_version": 1, "command": "export-site", "pages": N,

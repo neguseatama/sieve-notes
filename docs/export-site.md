@@ -19,6 +19,8 @@ sieve_notes.py export-site VAULT OUT_DIR
                           [--date-pages] [--theme default|dark|print]
                           [--footnotes raw|render]
                           [--highlight none|syntax]
+                          [--backlinks] [--local-graph [--depth N]]
+                          [--graph-page] [--graph-color tag|folder|none]
                           [--json]
 ```
 
@@ -141,6 +143,41 @@ given). The sources are sorted by path ascending; each source appears
 once; the source itself is excluded. A page with no backlinks omits the
 nav entirely.
 
+With `--backlinks`, the same nav carries the richer section instead:
+the heading word follows `--lang` (`このノートを指しているノート` in
+Japanese, `Notes that link here` in English), the sources ride in the
+sitemap order, and the embed sources (`![[note]]`) count like the
+`index` backlinks do. Without the flag the 0.37.0 bytes stay.
+
+## The local graph and the whole-site graph
+
+`--local-graph` turns each page into a place to keep walking from. Under
+the backlinks nav, one `<nav class="local-graph">` carries the heading
+(`近傍のノート` in Japanese, `Nearby notes` in English) and the
+neighborhood figure of the page: the notes within `--depth N` steps of
+it (1 to 3, the default 1), drawn the way `graph --focus NOTE --depth N
+--theme currentcolor --mark-orphans` draws them. The figure is inline
+SVG: the notes carry their group colors when `--graph-color` is given
+and the legend rides under the figure, the center draws with the thick
+border, and every node is wrapped in the link of its page, so one click
+walks to that note's page and reads on. `--depth` without
+`--local-graph` refuses with `invalid_option`.
+
+`--graph-page` adds the same figure for the whole site: `graph.html`
+draws every selected note with its edges (the same build, the nodes
+riding the links of their pages), the sitemap lists it at the head, and
+`--graph-color tag|folder|none` colors both figures like `graph
+--color-by` does (the fixed eight colors on the ascending values; a
+note the value misses draws uncolored). A vault without notes writes no
+`graph.html` and answers the `graph_empty` notice (the export itself
+succeeds; the notice rides the return value and the text summary).
+A note named `graph.md`, or an attachment named `graph.html`, collides
+with the whole-site page the way `sitemap.md` collides with the
+sitemap (`output_collision`). `--graph-color` without `--graph-page`
+and `--local-graph` refuses with `invalid_option` (exit 2, nothing is
+written). The selection narrows both figures: only the exported pages
+draw, the links to the other notes stay as they were.
+
 ## Sitemap
 
 `sitemap.html` lists every selected page, sorted by path:
@@ -157,7 +194,8 @@ The title is `サイトマップ` by default (`Sitemap` when `--lang en` is
 given). If a note named `sitemap.md` exists in the vault, or an
 attachment named `sitemap.html`, the run stops with `output_collision`
 (exit 2, nothing is written). With `--tag-pages`, the sitemap ends with a
-link to `tags/index.html` (the tag word).
+link to `tags/index.html` (the tag word). With `--graph-page`, the
+sitemap begins with a link to `graph.html` (the graph word).
 
 ## Tag pages
 
@@ -278,6 +316,10 @@ after the first `<h1>` of each page (the same rules as `export-html`).
   note (the expanded embeds included), with `highlight='syntax'` only
   (the rules live in `docs/highlight.md`; the token colors ride every
   page's `<style>` in that mode)
+- `notices` — the closed notice words (`EXPORT_SITE_NOTICE_WORDS`) the
+  run reports, with `--graph-page` only when one fires (`graph_empty`:
+  the vault carried no notes, so `graph.html` was not written; a
+  notice is not an error, the exit code stays 0)
 
 The `manifest_sha256` is stable: the same selection (the same vault, the
 same `roots`, `hops`, `direction`, `component`, `where`, `exclude`,

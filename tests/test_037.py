@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.37.0: the `graph` command narrows and colors
+"""Tests for Sieve Notes 0.38.0: the `graph` command narrows and colors
 the link graph (the `--focus`/`--depth` neighborhood that follows the
 links in both directions inside the filtered set, the `--search`/`--where`
 note filters of the `find` grammar with the `graph_empty` and
@@ -420,9 +420,14 @@ class T37_03_Colors(TempVaultTest):
             vault = self.make_vault(DESIGN)
             code, dot = run_cli(["graph", str(vault), "--color-by", "tag",
                                  "--format", "dot"])
-            self.assertIn('"n1" [label="a.md", fillcolor="#0072B2"];', dot)
-            self.assertIn('"n2" [label="b.md", fillcolor="#E69F00"];', dot)
+            # 0.38.0: the colored nodes carry `style=filled`, so Graphviz
+            # paints them; the uncolored nodes stay as they were
+            self.assertIn('"n1" [label="a.md", fillcolor="#0072B2", '
+                          'style=filled];', dot)
+            self.assertIn('"n2" [label="b.md", fillcolor="#E69F00", '
+                          'style=filled];', dot)
             self.assertIn('"n3" [label="c.md"];', dot)
+            self.assertNotIn('"n3" [label="c.md", style=filled];', dot)
             code, mm = run_cli(["graph", str(vault), "--color-by", "tag",
                                 "--format", "mermaid"])
             self.assertIn("  style n1 fill:#0072B2", mm)
