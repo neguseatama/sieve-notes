@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.37.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.38.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -145,7 +145,11 @@ Command-line tool and library for Markdown note vaults.
                                       interlinked static HTML (one `X.html`
                                       per `X.md`, a `sitemap.html`, and a copy
                                       of every referenced attachment; the
-                                      original `.md` files are never touched).
+                                      original `.md` files are never touched;
+                                      `--backlinks`/`--local-graph`/
+                                      `--graph-page` add the backlinks section,
+                                      the neighborhood figure and the whole-site
+                                      graph page).
 - `export-epub VAULT --out FILE.epub`: writes a selection of notes as an
                                       EPUB 3 book (one XHTML chapter per
                                       note, a nav, an OPF package and the
@@ -181,7 +185,7 @@ from fractions import Fraction
 from math import ceil, cos, floor, isqrt, radians, sin
 from pathlib import Path
 
-__version__ = "0.37.0"
+__version__ = "0.38.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -295,6 +299,16 @@ EXPORT_SITE_SITEMAP_TITLES = {"ja": "サイトマップ", "en": "Sitemap"}
 EXPORT_SITE_TAG_HEADINGS = {"ja": "タグ", "en": "Tags"}
 EXPORT_SITE_DATE_HEADINGS = {"ja": "日付", "en": "Dates"}
 EXPORT_SITE_DATE_NAV_HEADINGS = {"ja": "日付", "en": "Date"}
+
+# ---- 0.38.0: the site graph vocabulary (the flags of the readable site)
+# the notices the site export can report (the closed words; a notice is
+# not an error, the export itself still succeeds)
+EXPORT_SITE_NOTICE_WORDS = ("graph_empty",)
+EXPORT_SITE_BACKLINKS_HEADINGS = {"ja": "このノートを指しているノート",
+                                  "en": "Notes that link here"}
+EXPORT_SITE_LOCAL_GRAPH_HEADINGS = {"ja": "近傍のノート", "en": "Nearby notes"}
+EXPORT_SITE_GRAPH_TITLES = {"ja": "グラフ", "en": "Graph"}
+_EXPORT_SITE_LOCAL_DEPTH_MAX = 3
 
 # ---- 0.18.0: the export themes (a fixed override right after the base CSS)
 EXPORT_THEMES = ("default", "dark", "print")
@@ -3380,6 +3394,7 @@ def _self_check():
                     (EXPORT_SITE_LINK_STATES, 5),
                     (EXPORT_SITE_EMBED_STATES, 2),
                     (EXPORT_SITE_ERROR_WORDS, 7),
+                    (EXPORT_SITE_NOTICE_WORDS, 1),
                     (EXPORT_SITE_IMAGE_EXTS, 6)):
                 if len(words) != expected or len(set(words)) != expected:
                     return 1, f"vocabulary {words[0]}"
@@ -3389,6 +3404,25 @@ def _self_check():
                     return 1, "export_vault"
                 if "manifest_sha256" not in ev or ev["pages"] < 1:
                     return 1, "export_vault shape"
+            # ---- 0.38.0: the readable site (the flags ride together,
+            # the color word alone refuses, the notice words stay closed)
+            with tempfile.TemporaryDirectory() as sd:
+                site_out = Path(sd) / "site"
+                sv = export_vault(str(root), str(site_out), backlinks=True,
+                                  local_graph=True, graph_page=True)
+                if sv.get("error") or sv["exit_code"] != 0:
+                    return 1, "export_vault site graph"
+                if "graph.html" not in sv["files"]:
+                    return 1, "site graph page"
+                sitemap_bytes = (site_out / "sitemap.html").read_bytes()
+                if b'<li><a href="graph.html">' not in sitemap_bytes:
+                    return 1, "site graph sitemap link"
+                bad = export_vault(str(root), str(Path(sd) / "bad"),
+                                   graph_color="tag")
+                if bad.get("error") != "invalid_option":
+                    return 1, "site graph color alone"
+                if (Path(sd) / "bad").exists():
+                    return 1, "site graph refusal wrote"
             # ---- 0.28.0: the mermaid subset (the closed words, the
             # deterministic SVG and the export switch)
             for words, expected in (
@@ -5349,14 +5383,17 @@ def _graph_dot(out, data, view, node_fill=None):
     """Render the graph in the Graphviz DOT language.
 
     `node_fill` (0.37.0) rides the `--color-by` values: a colored node
-    carries its `fillcolor`, the others stay as they are."""
+    carries its `fillcolor`, the others stay as they are.  0.38.0 adds
+    `style=filled` to the colored nodes, so Graphviz paints them; the
+    nodes without a value and the runs without `--color-by` keep the
+    previous bytes."""
     lines = ["digraph sieve_notes {"]
     fills = node_fill or {}
     for n in out["nodes"]:
         color = fills.get(n["id"])
         if color:
             lines.append(f'  "{n["id"]}" [label="{_dot_escape(n["path"])}", '
-                         f'fillcolor="{color}"];')
+                         f'fillcolor="{color}", style=filled];')
         else:
             lines.append(f'  "{n["id"]}" [label="{_dot_escape(n["path"])}"];')
     for e in out["edges"]:
@@ -5526,7 +5563,8 @@ def _graph_legend_rows(groups):
 
 
 def _svg_circular(out, view, *, theme="fixed", focus_id=None,
-                  node_fill=None, orphan_ids=(), legend=None):
+                  node_fill=None, orphan_ids=(), legend=None,
+                  node_hrefs=None):
     """Circle layout for the links and folders views.
 
     The 0.37.0 decorations ride the links view alone and keep the
@@ -5534,7 +5572,10 @@ def _svg_circular(out, view, *, theme="fixed", focus_id=None,
     draws the center note with the thick border, `node_fill` colors the
     note shapes, `orphan_ids` dash the borders of the notes without any
     edge, `legend` rides the value rows under the figure, and the
-    `currentcolor` theme swaps the fixed black for the currentColor."""
+    `currentcolor` theme swaps the fixed black for the currentColor.
+    `node_hrefs` (0.38.0, the site figures) wraps the shape and the label
+    of every node that carries an entry in an `<a href>` line pair; the
+    figure bytes stay when the map stays out."""
     n = len(out["nodes"])
     title, desc = _TITLES[view]
     if n == 0:
@@ -5625,7 +5666,12 @@ def _svg_circular(out, view, *, theme="fixed", focus_id=None,
     default_fill = "none" if theme == "currentcolor" else "white"
     for i, node in enumerate(out["nodes"]):
         x, y = pos[node["id"]]
-        parts.append(f'  <g id="{node["id"]}">\n')
+        href = node_hrefs.get(node["id"]) if node_hrefs else None
+        if href is not None:
+            parts.append(f'  <g id="{node["id"]}">\n'
+                         f'    <a href="{_svg_escape(href)}">\n')
+        else:
+            parts.append(f'  <g id="{node["id"]}">\n')
         extra = ""
         if node["id"] == focus_id:
             extra += ' stroke-width="2"'
@@ -5639,6 +5685,8 @@ def _svg_circular(out, view, *, theme="fixed", focus_id=None,
         parts.append(
             f'    <text x="{lx}" y="{ly + 4}" text-anchor="{anchor}" '
             f'fill="{stroke}">{_svg_escape(node["path"])}</text>\n')
+        if href is not None:
+            parts.append("    </a>\n")
         parts.append("  </g>\n")
     if legend:
         legend_top = 2 * pad + 8
@@ -5978,6 +6026,64 @@ def graph_vault(path, *, view="links", fmt="svg", scope=None, depth=None,
     else:
         out["output_text"] = rendered
     return out
+
+
+def _site_graph_svg(vault, *, kept, focus_rel=None, depth=1, color_by="none",
+                    aliases=False, href_by_rel=None):
+    """One inline site figure (0.38.0): the `graph --focus` build with the
+    `currentcolor` theme and the marked orphans, every node wrapped in the
+    link of its page.
+
+    `kept` is the drawn set of note rel paths (the exported pages, then
+    the neighborhood walk inside them), `focus_rel` the center note (the
+    thick border) or None for the whole-site figure, `color_by` the
+    `--graph-color` assignment (the same values and colors as
+    `--color-by`), and `href_by_rel` maps a drawn note rel to the page
+    href as this page sees it.  Returns `(svg_text, nodes, edges)` with
+    the drawn counts; `svg_text` is the figure without the XML
+    declaration, ready to ride inside a page."""
+    data = _graph_data(vault, "links", (), depth, aliases=aliases, kept=kept)
+    notes_by_rel = {n["rel"]: n for n in vault["notes"]}
+    fill_by_rel = None
+    legend = None
+    if color_by != "none":
+        values = {}
+        for n in data["nodes"]:
+            value = _graph_group_value(n["path"], notes_by_rel, color_by)
+            if value is not None:
+                values[n["path"]] = value
+        ordered = _fold_sorted(set(values.values()))
+        colors = {value: (CHART_COLORS[i] if i < len(CHART_COLORS)
+                          else CHART_COLORS[-1])
+                  for i, value in enumerate(ordered)}
+        data["groups"] = [{"key": value, "color": colors[value],
+                           "count": sum(1 for v in values.values()
+                                        if v == value)}
+                          for value in ordered]
+        fill_by_rel = {}
+        for n in data["nodes"]:
+            value = values.get(n["path"])
+            if value is not None:
+                fill_by_rel[n["path"]] = colors[value]
+        legend = _graph_legend_rows(data["groups"])
+    out, ids = _assign_ids(data, False)
+    focus_id = None
+    if focus_rel is not None and focus_rel in ids:
+        focus_id = ids[focus_rel]
+    orphan_ids = tuple(ids[p] for p in data.get("isolated", ()))
+    fill_by_id = None
+    if fill_by_rel:
+        fill_by_id = {ids[p]: color for p, color in fill_by_rel.items()}
+    href_by_id = None
+    if href_by_rel is not None:
+        href_by_id = {ids[p]: h for p, h in href_by_rel.items() if p in ids}
+    svg = _svg_circular(out, "links", theme="currentcolor",
+                        focus_id=focus_id, node_fill=fill_by_id,
+                        orphan_ids=orphan_ids, legend=legend,
+                        node_hrefs=href_by_id)
+    if svg.startswith('<?xml version="1.0" encoding="UTF-8"?>\n'):
+        svg = svg[len('<?xml version="1.0" encoding="UTF-8"?>\n'):]
+    return svg, len(out["nodes"]), len(out["edges"])
 
 
 # ---------------------------------------------- 0.28.0: the mermaid subset
@@ -23907,7 +24013,9 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                  aliases=False, embeds="expand", tag_pages=False,
                  date_pages=False, theme="default", footnotes="render",
                  highlight="none", paper=None, orientation=None,
-                 margin=None, diagrams=False):
+                 margin=None, diagrams=False, backlinks=False,
+                 local_graph=False, local_depth=None, graph_page=False,
+                 graph_color=None):
     """Export an entire vault (or a selection) as interlinked static HTML.
 
     One ``X.html`` is written per selected ``X.md`` (same rendering as
@@ -23973,7 +24081,34 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     rule, then the margin rule).  An unknown word (``paper``,
     ``orientation`` or ``margin``) is ``invalid_arguments``; without
     the values the 0.22.0 bytes stay.
+
+    The 0.38.0 arguments make the site readable (each of them changes
+    the output only while it rides; without them the 0.37.0 bytes
+    stay): ``backlinks=True`` switches the backlinks nav of every page
+    to the richer section (the heading word follows ``lang``, the
+    sources ride in the sitemap order, and the embeds count like the
+    `index` backlinks do); ``local_graph=True`` appends one
+    ``<nav class="local-graph">`` after the backlinks nav with the
+    neighborhood figure of the page (the ``--focus`` build with the
+    ``currentcolor`` theme and the marked orphans, the nodes wrapped in
+    the links of their pages, the center on the thick border;
+    ``local_depth`` is 1 to 3, the default 1) and a page whose
+    neighborhood is the center alone carries none; ``graph_page=True``
+    writes the whole-site ``graph.html`` the same way and lists it at
+    the head of the sitemap (a vault without notes writes no
+    ``graph.html`` and answers the ``graph_empty`` notice in the closed
+    ``EXPORT_SITE_NOTICE_WORDS``); ``graph_color`` (``tag``/``folder``/
+    ``none``) colors both figures like ``--color-by`` does (the legend
+    rides the figures).  A ``graph_color`` without ``graph_page`` and
+    ``local_graph``, a ``local_depth`` without ``local_graph``, a
+    depth outside 1 to 3 or an unknown color word is
+    ``invalid_option``.  The selection narrows the figures: only the
+    exported pages draw, the links to the other notes stay as they
+    were.
     """
+    # the 0.38.0 flag rides its own name: the body below reuses
+    # `backlinks` for the per-page source sets it always builds
+    backlinks_flag = bool(backlinks)
     if on_exists == "alias":
         return _error_dict("export-site", "invalid_arguments")
     if on_exists not in EXPORT_SITE_ON_EXISTS:
@@ -23998,6 +24133,24 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         return _error_dict("export-site", "invalid_option")
     if hops < 0 or not isinstance(hops, int) or isinstance(hops, bool):
         return _error_dict("export-site", "invalid_option")
+    # the 0.38.0 site-graph flags: the combination and the value checks
+    # ride the pre-flight checks, so a refusal writes nothing
+    if local_depth is not None:
+        if not local_graph:
+            return _error_dict("export-site", "invalid_option")
+        if not isinstance(local_depth, int) or \
+                isinstance(local_depth, bool) or local_depth < 1 or \
+                local_depth > _EXPORT_SITE_LOCAL_DEPTH_MAX:
+            return _error_dict("export-site", "invalid_option")
+    if graph_color is not None:
+        if graph_color not in GRAPH_COLOR_KEYS:
+            return _error_dict("export-site", "invalid_option")
+        if not graph_page and not local_graph:
+            return _error_dict("export-site", "invalid_option")
+    if graph_color is None:
+        graph_color = "none"
+    if local_depth is None:
+        local_depth = 1
     root = Path(vault)
     if not root.exists():
         return _error_dict("export-site", "input_not_found")
@@ -24021,6 +24174,14 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     for att in loaded["attachments"]:
         if att["rel"].lower() == "sitemap.html":
             return _error_dict("export-site", "output_collision")
+    # 0.38.0: the whole-site figure collides the same way
+    if graph_page:
+        for note in loaded["notes"]:
+            if note["rel"].lower() == "graph.md":
+                return _error_dict("export-site", "output_collision")
+        for att in loaded["attachments"]:
+            if att["rel"].lower() == "graph.html":
+                return _error_dict("export-site", "output_collision")
 
     selected, err = _export_site_select(loaded, roots, hops, direction,
                                         component, where, exclude,
@@ -24154,6 +24315,24 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     pages = {}
     backlink_heading = EXPORT_SITE_BACKLINK_HEADINGS.get(
         lang, EXPORT_SITE_BACKLINK_HEADINGS["ja"])
+    # 0.38.0: the word tables of the readable site (the same reading the
+    # other headings follow: the given lang, ja otherwise)
+    backlinks_heading = EXPORT_SITE_BACKLINKS_HEADINGS.get(
+        lang, EXPORT_SITE_BACKLINKS_HEADINGS["ja"])
+    local_graph_heading = EXPORT_SITE_LOCAL_GRAPH_HEADINGS.get(
+        lang, EXPORT_SITE_LOCAL_GRAPH_HEADINGS["ja"])
+    graph_word = EXPORT_SITE_GRAPH_TITLES.get(
+        lang, EXPORT_SITE_GRAPH_TITLES["ja"])
+    # the 0.38.0 local figures walk inside the exported pages (the
+    # neighborhood of --focus: the links count in both directions)
+    site_adjacency = None
+    if local_graph:
+        rows_kept = [r for r in _resolved_rows(loaded, aliases=aliases)
+                     if r[0] in selected and r[3] in selected]
+        site_adjacency = {}
+        for src, _l, _lt, dst in rows_kept:
+            site_adjacency.setdefault(src, set()).add(dst)
+            site_adjacency.setdefault(dst, set()).add(src)
     for rel in selected_list:
         body = rendered[rel]
         title = titles[rel]
@@ -24185,18 +24364,59 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                 body = body + ('<nav class="note-tags"><p>%s</p><ul>%s'
                                '</ul></nav>' % (_html_escape(tag_word),
                                                items))
-        bl_sources = sorted(backlinks[rel])
-        if bl_sources:
-            bl_lines = ['<nav class="backlinks"><p>%s</p><ul>'
-                        % _html_escape(backlink_heading)]
-            for src in bl_sources:
-                src_href = _url_encode_path(_relative_html_path(rel, src))
-                src_title = titles.get(src, _note_name(src))
-                bl_lines.append('<li><a href="%s">%s</a></li>' % (
-                    _html_escape(src_href, with_quote=True),
-                    _html_escape(src_title)))
-            bl_lines.append("</ul></nav>")
-            body = body + "".join(bl_lines)
+        if backlinks_flag:
+            # 0.38.0: the richer section (the sitemap order, the embed
+            # sources included like the `index` backlinks count them)
+            bl_sources = [s for s in selected_list if s in backlinks[rel]]
+            if bl_sources:
+                bl_lines = ['<nav class="backlinks"><p>%s</p><ul>'
+                            % _html_escape(backlinks_heading)]
+                for src in bl_sources:
+                    src_href = _url_encode_path(_relative_html_path(rel,
+                                                                    src))
+                    src_title = titles.get(src, _note_name(src))
+                    bl_lines.append('<li><a href="%s">%s</a></li>' % (
+                        _html_escape(src_href, with_quote=True),
+                        _html_escape(src_title)))
+                bl_lines.append("</ul></nav>")
+                body = body + "".join(bl_lines)
+        else:
+            bl_sources = sorted(backlinks[rel])
+            if bl_sources:
+                bl_lines = ['<nav class="backlinks"><p>%s</p><ul>'
+                            % _html_escape(backlink_heading)]
+                for src in bl_sources:
+                    src_href = _url_encode_path(_relative_html_path(rel,
+                                                                    src))
+                    src_title = titles.get(src, _note_name(src))
+                    bl_lines.append('<li><a href="%s">%s</a></li>' % (
+                        _html_escape(src_href, with_quote=True),
+                        _html_escape(src_title)))
+                bl_lines.append("</ul></nav>")
+                body = body + "".join(bl_lines)
+        if local_graph:
+            # 0.38.0: the neighborhood figure of this page (the center
+            # thick, the nodes riding the links of their pages); a
+            # neighborhood of the center alone draws no section
+            visited = set()
+            frontier = {rel}
+            visited.add(rel)
+            for _step in range(local_depth):
+                step_next = set()
+                for node in frontier:
+                    step_next |= site_adjacency.get(node, set())
+                step_next -= visited
+                visited |= step_next
+                frontier = step_next
+            if len(visited) > 1:
+                hrefs = {p: _url_encode_path(_relative_html_path(rel, p))
+                         for p in visited}
+                svg, _sn, _se = _site_graph_svg(
+                    loaded, kept=visited, focus_rel=rel, depth=local_depth,
+                    color_by=graph_color, aliases=aliases,
+                    href_by_rel=hrefs)
+                body = body + ('<nav class="local-graph"><p>%s</p>%s</nav>'
+                               % (_html_escape(local_graph_heading), svg))
         # 0.20.0: the foldable-callout CSS rides only the pages that
         # carry one (the other pages keep the 0.19.1 style bytes); the
         # 0.22.0 `@page` sheet rule rides the very end of the style
@@ -24212,10 +24432,33 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         rel_out = rel_out + ".html"
         pages[rel_out] = document.encode("utf-8")
 
+    # the whole-site figure page (0.38.0): the same build as
+    # `graph --theme currentcolor --mark-orphans`, every node riding the
+    # link of its page; a vault without notes writes none and answers
+    # the graph_empty notice
+    notices = []
+    if graph_page:
+        if not selected:
+            notices.append("graph_empty")
+        else:
+            hrefs = {
+                p: _url_encode_path(_relative_html_path("graph.html", p))
+                for p in selected}
+            svg, _gn, _ge = _site_graph_svg(
+                loaded, kept=set(selected), focus_rel=None, depth=1,
+                color_by=graph_color, aliases=aliases, href_by_rel=hrefs)
+            graph_body = "<h1>%s</h1>\n%s" % (_html_escape(graph_word), svg)
+            pages["graph.html"] = _html_build_document(
+                graph_body, graph_word, lang, extra + page_rule).encode(
+                    "utf-8")
+
     # sitemap
     sitemap_title = EXPORT_SITE_SITEMAP_TITLES.get(
         lang, EXPORT_SITE_SITEMAP_TITLES["ja"])
     sm_lines = ["<h1>%s</h1>" % _html_escape(sitemap_title), "<ul>"]
+    if graph_page and "graph.html" in pages:
+        sm_lines.append('<li><a href="graph.html">%s</a></li>' % (
+            _html_escape(graph_word)))
     for rel in selected_list:
         page_path = rel[:-3] + ".html" if rel.lower().endswith(".md") \
             else rel + ".html"
@@ -24405,6 +24648,8 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         result["tag_pages"] = len(tag_notes)
     if date_pages:
         result["date_pages"] = len(date_months)
+    if notices:
+        result["notices"] = list(notices)
     return result
 
 
@@ -25230,6 +25475,8 @@ def _emit_export_site(data, fmt):
             f"files {len(data['files'])}")
     if "tag_pages" in data:
         line += f" tag_pages {data['tag_pages']}"
+    if data.get("notices"):
+        line += " notices " + ",".join(data["notices"])
     _write_out((line + "\n").encode("utf-8"))
 
 
@@ -25258,6 +25505,11 @@ def _run_export_site_command(rest, fmt):
     orientation = None
     margin = None
     diagrams = False
+    backlinks = False
+    local_graph = False
+    local_depth = None
+    graph_page = False
+    graph_color = None
     vault_path = None
     out_dir = None
     json_flag = False
@@ -25435,6 +25687,39 @@ def _run_export_site_command(rest, fmt):
             diagrams = True
             i += 1
             continue
+        if a == "--backlinks":
+            backlinks = True
+            i += 1
+            continue
+        if a == "--local-graph":
+            local_graph = True
+            i += 1
+            continue
+        if a == "--depth":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            try:
+                local_depth = int(v)
+            except ValueError:
+                _write_out(_dump_json(_error_dict("export-site",
+                                                   "invalid_option")))
+                return 2
+            i += 2
+            continue
+        if a == "--graph-page":
+            graph_page = True
+            i += 1
+            continue
+        if a == "--graph-color":
+            v = _need(i)
+            if v is None:
+                missing_value = True
+                break
+            graph_color = v
+            i += 2
+            continue
         if a.startswith("--"):
             i += 1
             continue
@@ -25473,6 +25758,11 @@ def _run_export_site_command(rest, fmt):
         orientation=orientation,
         margin=margin,
         diagrams=diagrams,
+        backlinks=backlinks,
+        local_graph=local_graph,
+        local_depth=local_depth,
+        graph_page=graph_page,
+        graph_color=graph_color,
     )
     _emit_export_site(data, out_fmt)
     return data.get("exit_code", 2)
