@@ -1,4 +1,4 @@
-# Sieve Notes v0.35.0
+# Sieve Notes v0.36.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -405,7 +405,17 @@ views 2
 2 優先度 2 rows=4
 ```
 
-The ` ```mermaid ` and ` ```chart ` fences of a note draw as
+The ` ```mermaid ` and ` ```mermaid
+classDiagram
+  class Animal {
+    +name
+    +speak()
+  }
+  class Dog
+  Animal <|-- Dog
+```
+
+```chart ` fences of a note draw as
 deterministic inline SVGs. The closed flowchart subset carries the five
 node shapes, the six link forms with their labels, the chains, the `&`
 groups and the five directions; the closed state diagram subset draws
@@ -418,7 +428,12 @@ the relation lines with the crow's foot ends through the same layered
 placement. The closed sequence subset draws the participant boxes, the
 lifelines and the four message forms; the closed mind map subset draws
 the indentation tree with the root on the left; the closed timeline
-subset draws one column per period with the event boxes under it. The
+subset draws one column per period with the event boxes under it; the
+closed class diagram subset draws the three-band class boxes and the
+relation lines with the hollow triangle, the diamond and the open
+arrowhead markers (the marked side of the inheritance, the
+realization, the composition and the aggregation sits one layer above
+its partner). The
 chart fence draws the bar, the line and the pie charts
 in its own notation (the 1-2-5 ticks, the fixed eight colors, the
 legend); the same input always renders to the same bytes, and the

@@ -1,6 +1,6 @@
 # Diagrams: the mermaid and chart fences as SVGs
 
-Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.35.0
+Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.36.0
 reads closed subsets of both and renders them as deterministic inline
 SVGs: the same input always produces the same bytes, the drawing colors
 ride the fixed eight-color cycle and `currentColor` (the stroke, the
@@ -576,6 +576,86 @@ timeline
   2027 : 実装 : 公開
 ```
 
+## The class diagrams
+
+A ` ```mermaid ` fence whose header line reads `classDiagram` draws the
+class boxes (three bands: the stereotype over the name, the attribute
+band and the method band), the relation lines between them, and the
+line labels. The `class` lines declare the classes and the one-line
+`Name : member` form adds a member to a class; a name a relation names
+before any declaration rides an empty box. The members draw as they
+are written: the `+` `-` `#` `~` marks stay in the text, and the
+parentheses move the member into the methods band. A `<<...>>` line as
+the first body line rides the stereotype band above the name.
+
+| Form | Carries |
+| --- | --- |
+| `class Name` | one empty class |
+| `class Name { … }` | one class; the body carries one member per line |
+| `Name : member` | one member line of that class |
+| `<<...>>` | the stereotype band (the first body line only) |
+| `A <|-- B` | the inheritance: the hollow triangle on A, A one layer above B |
+| `A *-- B` | the composition: the filled diamond on A, A one layer above B |
+| `A o-- B` | the aggregation: the hollow diamond on A, A one layer above B |
+| `A --> B` | the association: the open arrowhead on B, the line runs left to right |
+| `A ..> B` | the dependency: the open arrowhead on B, the dotted line |
+| `A ..|> B` | the realization: the hollow triangle on B, the dotted line, B one layer above A |
+| `A -- B` / `A .. B` | the plain solid / dotted line without a mark |
+| `"1" -- "*"` | the quoted multiplicities beside the line ends (both sides may ride alone) |
+| `A <|-- B : label` | the label rides the middle of the line |
+
+The relation tokens run in the written direction only; the reversed
+forms (`--|>`, `--*`, `--o`, `<--`, `<..`, `<|..`) read as
+`bad_relation`. The lines the reader cannot carry (`note`,
+`namespace`, `direction`, `click`, `cssClass`, `title`, a generics
+`~` in a name, a `<<...>>` past the first body line, a `%%{ directive`
+line) ride out with the `unsupported_syntax` notice, keeping the line
+number, and the rest of the diagram draws.
+
+| Limit | Value |
+| --- | --- |
+| Classes | 200 |
+| Relations | 200 |
+| One member, label or name text | 200 characters |
+
+| Error word (no SVG) | When |
+| --- | --- |
+| `missing_header` | the first line does not read `classDiagram` |
+| `unsupported_diagram_type` | the first line names another known diagram type |
+| `class_none` | the diagram carries no class at all |
+| `bad_relation` | a relation line the closed tokens cannot carry |
+| `bad_member` | a body that never closes, a name the characters rule refuses, an empty one-line member |
+| `too_large` | a count or a text past the limits |
+
+| Notice word (the line skips, the rest draws) | When |
+| --- | --- |
+| `unsupported_syntax` | the lines and forms the table above names |
+
+The drawing is deterministic: the box width carries the widest line
+(the stereotype, the name and the members) + 32, the name band is 44
+high (+20 with a stereotype), the member bands ride the lines times 20
++ 12 (an empty band stays 12), and the bands separate with one
+horizontal line each. The marked side of the inheritance, the
+realization, the composition and the aggregation sits one layer above
+its partner (the layers ride 72 apart, the boxes of one layer ride the
+appearance order from the left, 40 apart); the other relations run
+left to right between the nearer box edges. The multiplicity texts
+ride 16px along the line and 6px beside it, and the arrowhead markers
+carry one marker per relation kind in the first-use order (the fixed
+per-document numbering). The boxes ride the class `node`, the band
+lines `band`, the relation lines `edge`, and the labels and the
+multiplicities `edge-label`.
+
+```mermaid
+classDiagram
+  class Animal {
+    +name
+    +speak()
+  }
+  class Dog
+  Animal <|-- Dog
+```
+
 ## The words the render reports
 
 A form outside the subset carries a closed word with the 1-based line
@@ -584,7 +664,7 @@ words skip the line (or draw the plainer form the table names) and the
 render continues. The error word table of the flowchart section above
 carries two more words for the mermaid pie (`bad_slice`, `bad_value`);
 the state diagram, the pie, the gantt, the ER, the sequence, the mind
-map and the timeline sections name their own.
+map, the timeline and the class diagram sections name their own.
 
 The line numbers stay inside the code; `find_mermaid_blocks` and
 `find_chart_blocks` carry the note line of every fence (`start`), so
@@ -608,9 +688,10 @@ declares the `svg` property of every chapter that carries a figure, and
 the book passes the EPUB validation with zero findings. The arrow
 marker of every figure carries the per-document number (`arrow-1`,
 `arrow-2`, ... in document order), so the ids stay unique when one
-document holds several figures; the standalone SVG of the `diagram`
-command keeps the plain `arrow` id (the chart SVG carries no marker at
-all).
+document holds several figures (a class diagram counts one number per
+relation kind its lines use); the standalone SVG of the `diagram`
+command keeps the plain `arrow` id first (the chart SVG carries no
+marker at all).
 
 ## The diagnose check
 
@@ -618,8 +699,8 @@ all).
 one `mermaid_syntax_error` finding per error word and one
 `mermaid_unsupported` finding per notice, each with the note and the
 note line of the code line — the state diagrams, the pie charts, the
-sequence diagrams, the mind maps and the timelines ride the same
-check. `diagnose --checks chart` observes every chart fence:
+sequence diagrams, the mind maps, the timelines and the class
+diagrams ride the same check. `diagnose --checks chart` observes every chart fence:
 one `chart_syntax_error` per error word and one `chart_unsupported` per
 notice. The counts and the rows ride the report only when the check
 runs; the other checks and the plain output stay what they are.
@@ -632,8 +713,9 @@ render), `notices`, `errors` (the closed words with their lines) and
 the `nodes`/`edges` counts (`series`/`points` for a pie,
 `sections`/`tasks` for a gantt chart, `entities`/`relations` for an
 ER diagram, `participants`/`messages` for a sequence diagram,
-`nodes`/`depth` for a mind map and `sections`/`periods`/`events` for a
-timeline).
+`nodes`/`depth` for a mind map, `sections`/`periods`/`events` for a
+timeline and `classes`/`relations` for a class diagram, with the
+`markers` count of its relation kinds).
 `render_chart(text, lang="ja")` renders one chart code text and returns
 `svg`, `notices`, `errors`, `series` and `points`.
 `find_mermaid_blocks(note_text)` and `find_chart_blocks(note_text)`

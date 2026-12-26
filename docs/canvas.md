@@ -1,7 +1,7 @@
 # Canvas: the `.canvas` files as SVGs
 
 A vault can carry `.canvas` files (JSON Canvas 1.0): nodes, arrows and
-groups placed with coordinates of their own. Sieve Notes 0.35.0 reads a
+groups placed with coordinates of their own. Sieve Notes 0.36.0 reads a
 closed subset of the format and draws it as a deterministic inline SVG:
 the same input always produces the same bytes, the drawing colors ride
 `currentColor` and the fixed six canvas colors, and the SVG carries no
