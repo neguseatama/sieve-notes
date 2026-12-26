@@ -1,3 +1,15 @@
+## [0.38.0] - 2026-12-26
+
+### Added
+
+- The `export-site` site becomes a site to walk through: `--backlinks` switches the backlinks nav of every page to the richer section (the heading word follows `--lang`, `このノートを指しているノート` in Japanese and `Notes that link here` in English, the sources ride in the sitemap order, and the embed sources count like the `index` backlinks do), `--local-graph [--depth N]` (1–3, the default 1) appends one `<nav class="local-graph">` under the backlinks nav with the neighborhood figure of the page (the `graph --focus` build with `--theme currentcolor --mark-orphans`, every node wrapped in the link of its page and the center on the thick border; a page whose neighborhood is the center alone carries no section), and `--graph-page` writes the whole-site `graph.html` the same way and lists it at the head of the sitemap (a vault without notes writes no `graph.html` and answers the `graph_empty` notice while the export itself succeeds).
+- `--graph-color tag|folder|none` (the default `none`) colors the whole-site figure and the neighborhood figures the way `graph --color-by` does (the fixed eight colors on the ascending values, the legend under the figure). The word without `--graph-page` and `--local-graph`, `--depth` without `--local-graph`, a depth outside 1–3 or an unknown word refuses with `invalid_option` (the exit code 2, nothing written), and the notice word rides the module as the closed `EXPORT_SITE_NOTICE_WORDS` (the self-check carries the completeness count).
+- The selection narrows the figures: only the exported pages draw, and the backlinks and the figures read the links inside that set (the links to the other notes stay as they were). A note named `graph.md` (or an attachment `graph.html`) collides with the whole-site page the way `sitemap.md` collides with the sitemap.
+
+### Changed
+
+- The dot output of `graph --color-by` writes `style=filled` on the colored nodes, so Graphviz paints the `fillcolor`; the uncolored nodes and every run without `--color-by` keep the 0.37.0 bytes.
+
 ## [0.37.0] - 2026-12-26
 
 ### Added

@@ -1,4 +1,4 @@
-# Sieve Notes v0.37.0
+# Sieve Notes v0.38.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -60,8 +60,13 @@ selection of notes:
     call (a fixed minimal style, no scripts, no external resources, no
     timestamps; the original `.md` file is never touched); `export-site`
     writes an entire vault (or a selection) as interlinked static HTML
-    with a sitemap and copied attachments. The exports take `--math
-    mathml` (LaTeX to MathML, with a `math` summary in the result),
+    with a sitemap and copied attachments; with `--backlinks`,
+    `--local-graph` and `--graph-page` the site walks: every page ends
+    with the notes that point to it and its own neighborhood figure, and
+    the whole-site `graph.html` joins them (with `--graph-color` both
+    figures take the color assignment and the legend). The exports take
+    `--math mathml` (LaTeX to MathML, with a `math` summary in the
+    result),
     `--toc`, `--embeds expand` and `--aliases`; `docs/math.md` documents
     the supported math notation. `export-epub` writes the selection as an
     EPUB 3 book (chapters, nav, package and images; byte-identical
@@ -285,6 +290,27 @@ $ sieve-notes graph ./vault --focus index.md --color-by tag --format json
 (the full JSON also carries the `nodes`, the `edges` and the `totals`; the
 `--focus index.md` neighborhood of the example vault is index, journal and
 notes/meeting)
+
+The written site becomes a site to walk through. `export-site` with
+`--backlinks --local-graph --graph-page` ends every page with the section
+of the notes that point to it (the embed sources included, in the sitemap
+order) and the neighborhood figure of the page — every node rides the
+link of its page and the center draws with the thick border, so one click
+walks from a page to the notes around it — and writes the whole-site
+`graph.html` the sitemap lists at the head. `--graph-color tag` colors
+both figures the way `--color-by` does and draws the legend:
+
+```console
+$ sieve-notes export-site ./vault site --backlinks --local-graph \
+    --graph-page --graph-color tag
+pages 4 attachments 0 links resolved=2 outside=0 broken=0 ambiguous=0
+fragment_missing=0 embeds attached=0 unresolved=0 files 6
+```
+
+(the site of the example vault: `graph.html` draws the four notes with
+their edges and the tag legend, `journal.html` ends with the backlinks
+section naming 索引 and its own neighborhood figure, and the sitemap
+begins with the link to `graph.html`)
 
 ```console
 $ sieve-notes plan ./vault --rules rules.txt
