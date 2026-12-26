@@ -1,4 +1,4 @@
-# Sieve Notes v0.36.0
+# Sieve Notes v0.37.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -10,7 +10,7 @@ Markdown のノートを集めたフォルダ（ノート用アプリの保管�
 1. **ノートの関係の観測** — 一覧・リンク・被リンク・切れたリンク・孤立したノート。
 2. **ブロックの木** — 見出し・段落・リスト・コード・表などを、閉じた語彙の木に落とします（本文は出しません）。
 3. **ドキュメント ⇄ アウトラインの変換** — 構造木を介した純粋な変換。元のファイルは変えず、新しいファイルに書き出します。
-4. **リンク関係の図** — ノートのつながりを、図（`svg`）や、既存の描画ツール向けの文章（`dot`・`mermaid`）、機械向けの形（`json`）で出します。
+4. **リンク関係の図** — ノートのつながりを、図（`svg`）や、既存の描画ツール向けの文章（`dot`・`mermaid`）、機械向けの形（`json`）で出します。1 つのノートの近傍や保存した検索の選択で絞り、タグやフォルダで色分けできます。
 5. **置き場所と並び順の計画** — どのノートをどこに置けるか、各フォルダのノートがどんな順に並ぶかを、動かす前に出します。
 6. **タグの観測** — 本文の `#タグ` と frontmatter の `tags` が、タグごと・ノートごとに何回使われているかを、観測として出します。
 7. **vault の所見と比較** — 手を入れる前に直すべき所見の一覧（`diagnose`）、述語に合うノートの一覧（`find`）、2 つの vault の観察の比較（`diff`）。
@@ -169,6 +169,47 @@ $ sieve-notes graph ./vault --view links --format json
 （互いにたどり着けるグループ、`s1`…）・`isolated`（辺を 1 本も持たない
 ノート）も入ります。`--no-names` はノート名を見せずに構造だけを共有し、
 `--max-nodes`（既定 200）は大きな図を描かずに誤りで止まります。
+
+大きな vault は絞ると読めます。`--focus NOTE` は 1 つのノートから
+`--depth N` 歩以内のノートだけを描き（リンクは向きを問わず数え）、
+`--search NAME` と `--where PRED` は保存した検索や `find` の条件に合う
+ノートだけを残し（辺は両端が残るときだけ）、`--color-by tag`（または
+`folder`）はノートを値で色分けして図の下に凡例を描き、
+`--theme currentcolor` は図を載せる画面の文字色に従い、
+`--mark-orphans` は辺を 1 本も持たないノートの枠を破線にします。同梱の
+タグの例 vault（`examples/vault_tags`）の、`index.md` を中心に絞って
+色分けした近傍です:
+
+![examples/vault_tags の index.md を中心にした色分けの近傍](examples/graph-focus.svg)
+
+```console
+$ sieve-notes graph ./vault --focus index.md --color-by tag --format json
+{
+  "command": "graph",
+  "groups": [
+    {
+      "color": "#0072B2",
+      "count": 1,
+      "key": "daily"
+    },
+    {
+      "color": "#E69F00",
+      "count": 1,
+      "key": "planning"
+    },
+    {
+      "color": "#009E73",
+      "count": 1,
+      "key": "work"
+    }
+  ],
+  "view": "links"
+}
+```
+
+（JSON 全体にはこのほか `nodes`・`edges`・`totals` が入ります。例の
+vault の `--focus index.md` の近傍は index・journal・notes/meeting の
+3 ノートです）
 
 ```console
 $ sieve-notes plan ./vault --rules rules.txt

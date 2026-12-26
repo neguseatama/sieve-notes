@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.36.0 are limited to the
+The words that appear in the output of Sieve Notes 0.37.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -110,12 +110,17 @@ those four. The number of excluded folders is reported as `excluded_dirs`
 - Views (exactly three): `links`, `folders`, `tree`.
 - Formats (exactly four): `svg`, `dot`, `mermaid`, `json`.
 - Node kinds (exactly two): `note`, `folder`.
+- Error words of the narrowing (exactly two, `GRAPH_ERROR_WORDS`):
+  `focus_not_found`, `graph_empty` — both answer the exit code 2.
+- Color keys (exactly three, `GRAPH_COLOR_KEYS`): `tag`, `folder`, `none`.
+- Themes (exactly two, `GRAPH_THEMES`): `fixed`, `currentcolor`.
 
 The `graph` JSON carries `view`, `nodes` (`id`, `path`, `kind`, and
 `internal_links` in the `folders` view), `edges` (`from`, `to`, `links`) and
 `totals` (`nodes`, `edges`, `links_outside_scope`). In the `links` view it
 also carries `components` (`id` `c1`..., `size`, `paths`), `cycles` (`id`
-`s1`..., size 2 or more), `isolated` and the three counts in `totals`. The
+`s1`..., size 2 or more), `isolated`, the three counts in `totals` and,
+with `--color-by tag` or `folder`, `groups` (`key`, `color`, `count`). The
 node identifiers are `n1`, `n2`, ... in node order, shared by all formats;
 with `--no-names` the `path` value is the identifier. See `docs/graph.md`.
 

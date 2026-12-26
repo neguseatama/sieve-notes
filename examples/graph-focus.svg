@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="690" height="766" viewBox="0 0 690 766" font-family="sans-serif" font-size="12">
+  <title>Note links</title>
+  <desc>Resolved links between notes, drawn as a static picture.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="9" markerHeight="9" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 L10 5 L0 10 z" fill="black"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="690" height="766" fill="white"/>
+  <path d="M420 345 C421 345 307 410 295 432" fill="none" stroke="black" stroke-width="1" marker-end="url(#arrow)"/>
+  <path d="M420 345 C421 345 307 279 295 258" fill="none" stroke="black" stroke-width="1" marker-end="url(#arrow)"/>
+  <g id="n1">
+    <ellipse cx="462" cy="345" rx="42" ry="14" fill="#E69F00" stroke="black" stroke-width="2"/>
+    <text x="514" y="349" text-anchor="start" fill="black">index.md</text>
+  </g>
+  <g id="n2">
+    <ellipse cx="287" cy="446" rx="50" ry="14" fill="#0072B2" stroke="black"/>
+    <text x="268" y="482" text-anchor="end" fill="black">journal.md</text>
+  </g>
+  <g id="n3">
+    <ellipse cx="287" cy="244" rx="74" ry="14" fill="#009E73" stroke="black"/>
+    <text x="263" y="206" text-anchor="end" fill="black">notes/meeting.md</text>
+  </g>
+  <g class="legend">
+    <rect x="16" y="698" width="12" height="12" fill="#0072B2"/>
+    <text x="34" y="708" text-anchor="start" fill="black">daily</text>
+    <rect x="16" y="718" width="12" height="12" fill="#E69F00"/>
+    <text x="34" y="728" text-anchor="start" fill="black">planning</text>
+    <rect x="16" y="738" width="12" height="12" fill="#009E73"/>
+    <text x="34" y="748" text-anchor="start" fill="black">work</text>
+  </g>
+</svg>

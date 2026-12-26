@@ -1,3 +1,12 @@
+## [0.37.0] - 2026-12-26
+
+### Added
+
+- The `graph` command narrows the drawn graph: `--focus NOTE` with `--depth N` (1–5) draws the notes within N steps of one note with the links counted in both directions and the center on a thicker border, `--search NAME` and the repeatable `--where PRED` keep the notes a saved search or a `find` condition matches with an edge only when both ends stay, and a focus that names no note (`focus_not_found`) or a filter that keeps no note (`graph_empty`) refuses with the exit code 2 and writes nothing.
+- `--color-by tag|folder|none` colors the notes by the ascending values with the fixed eight colors (from the ninth value on, the last color), draws the legend under the svg figure (from nine values on, the first eight and one `others` row), and carries the assignment as `groups` (`key`, `color`, `count`) in the JSON, `fillcolor` in dot and one `style` line per colored node in mermaid.
+- `--theme currentcolor` draws the svg with the text, borders, lines and arrowheads in `currentColor`, the uncolored shapes hollow and no background rectangle (the fixed theme keeps the previous bytes), and `--mark-orphans` draws the border of every note without an edge as a dashed line; both words shape the svg figure of the links view alone.
+- The closed words ride the module as `GRAPH_ERROR_WORDS`, `GRAPH_COLOR_KEYS`, `GRAPH_THEMES` and `GRAPH_FOCUS_DEPTH_MAX` (the docs name them in `docs/graph.md` and `docs/vocabulary.md`, and the example figure of the focused, colored neighborhood joins both READMEs).
+
 ## [0.36.0] - 2026-12-26
 
 ### Added

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.36.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.37.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -181,7 +181,7 @@ from fractions import Fraction
 from math import ceil, cos, floor, isqrt, radians, sin
 from pathlib import Path
 
-__version__ = "0.36.0"
+__version__ = "0.37.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -4500,6 +4500,14 @@ PLAN_STATES = ("move", "stay", "unmatched", "blocked_collision")
 RULE_ERROR_REASONS = ("bad_syntax", "unknown_predicate", "bad_glob",
                       "bad_destination", "too_many_rules")
 GRAPH_MAX_NODES_DEFAULT = 200
+# 0.37.0: the closed words of the new `graph` arguments (Tray reads them
+# at runtime).  The error words ride the exit code 2; the color keys are
+# the `--color-by` values; the themes are the `--theme` values.
+GRAPH_ERROR_WORDS = ("focus_not_found", "graph_empty")
+GRAPH_COLOR_KEYS = ("tag", "folder", "none")
+GRAPH_THEMES = ("fixed", "currentcolor")
+GRAPH_FOCUS_DEPTH_MAX = 5
+GRAPH_ORPHAN_DASH = "4 3"   # the dash pattern of a --mark-orphans border
 MAX_RULE_LINES = 200
 _WINDOWS_RESERVED = frozenset(
     {"CON", "PRN", "AUX", "NUL"} |
@@ -5189,11 +5197,21 @@ def _graph_structure(nodes, inner_pairs):
     return comp_out, cyc_out, isolated
 
 
-def _graph_data(vault, view, scope_segs, depth, aliases=False):
-    """Build the node/edge lists of one view (paths, not ids yet)."""
+def _graph_data(vault, view, scope_segs, depth, aliases=False, kept=None):
+    """Build the node/edge lists of one view (paths, not ids yet).
+
+    `kept` (0.37.0) is the set of note rel paths the graph draws, or None
+    for every in-scope note (the default, the 0.36.0 bytes).  The rows
+    ride only when both ends stay, so an edge never points outside the
+    drawn set; `links_outside_scope` counts the drawn notes' links that
+    cross the scope boundary."""
     notes_in = [n for n in vault["notes"]
-                if _in_scope(n["rel"], scope_segs)]
-    rows = _resolved_rows(vault, aliases=aliases)
+                if _in_scope(n["rel"], scope_segs)
+                and (kept is None or n["rel"] in kept)]
+    rows_all = _resolved_rows(vault, aliases=aliases)
+    if kept is not None:
+        rows_all = [r for r in rows_all if r[0] in kept and r[3] in kept]
+    rows = rows_all
     outside = sum(1 for src, _l, _lt, dst in rows
                   if _in_scope(src, scope_segs) != _in_scope(dst, scope_segs))
     inner = [r for r in rows
@@ -5307,6 +5325,8 @@ def _assign_ids(data, no_names):
             for c in data["cycles"]]
         out["isolated"] = [ids[p] if no_names else p
                            for p in data["isolated"]]
+    if "groups" in data:
+        out["groups"] = data["groups"]
     return out, ids
 
 
@@ -5325,11 +5345,20 @@ def _top_folders(out, data):
     return _fold_sorted(groups), groups
 
 
-def _graph_dot(out, data, view):
-    """Render the graph in the Graphviz DOT language."""
+def _graph_dot(out, data, view, node_fill=None):
+    """Render the graph in the Graphviz DOT language.
+
+    `node_fill` (0.37.0) rides the `--color-by` values: a colored node
+    carries its `fillcolor`, the others stay as they are."""
     lines = ["digraph sieve_notes {"]
+    fills = node_fill or {}
     for n in out["nodes"]:
-        lines.append(f'  "{n["id"]}" [label="{_dot_escape(n["path"])}"];')
+        color = fills.get(n["id"])
+        if color:
+            lines.append(f'  "{n["id"]}" [label="{_dot_escape(n["path"])}", '
+                         f'fillcolor="{color}"];')
+        else:
+            lines.append(f'  "{n["id"]}" [label="{_dot_escape(n["path"])}"];')
     for e in out["edges"]:
         line = f'  "{e["from"]}" -> "{e["to"]}"'
         if e["links"] >= 2:
@@ -5354,8 +5383,11 @@ def _mermaid_escape(text):
     return text
 
 
-def _graph_mermaid(out, data, view):
-    """Render the graph in the Mermaid flowchart language (body only)."""
+def _graph_mermaid(out, data, view, node_fill=None):
+    """Render the graph in the Mermaid flowchart language (body only).
+
+    `node_fill` (0.37.0) rides the `--color-by` values: one `style` line
+    per colored node, after the edges, in node order."""
     lines = ["flowchart LR"]
     for n in out["nodes"]:
         lines.append(f'  {n["id"]}["{_mermaid_escape(n["path"])}"]')
@@ -5371,6 +5403,11 @@ def _graph_mermaid(out, data, view):
             lines.append(f'  {e["from"]} -->|"{e["links"]}"| {e["to"]}')
         else:
             lines.append(f'  {e["from"]} --> {e["to"]}')
+    fills = node_fill or {}
+    for n in out["nodes"]:
+        color = fills.get(n["id"])
+        if color:
+            lines.append(f'  style {n["id"]} fill:{color}')
     return "\n".join(lines) + "\n"
 
 
@@ -5445,8 +5482,9 @@ _TITLES = {
 }
 
 
-def _svg_open(width, height, title, desc):
-    return (
+def _svg_open(width, height, title, desc, theme="fixed"):
+    fill = "currentColor" if theme == "currentcolor" else "black"
+    out = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" '
         f'height="{height}" viewBox="0 0 {width} {height}" '
@@ -5457,28 +5495,56 @@ def _svg_open(width, height, title, desc):
         '    <marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" '
         'markerWidth="9" markerHeight="9" orient="auto" '
         'markerUnits="userSpaceOnUse">\n'
-        '      <path d="M0 0 L10 5 L0 10 z" fill="black"/>\n'
+        f'      <path d="M0 0 L10 5 L0 10 z" fill="{fill}"/>\n'
         '    </marker>\n'
-        '  </defs>\n'
-        f'  <rect x="0" y="0" width="{width}" height="{height}" '
-        'fill="white"/>\n')
+        '  </defs>\n')
+    if theme != "currentcolor":
+        out += (f'  <rect x="0" y="0" width="{width}" height="{height}" '
+                'fill="white"/>\n')
+    return out
 
 
-def _svg_node_shape(kind, cx, cy, half_w):
+def _svg_node_shape(kind, cx, cy, half_w, fill="white", stroke="black",
+                    extra=""):
+    tail = f' fill="{fill}" stroke="{stroke}"{extra}/>'
     if kind == "folder":
         return (f'    <rect x="{cx - half_w}" y="{cy - _GRAPH_NODE_HALF_H}" '
                 f'width="{2 * half_w}" height="{_GRAPH_NODE_H}" '
-                f'rx="{_GRAPH_CORNER_R}" fill="white" stroke="black"/>\n')
+                f'rx="{_GRAPH_CORNER_R}"{tail}\n')
     return (f'    <ellipse cx="{cx}" cy="{cy}" rx="{half_w}" '
-            f'ry="{_GRAPH_NODE_HALF_H}" fill="white" stroke="black"/>\n')
+            f'ry="{_GRAPH_NODE_HALF_H}"{tail}\n')
 
 
-def _svg_circular(out, view):
-    """Circle layout for the links and folders views."""
+def _graph_legend_rows(groups):
+    """The legend entries of a colored graph: the first eight values in
+    ascending order with their colors, and one `others` row when the
+    values are nine or more."""
+    entries = [(g["color"], g["key"]) for g in groups[:8]]
+    if len(groups) > 8:
+        entries.append((CHART_COLORS[-1], "others"))
+    return entries
+
+
+def _svg_circular(out, view, *, theme="fixed", focus_id=None,
+                  node_fill=None, orphan_ids=(), legend=None):
+    """Circle layout for the links and folders views.
+
+    The 0.37.0 decorations ride the links view alone and keep the
+    0.36.0 bytes when every argument stays at its default: `focus_id`
+    draws the center note with the thick border, `node_fill` colors the
+    note shapes, `orphan_ids` dash the borders of the notes without any
+    edge, `legend` rides the value rows under the figure, and the
+    `currentcolor` theme swaps the fixed black for the currentColor."""
     n = len(out["nodes"])
     title, desc = _TITLES[view]
     if n == 0:
-        return _svg_open(40, 40, title, desc) + "</svg>\n"
+        return _svg_open(40, 40, title, desc, theme) + "</svg>\n"
+    legend_h = 0
+    legend_w = 0
+    if legend:
+        legend_h = 16 + 20 * len(legend)
+        legend_w = max(_width_units(name) * _GRAPH_CHAR_W
+                       for _color, name in legend)
     units = [_width_units(n["path"]) for n in out["nodes"]]
     half_ws = [u * _GRAPH_CHAR_W // 2 + 10 for u in units]
     max_label_w = max(units) * _GRAPH_CHAR_W
@@ -5498,8 +5564,10 @@ def _svg_circular(out, view):
     pad = max(radius + max_half_w + 10 + max_label_w,
               (27 * radius) // 20) + 16
     cx = cy = pad
-    width = height = 2 * pad
-    parts = [_svg_open(width, height, title, desc)]
+    width = max(2 * pad, 50 + legend_w)
+    height = 2 * pad + legend_h
+    stroke = "currentColor" if theme == "currentcolor" else "black"
+    parts = [_svg_open(width, height, title, desc, theme)]
     pos = {}
     label_pos = {}
     shape_by_id = {}
@@ -5547,17 +5615,42 @@ def _svg_circular(out, view):
                                        c2x - x2, c2y - y2)
         parts.append(
             f'  <path d="M{start_x} {start_y} C{c1x} {c1y} {c2x} {c2y} '
-            f'{end_x} {end_y}" fill="none" stroke="black" '
+            f'{end_x} {end_y}" fill="none" stroke="{stroke}" '
             f'stroke-width="{1 + min(e["links"] - 1, 3)}" '
             'marker-end="url(#arrow)"/>\n')
+    fills = node_fill or {}
+    orphan_set = set(orphan_ids)
+    # the currentcolor theme keeps no fixed fill: the uncolored shapes
+    # ride hollow (the colored ones keep their group color)
+    default_fill = "none" if theme == "currentcolor" else "white"
     for i, node in enumerate(out["nodes"]):
         x, y = pos[node["id"]]
         parts.append(f'  <g id="{node["id"]}">\n')
-        parts.append(_svg_node_shape(node["kind"], x, y, half_ws[i]))
+        extra = ""
+        if node["id"] == focus_id:
+            extra += ' stroke-width="2"'
+        if node["id"] in orphan_set:
+            extra += f' stroke-dasharray="{GRAPH_ORPHAN_DASH}"'
+        parts.append(_svg_node_shape(node["kind"], x, y, half_ws[i],
+                                     fill=fills.get(node["id"],
+                                                    default_fill),
+                                     stroke=stroke, extra=extra))
         lx, ly, anchor = label_pos[node["id"]]
         parts.append(
             f'    <text x="{lx}" y="{ly + 4}" text-anchor="{anchor}" '
-            f'fill="black">{_svg_escape(node["path"])}</text>\n')
+            f'fill="{stroke}">{_svg_escape(node["path"])}</text>\n')
+        parts.append("  </g>\n")
+    if legend:
+        legend_top = 2 * pad + 8
+        parts.append('  <g class="legend">\n')
+        for i, (color, name) in enumerate(legend):
+            row_y = legend_top + i * 20
+            parts.append(
+                f'    <rect x="16" y="{row_y}" width="12" height="12" '
+                f'fill="{color}"/>\n')
+            parts.append(
+                f'    <text x="34" y="{row_y + 10}" text-anchor="start" '
+                f'fill="{stroke}">{_svg_escape(name)}</text>\n')
         parts.append("  </g>\n")
     parts.append("</svg>\n")
     return "".join(parts)
@@ -5656,9 +5749,42 @@ def _svg_tree(out, data):
     return "".join(parts)
 
 
+def _graph_focus_rel(focus):
+    """The vault-relative path of one `--focus` value: the backslashes
+    become the vault's separators and the leading `./` rides out; the
+    membership against the note paths is the caller's check."""
+    if not isinstance(focus, str) or not focus:
+        return None
+    rel = focus.replace("\\", "/").strip()
+    while rel.startswith("./"):
+        rel = rel[2:]
+    return rel or None
+
+
+def _graph_group_value(rel, notes_by_rel, color_by):
+    """The color-group value of one note (`tag`: the first tag, the
+    front-matter list order first and the body scan order second;
+    `folder`: the top-level folder name).  A note the value misses
+    rides uncolored."""
+    note = notes_by_rel[rel]
+    if color_by == "tag":
+        frontmatter = note["tag_data"]["frontmatter"]
+        if frontmatter:
+            return next(iter(frontmatter))
+        inline = note["tag_data"]["inline"]
+        if inline:
+            return next(iter(inline))
+        return None
+    if "/" in rel:
+        return rel.split("/")[0]
+    return None
+
+
 def graph_vault(path, *, view="links", fmt="svg", scope=None, depth=None,
                 max_nodes=GRAPH_MAX_NODES_DEFAULT, no_names=False,
-                include_hidden_dirs=False, out_path=None, aliases=False):
+                include_hidden_dirs=False, out_path=None, aliases=False,
+                focus=None, search=None, where=(), color_by="none",
+                theme="fixed", mark_orphans=False):
     """Build the link graph of a vault (the same shape as the CLI).
 
     Returns the contract dict; the rendered figure rides in `output_text`.
@@ -5667,6 +5793,26 @@ def graph_vault(path, *, view="links", fmt="svg", scope=None, depth=None,
     broken name-only links fall back to the frontmatter `aliases` values
     (see `_resolve_detailed`), so an alias link becomes an edge to the
     owning note.
+
+    The 0.37.0 arguments (the links view alone) narrow the drawn graph:
+    `focus` is one note's vault-relative path, and only the notes within
+    `depth` steps of it stay (the link direction aside; 1 to
+    GRAPH_FOCUS_DEPTH_MAX, the center draws with the thick border).
+    `where` carries `find` predicates and `search` names one saved
+    search (`.sieve-notes/searches.json`); a note draws only when it
+    matches all of them, an edge stays only when both ends stay, and the
+    neighborhood of `focus` runs inside the filtered set.  A focus that
+    names no note is `focus_not_found`; a filter that keeps no note is
+    `graph_empty` (both exit code 2, nothing written).  `color_by`
+    (`tag`/`folder`/`none`) colors the notes by the ascending values
+    with the fixed eight colors, carries `groups` in the JSON, the
+    `fillcolor` in dot and the `style` lines in mermaid, and draws the
+    legend under the svg figure.  `theme` (`fixed`/`currentcolor`) and
+    `mark_orphans` ride the svg figure of the links view alone (the
+    other formats and views take them without an error): the
+    `currentcolor` theme swaps the fixed black for the currentColor and
+    drops the background, and a marked orphan is a note without any edge
+    drawn with the dashed border.
     """
     root = Path(path)
     if not root.exists():
@@ -5681,10 +5827,30 @@ def graph_vault(path, *, view="links", fmt="svg", scope=None, depth=None,
         depth = 1
     if not isinstance(depth, int) or isinstance(depth, bool) or depth < 1:
         return _error_dict("graph", "invalid_option")
-    if view != "folders" and depth != 1:
+    if focus is not None:
+        if view != "links":
+            return _error_dict("graph", "invalid_option")
+        if depth > GRAPH_FOCUS_DEPTH_MAX:
+            return _error_dict("graph", "invalid_option")
+        focus = _graph_focus_rel(focus)
+        if focus is None:
+            return _error_dict("graph", "invalid_option")
+    elif view != "folders" and depth != 1:
         return _error_dict("graph", "invalid_option")
     if (not isinstance(max_nodes, int) or isinstance(max_nodes, bool)
             or max_nodes < 1):
+        return _error_dict("graph", "invalid_option")
+    if not isinstance(where, (list, tuple)) or \
+            any(not isinstance(text, str) for text in where):
+        return _error_dict("graph", "invalid_option")
+    if search is not None and not isinstance(search, str):
+        return _error_dict("graph", "invalid_option")
+    if color_by not in GRAPH_COLOR_KEYS:
+        return _error_dict("graph", "invalid_option")
+    if theme not in GRAPH_THEMES:
+        return _error_dict("graph", "invalid_option")
+    if view != "links" and (search is not None or where or
+                            color_by != "none"):
         return _error_dict("graph", "invalid_option")
     scope_segs = _scope_segments(scope)
     if scope_segs is None:
@@ -5697,21 +5863,115 @@ def graph_vault(path, *, view="links", fmt="svg", scope=None, depth=None,
             return _error_dict("graph", "not_a_directory")
     if out_path is not None and Path(out_path).exists():
         return _error_dict("graph", "output_exists")
+    # the 0.37.0 conditions: the `find` predicates and the saved search
+    # validate before the vault loads (the same order `find` runs), the
+    # focus checks its membership against the loaded notes
+    specs = []
+    for i, text in enumerate(where, 1):
+        word, arg, reason = _parse_predicate(text)
+        if reason is not None:
+            result = _error_dict("graph", "invalid_option")
+            result["where"] = i
+            result["reason"] = reason
+            return result
+        specs.append((word, arg))
+    if search is not None:
+        search_specs, error = _saved_search_specs(root, search, None, "graph")
+        if error is not None:
+            return error
+        specs = search_specs + specs
     vault = _load_vault(root, include_hidden_dirs=include_hidden_dirs)
-    data = _graph_data(vault, view, scope_segs, depth, aliases=aliases)
+    kept = None
+    focus_center = None
+    if focus is not None or specs:
+        notes_by_rel = {n["rel"]: n for n in vault["notes"]}
+        if focus is not None:
+            if focus not in notes_by_rel:
+                return _error_dict("graph", "focus_not_found")
+            focus_center = focus
+        if specs:
+            matchers, _rows = _predicate_matchers(vault, specs,
+                                                  aliases=aliases)
+            kept = {n["rel"] for n in vault["notes"]
+                    if all(match(n) for match in matchers)}
+        else:
+            kept = set(notes_by_rel)
+        if focus_center is not None:
+            # the neighborhood runs inside the filtered set: the rows
+            # ride only when both ends stay, so a step never leaves it
+            rows_kept = [r for r in _resolved_rows(vault, aliases=aliases)
+                         if r[0] in kept and r[3] in kept]
+            adjacency = {}
+            for src, _l, _lt, dst in rows_kept:
+                adjacency.setdefault(src, set()).add(dst)
+                adjacency.setdefault(dst, set()).add(src)
+            visited = set()
+            frontier = set()
+            if focus_center in kept:
+                visited.add(focus_center)
+                frontier = {focus_center}
+                for _step in range(depth):
+                    step_next = set()
+                    for node in frontier:
+                        step_next |= adjacency.get(node, set())
+                    step_next -= visited
+                    visited |= step_next
+                    frontier = step_next
+            kept = visited
+        if not kept:
+            return _error_dict("graph", "graph_empty")
+    data = _graph_data(vault, view, scope_segs, depth, aliases=aliases,
+                       kept=kept)
     if data["totals"]["nodes"] > max_nodes:
         return _error_dict("graph", "too_many_nodes")
-    out, _ids = _assign_ids(data, no_names)
+    # the color groups: the ascending values of the drawn notes, the
+    # fixed eight colors, the ninth and beyond in the last color
+    fill_by_id = None
+    legend = None
+    focus_id = None
+    orphan_ids = ()
+    if view == "links" and color_by != "none":
+        notes_by_rel = {n["rel"]: n for n in vault["notes"]}
+        values = {}
+        for n in data["nodes"]:
+            value = _graph_group_value(n["path"], notes_by_rel, color_by)
+            if value is not None:
+                values[n["path"]] = value
+        ordered = _fold_sorted(set(values.values()))
+        colors = {value: (CHART_COLORS[i] if i < len(CHART_COLORS)
+                          else CHART_COLORS[-1])
+                  for i, value in enumerate(ordered)}
+        data["groups"] = [{"key": value, "color": colors[value],
+                           "count": sum(1 for v in values.values()
+                                        if v == value)}
+                          for value in ordered]
+        fill_by_id = {}
+        for n in data["nodes"]:
+            value = values.get(n["path"])
+            if value is not None:
+                fill_by_id[n["path"]] = colors[value]
+        legend = _graph_legend_rows(data["groups"])
+    out, ids = _assign_ids(data, no_names)
+    if focus is not None and focus in ids:
+        focus_id = ids[focus]
+    if fill_by_id:
+        fill_by_id = {ids[p]: color for p, color in fill_by_id.items()}
+    if mark_orphans and view == "links":
+        orphan_ids = tuple(ids[p] for p in data.get("isolated", ()))
     if fmt == "json":
         rendered = _dump_json(out).decode("utf-8")
     elif fmt == "dot":
-        rendered = _graph_dot(out, data, view)
+        rendered = _graph_dot(out, data, view, node_fill=fill_by_id)
     elif fmt == "mermaid":
-        rendered = _graph_mermaid(out, data, view)
+        rendered = _graph_mermaid(out, data, view, node_fill=fill_by_id)
     elif view == "tree":
         rendered = _svg_tree(out, data)
-    else:
+    elif view == "folders":
         rendered = _svg_circular(out, view)
+    else:
+        rendered = _svg_circular(out, view, theme=theme, focus_id=focus_id,
+                                 node_fill=fill_by_id,
+                                 orphan_ids=orphan_ids, legend=legend)
     if out_path is not None:
         Path(out_path).write_bytes(rendered.encode("utf-8"))
         out["output_text"] = ""
@@ -11818,6 +12078,12 @@ def _run_graph_command(rest):
     no_names = False
     include_hidden = False
     aliases = False
+    focus = None
+    search = None
+    where = []
+    color_by = None
+    theme = None
+    mark_orphans = False
     cleaned = []
     i = 0
     while i < len(rest):
@@ -11840,6 +12106,24 @@ def _run_graph_command(rest):
         elif a == "--max-nodes":
             max_nodes = rest[i + 1] if i + 1 < len(rest) else ""
             i += 2
+        elif a == "--focus":
+            focus = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 2
+        elif a == "--search":
+            search = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 2
+        elif a == "--where":
+            where.append(rest[i + 1] if i + 1 < len(rest) else "")
+            i += 2
+        elif a == "--color-by":
+            color_by = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 2
+        elif a == "--theme":
+            theme = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 2
+        elif a == "--mark-orphans":
+            mark_orphans = True
+            i += 1
         elif a == "--no-names":
             no_names = True
             i += 1
@@ -11854,7 +12138,8 @@ def _run_graph_command(rest):
         else:
             cleaned.append(a)
             i += 1
-    if "" in (view, fmt, depth, max_nodes, scope, out_path):
+    if "" in (view, fmt, depth, max_nodes, scope, out_path, focus, search,
+              color_by, theme) or "" in where:
         _emit_graph(_error_dict("graph", "invalid_option"), fmt or "svg",
                     False)
         return 2
@@ -11882,7 +12167,9 @@ def _run_graph_command(rest):
                        scope=scope, depth=depth_val, max_nodes=max_val,
                        no_names=no_names,
                        include_hidden_dirs=include_hidden, out_path=out_path,
-                       aliases=aliases)
+                       aliases=aliases, focus=focus, search=search,
+                       where=tuple(where), color_by=color_by or "none",
+                       theme=theme or "fixed", mark_orphans=mark_orphans)
     _emit_graph(data, fmt or "svg", out_path is not None)
     return data["exit_code"]
 
