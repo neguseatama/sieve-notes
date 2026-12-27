@@ -1,4 +1,4 @@
-# Sieve Notes v0.41.0
+# Sieve Notes v0.42.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -541,8 +541,12 @@ the red family to the green family of the fixed eight, the people ride
 the small dots of their first-seen colors and the legend under the
 figure), and the closed quadrant chart subset draws the square frame
 of the fixed side with the axis end names outside, the corner names of
-the four quadrants and the points of the one blue (the y runs upward).
-The chart fence draws the bar, the line and the pie charts
+the four quadrants and the points of the one blue (the y runs upward);
+the closed git history subset draws the branch lanes with the name
+chips of the branch colors, the commits of the shared command order
+(the circle, the circle with the cross, the square and the double
+circle of a merge carry the kinds), the id text under the commit and
+the tag chip over it. The chart fence draws the bar, the line and the pie charts
 in its own notation (the 1-2-5 ticks, the fixed eight colors, the
 legend); the same input always renders to the same bytes, and the
 fence itself never changes. `diagram note.md` shows one block on the
@@ -634,6 +638,18 @@ quadrant-3 見直し
 quadrant-4 改善
 案A: [0.3, 0.6]
 案B: [0.8, 0.2]
+```
+
+```mermaid
+gitGraph
+  commit id: "初期"
+  branch develop
+  checkout develop
+  commit
+  commit tag: "v0.1"
+  checkout main
+  merge develop
+  commit
 ```
 
 ```chart

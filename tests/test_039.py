@@ -223,7 +223,10 @@ class T39_01_JourneyNotation(unittest.TestCase):
         # the type words of the new subsets leave the shared list
         self.assertNotIn("journey", MERMAID_DIAGRAM_TYPE_WORDS)
         self.assertNotIn("quadrantChart", MERMAID_DIAGRAM_TYPE_WORDS)
-        self.assertEqual(len(MERMAID_DIAGRAM_TYPE_WORDS), 9)
+        # 0.42.0: the git history diagram draws now, so the type
+        # word leaves the list the same way
+        self.assertNotIn("gitGraph", MERMAID_DIAGRAM_TYPE_WORDS)
+        self.assertEqual(len(MERMAID_DIAGRAM_TYPE_WORDS), 8)
 
     def test_the_errors_stop_the_draw(self):
         for code, word, line in (

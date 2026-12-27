@@ -1,3 +1,13 @@
+## [0.42.0] - 2026-12-28
+
+### Added
+
+- The ` ```mermaid ` fence draws the git history diagrams (`gitGraph`): one lane per branch (the `main` rides the top lane, the created branches follow in creation order), the branch name rides the left edge as the chip of the branch color (the fixed eight in creation order, the ninth branch and past ride the gray `#999999`), and the commits ride the shared column of the command order with the lane line, the fork curve and the merge curve.
+- The kind of a commit picks its shape, so no kind leans on the color alone: the `NORMAL` commit rides the circle, the `REVERSE` commit the circle with the cross, the `HIGHLIGHT` commit the square, and the `merge` commit the double circle; the `id` rides the text under the commit, the `tag` the small chip over it, and a commit without them rides no text (no automatic names are made).
+- The closed forms ride the command walk: `commit` (the short `commit "message"` form and the free-order `id:`/`tag:`/`type:` attributes of the closed `NORMAL`/`REVERSE`/`HIGHLIGHT` set), `branch`, `checkout`/`switch` and `merge`; the `cherry-pick`/`options`/`accTitle:`/`accDescr:` lines, the `%%{ directive` lines and a header tail like `gitGraph LR:` ride out with the `unsupported_syntax` notice while the rest draws.
+- The `diagram` command answers the `commits`, `branches`, `merges` and `tags` counts, the error words (`git_none`, `bad_command`, `bad_commit`, `unknown_branch`, `duplicate_branch`, `merge_self`, `too_large` past the limits of 200 commits, 20 branches and 200 characters) ride the exit code 2, and `diagnose --checks mermaid` reports the subset through the same closed kinds. The word lists ride the module as `GIT_ERROR_WORDS`, `GIT_NOTICE_WORDS`, `GIT_COMMIT_TYPES` and `GIT_UNSUPPORTED_HEADS`.
+- The git history rides the docs: the git history section of `docs/diagrams.md`, the word list of `docs/vocabulary.md`, and the history example of both READMEs.
+
 ## [0.41.0] - 2026-12-27
 
 ### Added
