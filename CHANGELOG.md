@@ -1,3 +1,15 @@
+## [0.40.0] - 2026-12-27
+
+### Added
+
+- The `calendar` command draws one month of the dated notes (the frontmatter `date`, else the `YYYY-MM-DD` file name) as a seven-column grid in `svg`, `md`, `html` or `json` with `--week-start mon|sun` and `--lang ja|en|auto`; a day carries its exact note count and a mark that leans on shape, not on shade (one note draws the cell border thick, two or more notes draw one dot per note in the one blue `#0072B2`, the fifth and past ride the cap of four), the grid draws even for a month without dated notes, and the note names ride no output.
+- `export-site --date-pages` gains `--calendar`: the head of every month page carries the same inline SVG grid, the day cell of a day with one note links at that note's page, the day cell of a day with two or more notes links at the same day's heading of the list (`#d-DD`), and the day headings carry the `d-DD` anchors beside their date ids.
+- The calendar rides the docs: `docs/calendar.md`, the calendar section of `docs/vocabulary.md`, and the month grid example of both READMEs.
+
+### Fixed
+
+- The `quadrantChart` figures draw when the `x-axis`/`y-axis` lines stay out (the frame, the quadrants and the points stay, the missing end names ride no text); the charts that carry the axis lines keep their previous bytes.
+
 ## [0.39.0] - 2026-12-27
 
 ### Added

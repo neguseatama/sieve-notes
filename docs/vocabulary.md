@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.39.0 are limited to the
+The words that appear in the output of Sieve Notes 0.40.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -916,3 +916,45 @@ closed subset; see `docs/diagrams.md`.
   and `actors` counts for a journey and the `points` and `quadrants`
   counts for a quadrant chart, and the error words of both ride the
   exit code 2 (the notices keep the exit code 1).
+
+## Calendar words (0.40.0, closed sets)
+
+The `calendar` command counts the dated notes of one month and draws
+the seven-column grid; see `docs/calendar.md`.
+
+- Calendar error words (exactly five, `CALENDAR_ERROR_WORDS`, all with
+  the exit code 2 and nothing written): `bad_month` (a `--month` value
+  outside `YYYY-MM` or a month that does not exist),
+  `input_not_found`, `not_a_directory`, `output_exists` (the `-o` file
+  exists) and `invalid_option` (an unknown value of `--format`,
+  `--week-start` or `--lang`, or a missing `--month`).
+- Calendar formats (exactly four, `CALENDAR_FORMATS`): `svg` (the
+  default), `md`, `html`, `json`.
+- Calendar week starts (exactly two, `CALENDAR_WEEK_STARTS`): `mon`
+  (the default) and `sun`.
+- Calendar languages (exactly three, `CALENDAR_LANGS`): `ja`, `en` and
+  `auto` (the weekday names ride the ja names).
+- The weekday header names (Japanese and English, Monday first): `月`
+  `火` `水` `木` `金` `土` `日` and `Mon` `Tue` `Wed` `Thu` `Fri` `Sat`
+  `Sun`; the `sun` week start rotates the Sunday to the head.
+- The count marks of the svg lean on shape, not on shade: a day of one
+  note draws its cell with the thick border, a day of two or more
+  notes draws one dot per note (the fifth and past ride the cap of
+  four) of the one blue `#0072B2`, and the exact count always rides
+  the number at the bottom right of the cell.
+- The `json` format carries five keys (`month`, `week_start`, `days`,
+  `total`, `weeks`); `days` carries one `{"count": N, "day": D}` item
+  per day with notes (the zero days stay out). The note names and the
+  bodies ride no output; the html alone carries the note page paths as
+  the link targets.
+- The fixed human words (Japanese and English): the `aria-label` of the
+  SVG (`月間カレンダー` / `Monthly calendar`, followed by the month).
+- The fixed classes of the SVG: `calendar-title`, `calendar-weekday`,
+  `calendar-cell`, `calendar-day`, `calendar-count`, `calendar-dot`,
+  `calendar-link`; the cells outside the month stay empty, the text
+  rides `currentColor` and every coordinate carries one decimal.
+- The `export-site` `--calendar` flag embeds the same grid in the month
+  pages of `--date-pages` (the day cell of one note links at the note
+  page, the day cell of two or more notes links at the `#d-DD` anchor
+  of the day heading); alone it is refused with `invalid_option`, and
+  the flagless run keeps the previous bytes.

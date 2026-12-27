@@ -16,7 +16,7 @@ sieve_notes.py export-site VAULT OUT_DIR
                           [--no-attachments]
                           [--math raw|mathml] [--toc]
                           [--embeds keep|expand] [--aliases] [--tag-pages]
-                          [--date-pages] [--theme default|dark|print]
+                          [--date-pages [--calendar]] [--theme default|dark|print]
                           [--footnotes raw|render]
                           [--highlight none|syntax]
                           [--backlinks] [--local-graph [--depth N]]
@@ -251,6 +251,19 @@ note is not reported as an error and simply stays out of the date pages.
   the order is date, tags, backlinks) with
   `<nav class="note-date"><p>日付</p><p><a href="REL#YYYY-MM-DD">
   YYYY-MM-DD</a></p></nav>` (`Date` with `--lang en`).
+
+With `--calendar` (together with `--date-pages`; alone the word is
+refused with `invalid_option` and nothing is written), the head of every
+month page carries the inline SVG grid of that month — the same grid the
+`calendar` command draws (see `docs/calendar.md`, the `--lang` of the
+export names the weekdays). The day cell of a day with one note links
+at that note's page (the href relative to the date page), the day cell
+of a day with two or more notes links at the same day's heading in the
+list below the grid (`#d-DD`). The day headings of the list carry the
+`d-DD` anchor beside their own date id
+(`<h2 id="YYYY-MM-DD"><a id="d-DD"></a>YYYY-MM-DD</h2>`), so the note
+date navs keep pointing at the same fragments. Without `--calendar` the
+month pages keep their previous bytes.
 
 The return value gains `date_pages` (the number of the month pages
 without `dates/index.html`), and the manifest covers the date pages like

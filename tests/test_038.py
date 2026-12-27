@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.39.0: the written site becomes a site to walk
+"""Tests for Sieve Notes 0.40.0: the written site becomes a site to walk
 through (`--backlinks` switches the backlinks nav to the richer section —
 the heading word follows `--lang`, the sources ride in the sitemap order
 and the embed sources count like the `index` backlinks do;
