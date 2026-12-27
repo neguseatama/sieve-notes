@@ -170,6 +170,14 @@ jobs:
             "$RUNNER_TEMP/wheel-site/tests/fixtures/"
           cd "$RUNNER_TEMP/wheel-site"
           "$GITHUB_WORKSPACE/.fresh-venv/bin/python" -m unittest test_038 -v
+      - name: wheel feature check (the journeys and the quadrant charts run from the installed wheel)
+        run: |
+          mkdir -p "$RUNNER_TEMP/wheel-journey/tests/fixtures"
+          cp tests/test_039.py "$RUNNER_TEMP/wheel-journey/test_039.py"
+          cp tests/fixtures/diagrams_039.json \
+            "$RUNNER_TEMP/wheel-journey/tests/fixtures/"
+          cd "$RUNNER_TEMP/wheel-journey"
+          "$GITHUB_WORKSPACE/.fresh-venv/bin/python" -m unittest test_039 -v
       - name: wheel feature check (the saved searches run from the installed wheel)
         run: |
           mkdir -p "$RUNNER_TEMP/wheel-searches/examples/vault_searches/.sieve-notes"
