@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.40.0 are limited to the
+The words that appear in the output of Sieve Notes 0.41.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -958,3 +958,48 @@ the seven-column grid; see `docs/calendar.md`.
   page, the day cell of two or more notes links at the `#d-DD` anchor
   of the day heading); alone it is refused with `invalid_option`, and
   the flagless run keeps the previous bytes.
+
+## Task due and calendar tasks words (0.41.0, closed sets)
+
+The due dates of the task lines ride the `tasks --due-month` counts and
+the `calendar --tasks` overlays; no new error word rides (the
+`--due-month` refusals reuse `bad_month`, the same word the calendar
+rides). See `docs/calendar.md`.
+
+- The due forms of one task line (exactly two): `📅 YYYY-MM-DD` and
+  `due:: YYYY-MM-DD` (at most one space after the mark; the `due::`
+  field stands at the line start or after a blank). The first form in
+  the line wins when a line carries several; the completion `✅` and
+  the other emoji marks (`🛫`, `⏳`, `➕`) ride unread.
+- A date text that is not a real calendar day (`2026-02-30`) is no due
+  and no error: the count rides `totals.bad_due` (the whole vault,
+  whatever the month).
+- The `tasks --due-month` result: `totals` gains `due`,
+  `due_open`, `due_done` and `due_other` (the tasks whose due falls in
+  the month, by the task kind) and `bad_due`; each note gains `due`
+  (its count in the month, only while it rides above zero). The text
+  summary gains the same five lines. The task text and the date text
+  ride no output.
+- The `calendar --tasks` result: `days` gains `tasks`, `tasks_open`,
+  `tasks_done` and `tasks_other` per day with due tasks (the days
+  without due tasks stay out; the four keys ride even when a value is
+  0), and the result gains `tasks_total`. `total` keeps counting the
+  dated notes alone.
+- The due mark of the svg: one small square of `#D55E00` (the fixed
+  eight's red family, `CALENDAR_TASKS_COLOR`) and the count at the
+  bottom left of every day with due tasks, never proportional. The
+  new classes: `calendar-task-mark` (the square) and `calendar-tasks`
+  (the count).
+- The md cell appends ` [T:M]` to a day with due tasks (`31 [T:1]`,
+  `30 (1) [T:2]`).
+- The html lists the notes with due tasks after the dated notes (a
+  note that rides both lists stays one link); the href keeps the
+  0.40.0 form.
+- The `export-site` `--calendar-tasks` flag rides `--date-pages
+  --calendar` (alone it is refused with `invalid_option`): the month
+  pages gain the marks and the day sections gain the due-task note
+  links, and the months that carry due tasks without dated notes gain
+  their month page. The index count of a month rides the entries of
+  its page (the dated notes plus the due-task note entries after the
+  per-day dedupe); `date_pages` counts these pages, and the flagless
+  run keeps the previous bytes.

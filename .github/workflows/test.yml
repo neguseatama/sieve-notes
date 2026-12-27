@@ -184,6 +184,12 @@ jobs:
           cp tests/test_040.py "$RUNNER_TEMP/wheel-calendar/test_040.py"
           cd "$RUNNER_TEMP/wheel-calendar"
           "$GITHUB_WORKSPACE/.fresh-venv/bin/python" -I -m unittest discover -s . -p "test_040.py" -v
+      - name: wheel feature check (the task due calendar runs from the installed wheel)
+        run: |
+          mkdir "$RUNNER_TEMP/wheel-due"
+          cp tests/test_041.py "$RUNNER_TEMP/wheel-due/test_041.py"
+          cd "$RUNNER_TEMP/wheel-due"
+          "$GITHUB_WORKSPACE/.fresh-venv/bin/python" -I -m unittest discover -s . -p "test_041.py" -v
       - name: wheel feature check (the saved searches run from the installed wheel)
         run: |
           mkdir -p "$RUNNER_TEMP/wheel-searches/examples/vault_searches/.sieve-notes"

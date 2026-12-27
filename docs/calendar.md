@@ -15,7 +15,8 @@ code 0, `total` 0).
 ```
 sieve_notes.py calendar PATH --month YYYY-MM [--week-start mon|sun]
                      [--format svg|md|html|json] [-o FILE]
-                     [--lang ja|en|auto] [--aliases] [--include-hidden-dirs]
+                     [--lang ja|en|auto] [--tasks] [--aliases]
+                     [--include-hidden-dirs]
 ```
 
 Defaults: `--week-start mon`, `--format svg`, `--lang auto`. The
@@ -47,6 +48,28 @@ carries the count and the list of that day's notes as links (the
 ascending note order, the note's first heading as the link text, else
 the file name; the href is the page path of the vault root).
 
+## `--tasks`
+
+With `--tasks`, the due tasks of the month ride the grid beside the
+dated notes (the counts stay separate). The due of one task line reads
+the first `📅 YYYY-MM-DD` or `due:: YYYY-MM-DD` form of the line (the
+completion `✅` and the other emoji marks ride unread; a date that is
+not a real calendar day counts nowhere). The svg draws one small
+square of `#D55E00` and the due count at the bottom left of every day
+with due tasks, the md appends ` [T:M]` to the cell, and the html
+lists the notes with due tasks after the dated notes (a note that
+rides both lists stays one link). The task text rides no output:
+
+```console
+$ sieve-notes calendar ./vault --month 2026-12 --tasks --format md
+| 月 | 火 | 水 | 木 | 金 | 土 | 日 |
+| --- | --- | --- | --- | --- | --- | --- |
+|  | 1 | 2 | 3 (2) [T:1] | 4 | 5 | 6 |
+```
+
+(the same vault with one open task due on the 3rd: the note count and
+the due count ride their own marks)
+
 ## `--format json`
 
 The json carries the counts alone:
@@ -68,6 +91,10 @@ The json carries the counts alone:
 
 `days` carries one item per day with notes (the zero days stay out),
 `total` is the month total and `weeks` is the number of the grid rows.
+With `--tasks`, a day with due tasks carries `tasks`, `tasks_open`,
+`tasks_done` and `tasks_other` beside the note keys (a day with due
+tasks and no dated notes carries no note keys), and the object gains
+`tasks_total` — the month's due-task total beside `total`.
 
 ## The month pages of the site
 
@@ -77,6 +104,14 @@ a day with one note links at that note's page, the day cell of a day
 with two or more notes links at the same day's heading in the list
 below the grid (`#d-DD`). Without `--calendar` the month pages keep
 their previous bytes. See `docs/export-site.md`.
+
+## The month pages of the site with the tasks
+
+`export-site VAULT OUT_DIR --date-pages --calendar --calendar-tasks`
+adds the same marks to the month page grids and lists the notes with
+due tasks under the day headings; a month that carries due tasks
+without dated notes gains its month page too. See
+`docs/export-site.md`.
 
 ## Errors and exit codes
 

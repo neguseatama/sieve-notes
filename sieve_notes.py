@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.40.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.41.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -135,7 +135,11 @@ Command-line tool and library for Markdown note vaults.
                                       requires `--undo-log FILE` outside the
                                       vault.
 - `tasks PATH`   : the task items of a vault (counts only by default; the task
-                                      text is never emitted).
+                                      text is never emitted). `--due-month YYYY-MM`
+                                      adds the month's due counts (`due`,
+                                      `due_open`/`due_done`/`due_other`, `bad_due`;
+                                      the due reads the first `📅 YYYY-MM-DD` or
+                                      `due:: YYYY-MM-DD` of the task line).
 - `export-html PATH NOTE --out DIR`: writes one self-contained HTML file per
                                       note call (a fixed minimal style, no
                                       scripts, no external resources, no
@@ -152,14 +156,20 @@ Command-line tool and library for Markdown note vaults.
                                       graph page). With `--date-pages`, one
                                       page per month of the dated notes; with
                                       `--date-pages --calendar`, the month
-                                      grid rides the head of every month page.
+                                      grid rides the head of every month page;
+                                      `--calendar-tasks` adds the due-task
+                                      marks and the due-task note links (and
+                                      the months that carry only due tasks).
 - `calendar PATH --month YYYY-MM`: draws one month of the dated notes
                                       (the frontmatter `date`, else the
                                       `YYYY-MM-DD` file name) as a seven-column
                                       grid; `--format svg|md|html|json`,
                                       `--week-start mon|sun`, `--lang`, `-o
                                       FILE`; the counts ride the output, the
-                                      note names do not.
+                                      note names do not. `--tasks` overlays the
+                                      due tasks of the month (the counts stay
+                                      separate; the svg marks each day with one
+                                      small square and the count).
 - `export-epub VAULT --out FILE.epub`: writes a selection of notes as an
                                       EPUB 3 book (one XHTML chapter per
                                       note, a nav, an OPF package and the
@@ -195,7 +205,7 @@ from fractions import Fraction
 from math import ceil, cos, floor, isqrt, radians, sin
 from pathlib import Path
 
-__version__ = "0.40.0"
+__version__ = "0.41.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -4566,6 +4576,69 @@ def _self_check():
                              / "2026-12.html").read_bytes()
                 if plain.get("error") or b"<svg" in plain_dec:
                     return 1, "export calendar off"
+                # ---- 0.41.0: the due tasks (the closed due forms, the
+                # month counts of `tasks --due-month`, the overlays of
+                # `calendar --tasks` and `export-site --calendar-tasks`)
+                tv = Path(cd) / "tv"
+                tv.mkdir()
+                (tv / "p.md").write_bytes(
+                    ("- [ ] 設計 📅 2026-12-30\n"
+                     "- [x] 提出 📅 2026-12-30\n"
+                     "- [ ] 検収 due:: 2026-12-31\n"
+                     "- [ ] 無効 📅 2026-02-30\n").encode("utf-8"))
+                (tv / "q.md").write_bytes(
+                    "---\ndate: 2026-12-30\n---\n\n# Q\n".encode("utf-8"))
+                tsk = tasks_vault(str(tv), due_month="2026-12")
+                if tsk.get("error") or \
+                        tsk["totals"]["due"] != 3 or \
+                        tsk["totals"]["due_open"] != 2 or \
+                        tsk["totals"]["due_done"] != 1 or \
+                        tsk["totals"]["due_other"] != 0 or \
+                        tsk["totals"]["bad_due"] != 1 or \
+                        tsk["notes"][0].get("due") != 3:
+                    return 1, "tasks due month"
+                if tasks_vault(str(tv), due_month="2026-13")["error"] != \
+                        "bad_month":
+                    return 1, "tasks bad month"
+                cal = calendar_month(str(tv), "2026-12", fmt="json",
+                                     tasks=True)
+                if cal.get("error") or cal["tasks_total"] != 3 or \
+                        cal["days"] != [
+                            {"day": 30, "count": 1, "tasks": 2,
+                             "tasks_open": 1, "tasks_done": 1,
+                             "tasks_other": 0},
+                            {"day": 31, "tasks": 1, "tasks_open": 1,
+                             "tasks_done": 0, "tasks_other": 0}]:
+                    return 1, "calendar tasks json"
+                cal_md = calendar_month(str(tv), "2026-12", fmt="md",
+                                        tasks=True)["output_text"]
+                if "30 (1) [T:2]" not in cal_md or "31 [T:1]" not in cal_md:
+                    return 1, "calendar tasks md"
+                cal_svg = calendar_month(str(tv), "2026-12", fmt="svg",
+                                         tasks=True)["output_text"]
+                if cal_svg.count('class="calendar-tasks"') != 2 or \
+                        cal_svg.count('fill="#D55E00"') != 2:
+                    return 1, "calendar tasks svg"
+                site_out = Path(cd) / "tsite"
+                ev = export_vault(str(tv), str(site_out), date_pages=True,
+                                  calendar=True, calendar_tasks=True)
+                if ev.get("error") or ev["date_pages"] != 1:
+                    return 1, "export calendar tasks"
+                dec = (site_out / "dates" / "2026-12.html").read_bytes()
+                if dec.count(b'class="calendar-tasks"') != 2 or \
+                        b'<a id="d-31"></a>' not in dec or \
+                        b'href="#d-31"' in dec:
+                    return 1, "export calendar tasks grid"
+                alone = export_vault(str(tv), str(Path(cd) / "talone"),
+                                     calendar_tasks=True)
+                if alone.get("error") != "invalid_option":
+                    return 1, "export calendar tasks alone"
+                plain2 = export_vault(str(tv), str(Path(cd) / "tplain"),
+                                      date_pages=True)
+                if plain2.get("error") or \
+                        b"calendar-tasks" in (Path(cd) / "tplain" / "dates"
+                                              / "index.html").read_bytes():
+                    return 1, "export calendar tasks off"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -5003,9 +5076,57 @@ def _task_items_of(note):
     return out
 
 
+# ---- 0.41.0: the due dates of the task lines (the closed forms the
+# `calendar --tasks` and the `tasks --due-month` counts ride; the
+# completion `✅` and the other emoji marks ride unread)
+_TASK_DUE_EMOJI_RE = re.compile(r"📅 ?([0-9]{4}-[0-9]{2}-[0-9]{2})")
+_TASK_DUE_FIELD_RE = re.compile(
+    r"(?:^|(?<=\s))due:: ?([0-9]{4}-[0-9]{2}-[0-9]{2})")
+
+
+def _task_due_of(text):
+    """The due of one task line text, in the closed forms.
+
+    `📅 YYYY-MM-DD` or `due:: YYYY-MM-DD` (at most one space after the
+    mark; the field mark stands at the line start or after a blank).
+    The first form in the line wins when the line carries several.
+    Returns the ``(year, month, day)`` tuple, None when the line
+    carries no due form, or ``"bad"`` when the date text is not a real
+    calendar day (the count rides `bad_due`, no error)."""
+    first = None
+    for reader in (_TASK_DUE_EMOJI_RE, _TASK_DUE_FIELD_RE):
+        found = reader.search(text)
+        if found is not None and (first is None or
+                                  found.start() < first.start()):
+            first = found
+    if first is None:
+        return None
+    raw = first.group(1)
+    if _DATE_RE.fullmatch(raw) and _valid_calendar_date(raw):
+        return (int(raw[0:4]), int(raw[5:7]), int(raw[8:10]))
+    return "bad"
+
+
+def _task_dues_of(note):
+    """(line_no, kind, due) for each task item of one note, in scan
+    order; the due rides the `_task_due_of` reading of the task line
+    (the raw text of the line the item starts on)."""
+    items = _task_items_of(note)
+    if not items:
+        return []
+    lines = note["lines"]
+    out = []
+    for line_no, kind in items:
+        text = lines[line_no - 1] \
+            if 0 <= line_no - 1 < len(lines) else ""
+        out.append((line_no, kind, _task_due_of(text)))
+    return out
+
+
 def tasks_vault(path, *, include_hidden_dirs=False,
                 max_file_bytes=DEFAULT_MAX_FILE_BYTES,
-                max_files=DEFAULT_MAX_FILES, no_names=False):
+                max_files=DEFAULT_MAX_FILES, no_names=False,
+                due_month=None):
     """Observe the task items of a vault (the same shape as the CLI).
 
     A task item is a list item whose first character after the list
@@ -5013,7 +5134,20 @@ def tasks_vault(path, *, include_hidden_dirs=False,
     other single character (other), followed by a space. The task text
     is never emitted; only the counts and the line numbers per note are.
     The vault is only read.
-    """
+
+    With ``due_month`` (`YYYY-MM`), the due dates of the task lines ride
+    the counts: `totals` gains `due`/`due_open`/`due_done`/`due_other`
+    (the tasks whose due falls in the month, by the task kind) and
+    `bad_due` (the due forms of the whole vault whose date text is not a
+    real calendar day, whatever the month), and each note gains `due`
+    (its count in the month, only while it rides above zero). The due
+    of one task line reads the first `📅 YYYY-MM-DD` or `due:: YYYY-MM-DD`
+    form of the line; the completion `✅` and the other emoji marks ride
+    unread. The task text and the date text ride no output."""
+    if due_month is not None:
+        month_parts = _calendar_month_parts(due_month, "mon")
+        if month_parts is None:
+            return _error_dict("tasks", "bad_month")
     root = Path(path)
     if not root.exists():
         return _error_dict("tasks", "input_not_found")
@@ -5023,30 +5157,65 @@ def tasks_vault(path, *, include_hidden_dirs=False,
                         max_file_bytes=max_file_bytes, max_files=max_files)
     notes_out = []
     open_total = done_total = other_total = 0
+    due_open_total = due_done_total = due_other_total = 0
+    bad_due_total = 0
     for note in sorted(loaded["notes"], key=lambda n: n["rel"]):
         open_c = done_c = other_c = 0
+        due_c = 0
         lines_out = []
-        for line_no, kind in _task_items_of(note):
-            if kind == "open":
-                open_c += 1
-            elif kind == "done":
-                done_c += 1
-            else:
-                other_c += 1
-            lines_out.append(line_no)
+        if due_month is None:
+            for line_no, kind in _task_items_of(note):
+                if kind == "open":
+                    open_c += 1
+                elif kind == "done":
+                    done_c += 1
+                else:
+                    other_c += 1
+                lines_out.append(line_no)
+        else:
+            for line_no, kind, due in _task_dues_of(note):
+                if kind == "open":
+                    open_c += 1
+                elif kind == "done":
+                    done_c += 1
+                else:
+                    other_c += 1
+                lines_out.append(line_no)
+                if due == "bad":
+                    bad_due_total += 1
+                elif due is not None and \
+                        (due[0], due[1]) == month_parts[:2]:
+                    due_c += 1
+                    if kind == "open":
+                        due_open_total += 1
+                    elif kind == "done":
+                        due_done_total += 1
+                    else:
+                        due_other_total += 1
         if open_c or done_c or other_c:
-            notes_out.append({"note": note["rel"], "open": open_c,
-                              "done": done_c, "other": other_c,
-                              "lines": lines_out})
+            entry = {"note": note["rel"], "open": open_c,
+                     "done": done_c, "other": other_c,
+                     "lines": lines_out}
+            if due_c:
+                entry["due"] = due_c
+            notes_out.append(entry)
         open_total += open_c
         done_total += done_c
         other_total += other_c
-    return {"notes_version": NOTES_VERSION, "command": "tasks",
-            "totals": {"notes": len(loaded["notes"]),
-                       "notes_with_tasks": len(notes_out),
-                       "open": open_total, "done": done_total,
-                       "other": other_total},
-            "notes": notes_out, "exit_code": 0}
+    result = {"notes_version": NOTES_VERSION, "command": "tasks",
+              "totals": {"notes": len(loaded["notes"]),
+                         "notes_with_tasks": len(notes_out),
+                         "open": open_total, "done": done_total,
+                         "other": other_total},
+              "notes": notes_out, "exit_code": 0}
+    if due_month is not None:
+        result["totals"]["due"] = due_open_total + due_done_total \
+            + due_other_total
+        result["totals"]["due_open"] = due_open_total
+        result["totals"]["due_done"] = due_done_total
+        result["totals"]["due_other"] = due_other_total
+        result["totals"]["bad_due"] = bad_due_total
+    return result
 
 
 def _frontmatter_values(lines):
@@ -18921,30 +19090,41 @@ def _run_rename_command(rest, fmt):
 def _run_tasks_command(rest, fmt):
     """Parse and run the `tasks` command."""
     cleaned = []
-    skip_next = False
     include_hidden = False
     no_names = False
-    for a in rest:
-        if skip_next:
-            skip_next = False
+    due_month = None
+    due_missing = False
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a == "--due-month":
+            if i + 1 >= len(rest):
+                due_missing = True
+                break
+            due_month = rest[i + 1]
+            i += 2
             continue
         if a == "--format":
-            skip_next = True
+            i += 2
             continue
         if a == "--include-hidden-dirs":
             include_hidden = True
+            i += 1
             continue
         if a == "--no-names":
             no_names = True
+            i += 1
             continue
         if a.startswith("--"):
+            i += 1
             continue
         cleaned.append(a)
-    if not cleaned or fmt not in ("text", "json"):
+        i += 1
+    if due_missing or not cleaned or fmt not in ("text", "json"):
         _write_out(_dump_json(_error_dict("tasks", "invalid_option")))
         return 2
     data = tasks_vault(cleaned[0], include_hidden_dirs=include_hidden,
-                       no_names=no_names)
+                       no_names=no_names, due_month=due_month)
     if data.get("error"):
         _write_out(_dump_json(data))
         return data["exit_code"]
@@ -24863,7 +25043,7 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                  highlight="none", paper=None, orientation=None,
                  margin=None, diagrams=False, backlinks=False,
                  local_graph=False, local_depth=None, graph_page=False,
-                 graph_color=None, calendar=False):
+                 graph_color=None, calendar=False, calendar_tasks=False):
     """Export an entire vault (or a selection) as interlinked static HTML.
 
     One ``X.html`` is written per selected ``X.md`` (same rendering as
@@ -25002,6 +25182,9 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     # 0.40.0: the calendar grid rides the date pages alone
     if calendar and not date_pages:
         return _error_dict("export-site", "invalid_option")
+    # 0.41.0: the due-task marks ride the calendar date pages alone
+    if calendar_tasks and not (calendar and date_pages):
+        return _error_dict("export-site", "invalid_option")
     root = Path(vault)
     if not root.exists():
         return _error_dict("export-site", "input_not_found")
@@ -25060,6 +25243,23 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
             if day is not None:
                 date_notes.setdefault(day, []).append(rel)
     date_months = sorted({(y, m) for (y, m, _d) in date_notes})
+    # 0.41.0: the due tasks of the selected notes (the per-day task
+    # counts and the per-day notes that carry them; a note rides a day
+    # once however many of its tasks fall due that day)
+    due_days = {}
+    due_note_days = {}
+    if calendar_tasks:
+        for rel in selected_list:
+            note_due_days = set()
+            for _line_no, _kind, due in _task_dues_of(notes_by_rel[rel]):
+                if due is None or due == "bad":
+                    continue
+                due_days[due] = due_days.get(due, 0) + 1
+                note_due_days.add(due)
+            for due in note_due_days:
+                due_note_days.setdefault(due, []).append(rel)
+    due_months = sorted({(y, m) for (y, m, _d) in due_note_days})
+    page_months = sorted(set(date_months) | set(due_months))
 
     # heading ID maps per selected note (for heading fragment hrefs)
     heading_ids = {}
@@ -25406,17 +25606,27 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
             existing_paths.update(attachments)
         folded_seen = {p.casefold(): p for p in existing_paths}
         date_paths = ["dates/index.html"] + [
-            "dates/%04d-%02d.html" % (y, m) for (y, m) in date_months]
+            "dates/%04d-%02d.html" % (y, m) for (y, m) in page_months]
         for path in date_paths:
             folded = path.casefold()
             if folded in folded_seen:
                 return _error_dict("export-site", "output_collision")
             folded_seen[folded] = path
         index_lines = ["<h1>%s</h1>" % _html_escape(date_word), "<ul>"]
-        for (y, m) in date_months:
+        for (y, m) in page_months:
             month = "%04d-%02d" % (y, m)
+            # the entry count of the month page: the dated notes plus
+            # the notes with due tasks (a note that rides both lists of
+            # one day stays one entry; without --calendar-tasks the
+            # count is the dated notes alone, the 0.40.0 bytes)
             count = sum(len(v) for (yy, mm, _dd), v in date_notes.items()
                         if (yy, mm) == (y, m))
+            if calendar_tasks:
+                count += sum(
+                    len([r for r in rels
+                         if r not in date_notes.get((yy, mm, dd), [])])
+                    for (yy, mm, dd), rels in due_note_days.items()
+                    if (yy, mm) == (y, m))
             index_lines.append('<li><a href="%s.html">%s</a> (%d)</li>' % (
                 _html_escape(month, with_quote=True),
                 _html_escape(month), count))
@@ -25424,10 +25634,11 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         pages["dates/index.html"] = _html_build_document(
             "\n".join(index_lines) + "\n", date_word, lang,
             extra + page_rule).encode("utf-8")
-        for (y, m) in date_months:
+        for (y, m) in page_months:
             month_text = "%04d-%02d" % (y, m)
             cal_counts = {}
             cal_links = {}
+            cal_tasks = {}
             for (yy, mm, dd) in sorted(k for k in date_notes
                                        if k[:2] == (y, m)):
                 day_count = len(date_notes[(yy, mm, dd)])
@@ -25441,14 +25652,25 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                         posixpath.relpath(page_path, "dates"))
                 else:
                     cal_links[dd] = "#d-%02d" % dd
+            if calendar_tasks:
+                for (yy, mm, dd), count in due_days.items():
+                    if (yy, mm) == (y, m):
+                        cal_tasks[dd] = count
             lines = ["<h1>%04d-%02d</h1>" % (y, m)]
             if calendar:
                 lines.append(_calendar_svg(month_text,
                                            _calendar_month_parts(month_text,
                                                                  "mon"),
                                            cal_counts, lang, "mon",
-                                           links=cal_links))
-            for (yy, mm, dd) in sorted(k for k in date_notes if k[:2] == (y, m)):
+                                           links=cal_links,
+                                           task_counts=cal_tasks
+                                           if calendar_tasks else None))
+            month_days = sorted(k for k in date_notes if k[:2] == (y, m))
+            if calendar_tasks:
+                month_days = sorted(set(month_days) |
+                                    {k for k in due_note_days
+                                     if k[:2] == (y, m)})
+            for (yy, mm, dd) in month_days:
                 if calendar:
                     # the day heading carries the `d-DD` anchor beside
                     # its own date id (the note date navs keep theirs)
@@ -25459,7 +25681,7 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                     lines.append('<h2 id="%04d-%02d-%02d">%04d-%02d-%02d</h2>'
                                  % (yy, mm, dd, yy, mm, dd))
                 lines.append("<ul>")
-                for note_rel in date_notes[(yy, mm, dd)]:
+                for note_rel in date_notes.get((yy, mm, dd), []):
                     page_path = note_rel[:-3] + ".html" \
                         if note_rel.lower().endswith(".md") \
                         else note_rel + ".html"
@@ -25469,6 +25691,20 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                             with_quote=True),
                         _html_escape(titles.get(note_rel,
                                                 _note_name(note_rel)))))
+                if calendar_tasks:
+                    dated_here = date_notes.get((yy, mm, dd), [])
+                    for note_rel in due_note_days.get((yy, mm, dd), []):
+                        if note_rel in dated_here:
+                            continue
+                        page_path = note_rel[:-3] + ".html" \
+                            if note_rel.lower().endswith(".md") \
+                            else note_rel + ".html"
+                        lines.append('<li><a href="%s">%s</a></li>' % (
+                            _html_escape(_url_encode_path(
+                                posixpath.relpath(page_path, "dates")),
+                                with_quote=True),
+                            _html_escape(titles.get(note_rel,
+                                                    _note_name(note_rel)))))
                 lines.append("</ul>")
             pages["dates/%04d-%02d.html" % (y, m)] = _html_build_document(
                 "\n".join(lines) + "\n", "%04d-%02d" % (y, m), lang,
@@ -25527,7 +25763,7 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
     if tag_pages:
         result["tag_pages"] = len(tag_notes)
     if date_pages:
-        result["date_pages"] = len(date_months)
+        result["date_pages"] = len(page_months)
     if notices:
         result["notices"] = list(notices)
     return result
@@ -25562,6 +25798,9 @@ CALENDAR_DOT_R = 3.0         # the radius of one count dot
 CALENDAR_DOT_STEP = 9.0      # the spacing of the dots
 CALENDAR_DOT_MAX = 4         # the dots past four ride the exact number
 CALENDAR_COUNT_COLOR = "#0072B2"
+# 0.41.0: the mark of the due tasks (one small square of the fixed
+# eight's red family per day with due tasks, never proportional)
+CALENDAR_TASKS_COLOR = "#D55E00"
 
 _CALENDAR_MONTH_RE = re.compile(r"([0-9]{4})-([0-9]{2})")
 
@@ -25610,7 +25849,8 @@ def _calendar_month_parts(month, week_start):
     return (year, mon, first, days, weeks)
 
 
-def _calendar_svg(month_text, layout, counts, lang, week_start, links=None):
+def _calendar_svg(month_text, layout, counts, lang, week_start, links=None,
+                  task_counts=None):
     """The deterministic inline SVG of one month grid (no trailing
     newline).
 
@@ -25677,6 +25917,16 @@ def _calendar_svg(month_text, layout, counts, lang, week_start, links=None):
                         'font-size="10">%d</text>'
                         % (_m1(x + CALENDAR_CELL - 4.0), _m1(y + 36.0),
                            count))
+        if task_counts is not None and day in task_counts:
+            cell.append('<rect class="calendar-task-mark" x="%s" y="%s" '
+                        'width="6.0" height="6.0" fill="%s"/>'
+                        % (_m1(x + 5.0), _m1(y + 29.0),
+                           CALENDAR_TASKS_COLOR))
+            cell.append('<text class="calendar-tasks" x="%s" y="%s" '
+                        'text-anchor="start" fill="currentColor" '
+                        'font-size="10">%d</text>'
+                        % (_m1(x + 14.0), _m1(y + 36.0),
+                           task_counts[day]))
         if links is not None and day in links:
             out.append('<a class="calendar-link" href="%s">'
                        % _html_escape(links[day], with_quote=True))
@@ -25688,7 +25938,7 @@ def _calendar_svg(month_text, layout, counts, lang, week_start, links=None):
     return "\n".join(out)
 
 
-def _calendar_md(layout, counts, lang, week_start):
+def _calendar_md(layout, counts, lang, week_start, task_counts=None):
     """The month grid as a markdown table (no trailing newline): the
     weekday header row, then one row per week; each cell is the day
     number or the day number with its note count, and the cells outside
@@ -25704,9 +25954,15 @@ def _calendar_md(layout, counts, lang, week_start):
             if day < 1 or day > days:
                 cells.append("")
             elif day in counts:
-                cells.append("%d (%d)" % (day, counts[day]))
+                cell = "%d (%d)" % (day, counts[day])
+                if task_counts is not None and day in task_counts:
+                    cell += " [T:%d]" % task_counts[day]
+                cells.append(cell)
             else:
-                cells.append(str(day))
+                cell = str(day)
+                if task_counts is not None and day in task_counts:
+                    cell += " [T:%d]" % task_counts[day]
+                cells.append(cell)
         out.append("| " + " | ".join(cells) + " |")
     return "\n".join(out)
 
@@ -25730,10 +25986,11 @@ def _calendar_note_title(note):
 def _calendar_html(month_text, layout, counts, day_pages, lang, week_start):
     """The month grid as one self-contained HTML document (the fixed
     export style; the table carries the weekday header and one row per
-    week, and a day with notes carries its count and the list of that
-    day's notes as links, in the ascending note order; the link text is
-    the note's heading or file name and the href is the page path of the
-    vault root)."""
+    week, and a day with entries carries its count when it has notes
+    and the list of that day's links, the dated notes first and the
+    notes with due tasks after, each group in the ascending note order;
+    the link text is the note's heading or file name and the href is
+    the page path of the vault root)."""
     _year, _mon, leading, days, weeks = layout
     names = _calendar_weekday_names(lang, week_start)
     rows = []
@@ -25743,18 +26000,23 @@ def _calendar_html(month_text, layout, counts, day_pages, lang, week_start):
             day = row * 7 + col - leading + 1
             if day < 1 or day > days:
                 cells.append('<td class="calendar-blank"></td>')
-            elif day in counts:
-                count = counts[day]
+            elif day in day_pages:
                 items = "".join(
                     '<li><a href="%s">%s</a></li>' % (
                         _html_escape(_url_encode_path(page_path),
                                      with_quote=True),
                         _html_escape(title))
                     for title, page_path in day_pages[day])
-                cells.append('<td class="calendar-day calendar-notes">'
-                             '<span class="calendar-no">%d</span>'
-                             '<span class="calendar-count">%d</span>'
-                             '<ul>%s</ul></td>' % (day, count, items))
+                if day in counts:
+                    cells.append('<td class="calendar-day calendar-notes">'
+                                 '<span class="calendar-no">%d</span>'
+                                 '<span class="calendar-count">%d</span>'
+                                 '<ul>%s</ul></td>'
+                                 % (day, counts[day], items))
+                else:
+                    cells.append('<td class="calendar-day">'
+                                 '<span class="calendar-no">%d</span>'
+                                 '<ul>%s</ul></td>' % (day, items))
             else:
                 cells.append('<td class="calendar-day">'
                              '<span class="calendar-no">%d</span></td>'
@@ -25769,7 +26031,7 @@ def _calendar_html(month_text, layout, counts, day_pages, lang, week_start):
 
 def calendar_month(vault, month, *, week_start="mon", fmt="svg",
                    out_path=None, lang="auto", aliases=False,
-                   include_hidden_dirs=False):
+                   include_hidden_dirs=False, tasks=False):
     """Count the dated notes of one month and draw the month grid.
 
     The date of a note follows the same rule the date pages use (the
@@ -25782,7 +26044,16 @@ def calendar_month(vault, month, *, week_start="mon", fmt="svg",
     names and the bodies of the notes ride no output: the json carries
     the counts alone, and the html carries the note page paths as the
     link targets with the headings as the link text. The grid draws even
-    for a month without dated notes (the empty grid, the total 0)."""
+    for a month without dated notes (the empty grid, the total 0).
+
+    With ``tasks``, the due tasks of the month ride the grid beside the
+    dated notes (the counts stay separate): `days` gains
+    `tasks`/`tasks_open`/`tasks_done`/`tasks_other` per day with due
+    tasks, the result gains `tasks_total`, the svg draws one small
+    square of `#D55E00` and the count at the bottom left of every day
+    with due tasks, the md appends ` [T:M]` to the cell, and the html
+    lists the notes with due tasks after the dated notes (a note that
+    rides both lists stays one link)."""
     if week_start not in CALENDAR_WEEK_STARTS or \
             fmt not in CALENDAR_FORMATS or lang not in CALENDAR_LANGS:
         return _error_dict("calendar", "invalid_option")
@@ -25806,41 +26077,99 @@ def calendar_month(vault, month, *, week_start="mon", fmt="svg",
             continue
         counts[day[2]] = counts.get(day[2], 0) + 1
         day_notes.setdefault(day[2], []).append(note)
+    task_counts = {}
+    task_notes = {}
+    if tasks:
+        for note in loaded["notes"]:
+            note_due_days = {}
+            for _line_no, kind, due in _task_dues_of(note):
+                if due is None or due == "bad":
+                    continue
+                if (due[0], due[1]) != (year, mon):
+                    continue
+                cell = task_counts.setdefault(
+                    due[2], {"tasks": 0, "open": 0, "done": 0,
+                             "other": 0})
+                cell["tasks"] += 1
+                cell[kind] += 1
+                note_due_days[due[2]] = True
+            for day in note_due_days:
+                task_notes.setdefault(day, []).append(note)
     month_text = "%04d-%02d" % (year, mon)
+    task_day_counts = {d: cell["tasks"] for d, cell in task_counts.items()}
+    if tasks:
+        day_keys = sorted(set(counts) | set(task_counts))
+        days_out = []
+        for d in day_keys:
+            entry = {"day": d}
+            if d in counts:
+                entry["count"] = counts[d]
+            if d in task_counts:
+                cell = task_counts[d]
+                entry["tasks"] = cell["tasks"]
+                entry["tasks_open"] = cell["open"]
+                entry["tasks_done"] = cell["done"]
+                entry["tasks_other"] = cell["other"]
+            days_out.append(entry)
+    else:
+        days_out = [{"day": d, "count": counts[d]}
+                    for d in sorted(counts)]
     if fmt == "svg":
         text = _calendar_svg(month_text, layout, counts, lang,
-                             week_start) + "\n"
+                             week_start,
+                             task_counts=task_day_counts
+                             if tasks else None)
+        text += "\n"
     elif fmt == "md":
-        text = _calendar_md(layout, counts, lang, week_start) + "\n"
+        text = _calendar_md(layout, counts, lang, week_start,
+                            task_counts=task_day_counts
+                            if tasks else None)
+        text += "\n"
     elif fmt == "html":
         day_pages = {
             day: [(_calendar_note_title(note),
                    _calendar_note_page_path(note["rel"]))
                   for note in day_notes[day]]
             for day in day_notes}
+        if tasks:
+            for day, notes in task_notes.items():
+                merged = list(day_pages.get(day, []))
+                pages = {page for _t, page in merged}
+                for note in notes:
+                    page = _calendar_note_page_path(note["rel"])
+                    if page not in pages:
+                        merged.append((_calendar_note_title(note), page))
+                        pages.add(page)
+                day_pages[day] = merged
         text = _calendar_html(month_text, layout, counts, day_pages,
                               lang, week_start)
     else:
-        text = _dump_json({
+        payload = {
             "month": month_text,
             "week_start": week_start,
-            "days": [{"day": d, "count": counts[d]}
-                     for d in sorted(counts)],
+            "days": days_out,
             "total": sum(counts.values()),
             "weeks": weeks,
-        }).decode("utf-8")
+        }
+        if tasks:
+            payload["tasks_total"] = sum(cell["tasks"]
+                                         for cell in task_counts.values())
+        text = _dump_json(payload).decode("utf-8")
     result = {
         "notes_version": NOTES_VERSION,
         "command": "calendar",
         "month": month_text,
         "week_start": week_start,
         "format": fmt,
-        "days": [{"day": d, "count": counts[d]} for d in sorted(counts)],
+        "days": days_out,
         "total": sum(counts.values()),
         "weeks": weeks,
         "output_text": text,
         "exit_code": 0,
     }
+    if tasks:
+        result["tasks_total"] = sum(cell["tasks"]
+                                    for cell in task_counts.values())
     if out_path is not None:
         Path(out_path).write_bytes(text.encode("utf-8"))
         result["path"] = str(out_path)
@@ -26628,6 +26957,14 @@ def _tasks_text(data) -> str:
         f"done {t['done']}",
         f"other {t['other']}",
     ]
+    if "due" in t:
+        lines += [
+            f"due {t['due']}",
+            f"due_open {t['due_open']}",
+            f"due_done {t['due_done']}",
+            f"due_other {t['due_other']}",
+            f"bad_due {t['bad_due']}",
+        ]
     return "\n".join(lines) + "\n"
 
 
@@ -26693,6 +27030,7 @@ def _run_export_site_command(rest, fmt):
     tag_pages = False
     date_pages = False
     calendar_flag = False
+    calendar_tasks_flag = False
     theme = "default"
     footnotes = "render"
     highlight = "none"
@@ -26834,6 +27172,10 @@ def _run_export_site_command(rest, fmt):
             calendar_flag = True
             i += 1
             continue
+        if a == "--calendar-tasks":
+            calendar_tasks_flag = True
+            i += 1
+            continue
         if a == "--footnotes":
             v = _need(i)
             if v is None:
@@ -26951,6 +27293,7 @@ def _run_export_site_command(rest, fmt):
         tag_pages=tag_pages,
         date_pages=date_pages,
         calendar=calendar_flag,
+        calendar_tasks=calendar_tasks_flag,
         theme=theme,
         footnotes=footnotes,
         highlight=highlight,
@@ -26984,6 +27327,7 @@ def _run_calendar_command(rest, fmt_global):
     lang = "auto"
     aliases = False
     include_hidden = False
+    tasks = False
     i = 0
     while i < len(rest):
         a = rest[i]
@@ -27002,6 +27346,9 @@ def _run_calendar_command(rest, fmt_global):
         elif a == "--lang":
             lang = rest[i + 1] if i + 1 < len(rest) else ""
             i += 2
+        elif a == "--tasks":
+            tasks = True
+            i += 1
         elif a == "--aliases":
             aliases = True
             i += 1
@@ -27023,7 +27370,8 @@ def _run_calendar_command(rest, fmt_global):
     data = calendar_month(vault_path, month, week_start=week_start,
                           fmt=fmt_val, out_path=out_path, lang=lang,
                           aliases=aliases,
-                          include_hidden_dirs=include_hidden)
+                          include_hidden_dirs=include_hidden,
+                          tasks=tasks)
     if data.get("error"):
         if fmt_val == "json":
             _write_out(_dump_json(data))

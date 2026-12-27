@@ -1,4 +1,4 @@
-# Sieve Notes v0.40.0
+# Sieve Notes v0.41.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -19,7 +19,7 @@ Markdown のノートを集めたフォルダ（ノート用アプリの保管�
 10. **AI に渡す素材の梱包** — `pack` は vault からノートを選び、決まった区切りで包んで 1 つの素材ファイルを vault の外に書き出し、出力をバイト単位で再現できる receipt を残します。`templates` は同梱のテンプレートを一覧し、`diet` は 1 つのノートの無駄を省いた複製を書き出し、`chunks` は 1 つのノートをトークン数で割った chunk ファイル群に分けます。
 11. **返答の裏取り** — `reply-check` が返答の引用・数式・リンクを材料のノートと照らします: 引用ブロックと `「…」` の引用は `exact`・`spacing`・`absent`・`short` の 4 段階、表示数式は `exact`・`spacing`・`absent` の 3 段階で、`[[…]]` のリンクは `in_scope` を付けて解決します。引用と数式の文字列は関数から出ません。ハッシュと文字数・行の範囲・一致したパスだけが出ます。
 12. **名前の変更** — `rename` がノートや添付の名前を変え、指すリンクを書き換えます。すべてのリンクは同じ対象を指し続けます。計画は書き直すリンクを行番号付きで出し、`--execute` が原子的に書き、`undo` でバイト単位で戻せます。コードブロックと `%%…%%` コメントは飛ばし、あいまいな名前だけのリンクは `ambiguous_kept` として残します。
-13. **Markdown の点検・タスク項目・HTML 書き出し** — `diagnose --checks markdown` が `heading_jump` と `fence_no_language` の所見を足し、`diagnose --require-key NAME` が `missing_front_key` の所見を足します。`tasks` が vault のタスク項目を数えます（タスクの本文は出しません）。`export-html` がノート 1 つにつき自己完結した HTML ファイルを 1 つ書きます（固定の最小限のスタイル、スクリプトなし、外部参照なし、時刻なし。元の `.md` ファイルは変わりません）。`export-site` が vault 全体（または選択範囲）をリンクで繋がった静的 HTML として書き出します（サイトマップと添付の複製付き）。`--backlinks`・`--local-graph`・`--graph-page` を付けるとサイトをたどれるようになり、各ページの末尾にそのページを指しているノートの一覧と自身の近傍の図が付き、サイト全体の `graph.html` がそれらを繋ぎます（`--graph-color` で両方の図が色の割り当てと凡例を受けます）。書き出しは `--math mathml`（LaTeX を MathML に変換し、結果に `math` の集計を付けます）・`--toc`・`--embeds expand`・`--aliases` を受けます。対応する数式の記法は `docs/math.md` にあります。`export-epub` は選択範囲を電子書籍（EPUB 3）として書き出し（章・目次・パッケージ・画像。バイト単位で同じ出力）、`export-site` は `--tag-pages` でタグごとのページを足せます。書き出しは `--theme dark|print` で固定の暗い・印刷向けの見た目を選べ、`export-slides` は `--speaker-notes split` で `[!speaker]` のコールアウトを別のノートのファイルに書き出し、`export-site` は `--date-pages` で日付のあるノートの月ごとのページを足せます。`calendar` コマンドは日付のあるノートの 1 か月を七列の格子で描き（日のマスに件数が付き、ノートの名前は出ません。`docs/calendar.md`）、`export-site --date-pages --calendar` は月のページの先頭に同じ格子を置きます。すべての書き出しは行内の `%%…%%` コメントを隠し、`--footnotes render` で `[^id]` の脚注を描き（`docs/footnotes.md`）、`export-html` は `export_vault` と同じ `embeds` の集計を返し、数式の記法には論理・集合の記号が加わります。書き出しは `--highlight syntax` で、一覧の 10 言語（`python`・`json`・`javascript`・`shell`・`yaml`・`css`・`typescript`・`sql`・`html`・`toml`）のフェンスつきコードの字句を色つきの `<span>` で包み（`docs/highlight.md`）、`<` で始まる段落も、他の段落と同じく `<p>` で包んで行内の記法を処理します。HTML の書き出しは `--paper`／`--orientation` で印刷の用紙と向きを選べ（スタイルの最後に 1 つの `@page` 規則が付きます）、`export-epub` は `--author`・`--description`・`--cover`（著者・説明・表紙）を受け、色分けの言語に `typescript`・`sql`・`html`・`toml` が加わります。HTML の書き出しは `--margin` で印刷の余白を選べ（用紙の `@page` 規則の後ろに 1 つの `@page{margin}` 規則が付きます）、`export-epub` は `--cover` 指定時に表紙の画像だけのページを本の先頭に載せ、`--publisher`・`--rights` を受け、色分けの言語に `rust`・`go`・`java`・`c` が加わります。
+13. **Markdown の点検・タスク項目・HTML 書き出し** — `diagnose --checks markdown` が `heading_jump` と `fence_no_language` の所見を足し、`diagnose --require-key NAME` が `missing_front_key` の所見を足します。`tasks` が vault のタスク項目を数えます（タスクの本文は出しません）。`export-html` がノート 1 つにつき自己完結した HTML ファイルを 1 つ書きます（固定の最小限のスタイル、スクリプトなし、外部参照なし、時刻なし。元の `.md` ファイルは変わりません）。`export-site` が vault 全体（または選択範囲）をリンクで繋がった静的 HTML として書き出します（サイトマップと添付の複製付き）。`--backlinks`・`--local-graph`・`--graph-page` を付けるとサイトをたどれるようになり、各ページの末尾にそのページを指しているノートの一覧と自身の近傍の図が付き、サイト全体の `graph.html` がそれらを繋ぎます（`--graph-color` で両方の図が色の割り当てと凡例を受けます）。書き出しは `--math mathml`（LaTeX を MathML に変換し、結果に `math` の集計を付けます）・`--toc`・`--embeds expand`・`--aliases` を受けます。対応する数式の記法は `docs/math.md` にあります。`export-epub` は選択範囲を電子書籍（EPUB 3）として書き出し（章・目次・パッケージ・画像。バイト単位で同じ出力）、`export-site` は `--tag-pages` でタグごとのページを足せます。書き出しは `--theme dark|print` で固定の暗い・印刷向けの見た目を選べ、`export-slides` は `--speaker-notes split` で `[!speaker]` のコールアウトを別のノートのファイルに書き出し、`export-site` は `--date-pages` で日付のあるノートの月ごとのページを足せます。`calendar` コマンドは日付のあるノートの 1 か月を七列の格子で描き（日のマスに件数が付き、ノートの名前は出ません。`docs/calendar.md`）、`export-site --date-pages --calendar` は月のページの先頭に同じ格子を置きます。`tasks` は `--due-month YYYY-MM` で月の期限の件数を足し（タスクの行の最初の `📅 YYYY-MM-DD` か `due:: YYYY-MM-DD` を期限として読み、タスクの文字は出ません）、`calendar --tasks` は格子に期限のタスクを重ね（日の左下に小さな四角と件数）、`export-site --calendar-tasks` は月のページにも同じ印と期限のノートへのリンクを載せます。すべての書き出しは行内の `%%…%%` コメントを隠し、`--footnotes render` で `[^id]` の脚注を描き（`docs/footnotes.md`）、`export-html` は `export_vault` と同じ `embeds` の集計を返し、数式の記法には論理・集合の記号が加わります。書き出しは `--highlight syntax` で、一覧の 10 言語（`python`・`json`・`javascript`・`shell`・`yaml`・`css`・`typescript`・`sql`・`html`・`toml`）のフェンスつきコードの字句を色つきの `<span>` で包み（`docs/highlight.md`）、`<` で始まる段落も、他の段落と同じく `<p>` で包んで行内の記法を処理します。HTML の書き出しは `--paper`／`--orientation` で印刷の用紙と向きを選べ（スタイルの最後に 1 つの `@page` 規則が付きます）、`export-epub` は `--author`・`--description`・`--cover`（著者・説明・表紙）を受け、色分けの言語に `typescript`・`sql`・`html`・`toml` が加わります。HTML の書き出しは `--margin` で印刷の余白を選べ（用紙の `@page` 規則の後ろに 1 つの `@page{margin}` 規則が付きます）、`export-epub` は `--cover` 指定時に表紙の画像だけのページを本の先頭に載せ、`--publisher`・`--rights` を受け、色分けの言語に `rust`・`go`・`java`・`c` が加わります。
 14. **別名リンクと整理の観測** — `--aliases` を付けると、ファイル名で見つからない `[[名前]]` のリンクを、フロントマターの `aliases` の値で解決します（持ち主が 1 つのノートならそのノートに解決し、2 つ以上なら `ambiguous` になります）。`diagnose --checks attachments,duplicates` が、どのノートからも参照されていない添付（`unreferenced_attachment`）と、中身が同じノートのグループ（`duplicate_note_content`）の所見を足します（観測だけで、何も変更しません）。
 
 標準ライブラリだけで動きます（実行時の依存は 1 つもありません）。
@@ -237,19 +237,21 @@ fragment_missing=0 embeds attached=0 unresolved=0 files 6
 `--format html` は各日のノートへのリンク付きで書きます:
 
 ```console
-$ sieve-notes calendar ./vault --month 2026-12 --format md
+$ sieve-notes calendar ./vault --month 2026-12 --tasks --format md
 | 月 | 火 | 水 | 木 | 金 | 土 | 日 |
 | --- | --- | --- | --- | --- | --- | --- |
-|  | 1 | 2 | 3 (2) | 4 | 5 | 6 |
+|  | 1 | 2 | 3 (2) [T:1] | 4 | 5 | 6 |
 | 7 | 8 | 9 | 10 | 11 | 12 | 13 |
 | 14 | 15 | 16 | 17 | 18 | 19 | 20 |
 | 21 | 22 | 23 | 24 | 25 | 26 | 27 |
 | 28 | 29 | 30 | 31 |  |  |  |
 ```
 
-（`2026-12-03` に日付のついたノートが 2 つある vault です。`--week-start
-sun` で日曜始まりに回り、`export-site --date-pages --calendar` は月の
-ページの先頭に同じ格子を置きます）
+（`2026-12-03` に日付のついたノートが 2 つと、同じ日に期限のある開いた
+タスクが 1 つある vault です。`[T:1]` がその日の期限の件数で、ノートの
+件数とは別に数えます。`--week-start sun` で日曜始まりに回り、
+`export-site --date-pages --calendar --calendar-tasks` は月のページの
+先頭に同じ格子を置きます）
 
 ```console
 $ sieve-notes plan ./vault --rules rules.txt
@@ -785,7 +787,7 @@ orphan => lonely
 - `sieve-notes diagnose PATH [--checks markdown|attachments|duplicates]
   [--require-key NAME ...] [--strict] [--no-names] [--aliases]
   [--format text|json]` — vault の所見（7 つの基本の語に、`--checks markdown` で `heading_jump` と `fence_no_language`、`--require-key` で `missing_front_key`、`--checks attachments` で `unreferenced_attachment`、`--checks duplicates` で `duplicate_note_content` を足します。チェックの値はカンマで連ねられます）。
-- `sieve-notes tasks PATH [--format text|json]` — vault のタスク項目（既定は件数のみ。タスクの本文は出ません）。
+- `sieve-notes tasks PATH [--due-month YYYY-MM] [--format text|json]` — vault のタスク項目（既定は件数のみ。タスクの本文は出ません。`--due-month` は月の期限の件数を足します。期限はタスクの行の最初の `📅 YYYY-MM-DD` か `due:: YYYY-MM-DD` です）。
 - `sieve-notes export-html PATH NOTE --out DIR [--on-exists error|overwrite|alias]
   [--lang CODE] [--include-frontmatter] [--aliases] [--format text|json]` — ノート 1 つにつき自己完結した HTML ファイルを 1 つ書きます（スクリプトなし、外部参照なし、時刻なし。元の `.md` ファイルは変わりません）。
 - `sieve-notes export-site VAULT OUT_DIR [--root REL ...] [--hops N]
@@ -793,8 +795,8 @@ orphan => lonely
   [--exclude REL ...] [--on-exists error|overwrite] [--lang CODE]
   [--include-frontmatter] [--no-attachments] [--aliases] [--json]` — vault 全体（または選択範囲）をリンクで繋がった静的 HTML として書き出します（`X.md` につき `X.html`、`sitemap.html`、参照された添付の複製。元の `.md` ファイルは変わりません）。
 - `sieve-notes calendar PATH --month YYYY-MM [--week-start mon|sun]
-  [--format svg|md|html|json] [-o FILE] [--lang ja|en|auto]
-  [--aliases] [--include-hidden-dirs]` — 日付のあるノートの 1 か月を七列の格子で描きます（フロントマターの `date`、なければ `YYYY-MM-DD` のファイル名。各日のマスに件数が付き、ノートの名前は出ません。`-o` は新しいファイル 1 つに書き、無指定は標準出力。`docs/calendar.md`）。
+  [--format svg|md|html|json] [-o FILE] [--lang ja|en|auto] [--tasks]
+  [--aliases] [--include-hidden-dirs]` — 日付のあるノートの 1 か月を七列の格子で描きます（フロントマターの `date`、なければ `YYYY-MM-DD` のファイル名。各日のマスに件数が付き、ノートの名前は出ません。`--tasks` で月の期限のタスクを重ねます。`-o` は新しいファイル 1 つに書き、無指定は標準出力。`docs/calendar.md`）。
 - `sieve-notes --self-check` — 同梱の小さな試料で、観測と変換が
   期待どおりか確かめます（終了符号 0 / 1 / 2）。
 
