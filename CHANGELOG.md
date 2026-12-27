@@ -1,3 +1,12 @@
+## [0.39.0] - 2026-12-27
+
+### Added
+
+- The ` ```mermaid ` fence draws the user journeys (`journey`): the section bands stack top to bottom, the tasks of one section ride left to right under their band as the face circles of the score (the five colors ride the fixed eight from the red family `#D55E00` to the green family `#009E73`, the five mouths stay five fixed kinds, the eyes stay the two dots of `currentColor`), the people ride the small dots of their first-seen colors (the ninth person and past ride the gray) and the legend under the figure carries one dot and the name of every person (`accTitle:`/`accDescr:`, a `%%{ directive` line and a bare `section` ride out with the `unsupported_syntax` notice while the rest draws).
+- The ` ```mermaid ` fence draws the quadrant charts (`quadrantChart`): the square frame of the fixed side 280 with the cross, the axis end names outside the frame, the corner names of the four quadrants (1 = top right, 2 = top left, 3 = bottom left, 4 = bottom right) and the points of the one blue `#0072B2` with the y flipped (the y of the code runs upward); a point name rides right of its dot while it stays inside the frame, then left of it, and the right side stays when neither side carries it (`classDef`/`class`/`style`/`accTitle:`/`accDescr:`, the `::` style suffix of a point and a `%%{ directive` line ride out with the `unsupported_syntax` notice while the rest draws).
+- The `diagram` command answers the `sections`/`tasks`/`actors` counts of a journey and the `points`/`quadrants` counts of a quadrant chart, the error words of both (`journey_none`, `bad_task`, `bad_score`, `chart_none`, `bad_axis`, `bad_point`, `point_out_of_range`, `too_large` past the limits of 200 tasks, 50 people and 200 characters) ride the exit code 2, and `diagnose --checks mermaid` reports the two subsets through the same closed kinds. The word lists ride the module as `JOURNEY_ERROR_WORDS`, `JOURNEY_NOTICE_WORDS`, `JOURNEY_SCORE_COLORS`, `QUADRANT_ERROR_WORDS` and `QUADRANT_NOTICE_WORDS`.
+- The two subsets ride the docs: the user journey and the quadrant chart sections of `docs/diagrams.md`, the closed word list of `docs/vocabulary.md`, and the example figures of both READMEs.
+
 ## [0.38.0] - 2026-12-26
 
 ### Added

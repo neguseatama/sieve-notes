@@ -1,6 +1,6 @@
 # Diagrams: the mermaid and chart fences as SVGs
 
-Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.38.0
+Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.39.0
 reads closed subsets of both and renders them as deterministic inline
 SVGs: the same input always produces the same bytes, the drawing colors
 ride the fixed eight-color cycle and `currentColor` (the stroke, the
@@ -50,8 +50,10 @@ wrong: the file, the block, the output path, or an unknown option).
 `points` for the charts and the pies, `sections`/`tasks` for the gantt
 charts, `entities`/`relations` for the ER diagrams,
 `participants`/`messages` for the sequence diagrams, `nodes`/`depth`
-for the mind maps and `sections`/`periods`/`events` for the
-timelines), and `--lang ja|en` picks the fixed words of the
+for the mind maps, `sections`/`periods`/`events` for the
+timelines, `sections`/`tasks`/`actors` for the user journeys and
+`points`/`quadrants` for the quadrant charts), and `--lang ja|en`
+picks the fixed words of the
 `aria-label`.
 
 ## The flowchart subset
@@ -656,6 +658,119 @@ classDiagram
   Animal <|-- Dog
 ```
 
+## The user journeys
+
+A ` ```mermaid ` fence whose header line reads `journey` draws the
+user journey: the section bands stack top to bottom, the tasks of one
+section ride left to right under their band, and the people of one
+task ride the small dots under the task. The face circle carries the
+score: the five colors ride the fixed eight from the red family to the
+green family (`1` `#D55E00`, `2` `#E69F00`, `3` `#F0E442`,
+`4` `#56B4E9`, `5` `#009E73`), the five mouths ride the same score
+(the deep frown, the slight frown, the flat line, the slight smile and
+the big smile), and the eyes stay the two dots of `currentColor`. The
+people ride the fixed eight in the first-seen order (the ninth person
+and past ride the gray), and the legend under the figure carries one
+dot and the name of every person.
+
+| Form | Carries |
+| --- | --- |
+| `title 題` | the title over the figure (optional) |
+| `section 名前` | one band over the tasks that follow it (0+) |
+| `題: 点数` | one task of the score, nobody |
+| `題: 点数: 人1, 人2` | one task with its people (0+) |
+
+The task line carries two colons at most: the name stays before the
+first one, the score rides the second field (the whole number 1 to 5)
+and the comma-split people ride the third. The tasks before the first
+`section` line draw without a band, an empty section still draws its
+band, and the same person keeps the color of the first appearance.
+
+| Limit | Value |
+| --- | --- |
+| Tasks | 200 |
+| People (the distinct names) | 50 |
+| One name | 200 characters |
+
+| Error word (no SVG) | When |
+| --- | --- |
+| `missing_header` | the first line does not read `journey` |
+| `unsupported_diagram_type` | the first line names another known diagram type |
+| `journey_none` | the diagram carries no task at all |
+| `bad_task` | a line the task form cannot carry (a missing name or score, a third colon, an empty person name) |
+| `bad_score` | a score that is not the whole number 1 to 5 |
+| `too_large` | a count or a text past the limits |
+
+| Notice word (the line skips, the rest draws) | When |
+| --- | --- |
+| `unsupported_syntax` | the `accTitle:`/`accDescr:` lines, the `%%{ directive` lines and the bare `section` line without a name |
+
+```mermaid
+journey
+title 一日
+section 朝
+起きる: 3: 私
+食べる: 5: 私, 猫
+section 昼
+働く: 2: 私
+```
+
+## The quadrant charts
+
+A ` ```mermaid ` fence whose header line reads `quadrantChart` draws
+the square frame of the fixed side (280), the cross that splits it
+into the four quadrants, the axis end names outside the frame and the
+points. The quadrant 1 name rides the top right corner, the quadrant 2
+the top left, the quadrant 3 the bottom left and the quadrant 4 the
+bottom right. The point coordinates ride the frame with the y flipped
+(the y of the code runs upward), the points ride the one blue
+`#0072B2`, and the name of one point rides beside its dot: right of
+the dot while the name stays inside the frame, then left of the dot,
+and the right side stays when neither side carries it.
+
+| Form | Carries |
+| --- | --- |
+| `title 題` | the title over the figure (optional) |
+| `x-axis 左 --> 右` | the x-axis ends (the right end may ride alone) |
+| `y-axis 下 --> 上` | the y-axis ends (the top end may ride alone) |
+| `quadrant-1`〜`quadrant-4 名前` | the corner names (optional) |
+| `名前: [x, y]` | one point of the coordinates 0 to 1 |
+
+The last axis line wins, the bare `quadrant-1` line rides no name and
+no count, and duplicate point names draw twice without a notice.
+
+| Limit | Value |
+| --- | --- |
+| Points | 200 |
+| One name | 200 characters |
+
+| Error word (no SVG) | When |
+| --- | --- |
+| `missing_header` | the first line does not read `quadrantChart` |
+| `unsupported_diagram_type` | the first line names another known diagram type |
+| `chart_none` | the diagram carries no point at all |
+| `bad_axis` | an axis line the form cannot carry, or a missing x-axis or y-axis line |
+| `bad_point` | a point line the form cannot carry |
+| `point_out_of_range` | a coordinate outside 0 to 1 |
+| `too_large` | a count or a text past the limits |
+
+| Notice word (the line skips, the rest draws) | When |
+| --- | --- |
+| `unsupported_syntax` | the `classDef`/`class`/`style`/`accTitle:`/`accDescr:` lines, the `::` style suffix of a point, the `%%{ directive` lines and the `quadrant-5` lines past the four corners |
+
+```mermaid
+quadrantChart
+title 配置
+x-axis 低 --> 高
+y-axis 下 --> 上
+quadrant-1 拡大
+quadrant-2 宣伝
+quadrant-3 見直し
+quadrant-4 改善
+案A: [0.3, 0.6]
+案B: [0.8, 0.2]
+```
+
 ## The words the render reports
 
 A form outside the subset carries a closed word with the 1-based line
@@ -664,7 +779,8 @@ words skip the line (or draw the plainer form the table names) and the
 render continues. The error word table of the flowchart section above
 carries two more words for the mermaid pie (`bad_slice`, `bad_value`);
 the state diagram, the pie, the gantt, the ER, the sequence, the mind
-map, the timeline and the class diagram sections name their own.
+map, the timeline, the class diagram, the user journey and the
+quadrant chart sections name their own.
 
 The line numbers stay inside the code; `find_mermaid_blocks` and
 `find_chart_blocks` carry the note line of every fence (`start`), so
@@ -699,8 +815,8 @@ marker at all).
 one `mermaid_syntax_error` finding per error word and one
 `mermaid_unsupported` finding per notice, each with the note and the
 note line of the code line — the state diagrams, the pie charts, the
-sequence diagrams, the mind maps, the timelines and the class
-diagrams ride the same check. `diagnose --checks chart` observes every chart fence:
+sequence diagrams, the mind maps, the timelines, the class diagrams,
+the user journeys and the quadrant charts ride the same check. `diagnose --checks chart` observes every chart fence:
 one `chart_syntax_error` per error word and one `chart_unsupported` per
 notice. The counts and the rows ride the report only when the check
 runs; the other checks and the plain output stay what they are.
@@ -714,8 +830,9 @@ the `nodes`/`edges` counts (`series`/`points` for a pie,
 `sections`/`tasks` for a gantt chart, `entities`/`relations` for an
 ER diagram, `participants`/`messages` for a sequence diagram,
 `nodes`/`depth` for a mind map, `sections`/`periods`/`events` for a
-timeline and `classes`/`relations` for a class diagram, with the
-`markers` count of its relation kinds).
+timeline, `classes`/`relations` for a class diagram with the
+`markers` count of its relation kinds, `sections`/`tasks`/`actors`
+for a user journey and `points`/`quadrants` for a quadrant chart).
 `render_chart(text, lang="ja")` renders one chart code text and returns
 `svg`, `notices`, `errors`, `series` and `points`.
 `find_mermaid_blocks(note_text)` and `find_chart_blocks(note_text)`
