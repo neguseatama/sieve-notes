@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.38.0: the ` ```mermaid ` fence draws the
+"""Tests for Sieve Notes 0.39.0: the ` ```mermaid ` fence draws the
 sequence diagrams, the mind maps and the timelines as deterministic
 inline SVGs (the participant boxes and the lifelines, the indentation
 tree from the root on the left, one column per period), the equation
@@ -740,7 +740,11 @@ class T34_08_ExportsAndRegression(TempVaultTest):
         # 0.36.0: the class diagram draws now, so the type word leaves
         # the list the same way
         self.assertNotIn("classDiagram", MERMAID_DIAGRAM_TYPE_WORDS)
-        for word in ("journey", "gitGraph"):
+        # 0.39.0: the journey and the quadrant chart draw now, so the
+        # two type words leave the list the same way
+        self.assertNotIn("journey", MERMAID_DIAGRAM_TYPE_WORDS)
+        self.assertNotIn("quadrantChart", MERMAID_DIAGRAM_TYPE_WORDS)
+        for word in ("gitGraph", "zenuml"):
             self.assertIn(word, MERMAID_DIAGRAM_TYPE_WORDS)
 
     def test_the_closed_vocabularies(self):
@@ -1037,10 +1041,10 @@ class T34_11_Surface(unittest.TestCase):
         self.assertEqual(text, "self-check ok\n")
 
     def test_the_version_rides_the_new_release(self):
-        self.assertEqual(sieve_notes.__version__, "0.38.0")
+        self.assertEqual(sieve_notes.__version__, "0.39.0")
         code, text = run_cli(["--version"])
         self.assertEqual(code, 0)
-        self.assertIn("0.38.0", text)
+        self.assertIn("0.39.0", text)
 
 
 if __name__ == "__main__":
