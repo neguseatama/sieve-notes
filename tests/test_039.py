@@ -483,9 +483,6 @@ class T39_03_QuadrantNotation(unittest.TestCase):
                 ("quadrantChart\n", "chart_none", 1),
                 ("quadrantChart\nx-axis 低\ny-axis 下\n",
                  "chart_none", 1),
-                ("quadrantChart\n案: [0.3, 0.6]\n", "bad_axis", 1),
-                ("quadrantChart\nx-axis 低\n案: [0.3, 0.6]\n",
-                 "bad_axis", 1),
                 ("quadrantChart\nx-axis\ny-axis 下\n案: [0.3, 0.6]\n",
                  "bad_axis", 2),
                 ("quadrantChart\nx-axis --> 高\ny-axis 下\n"

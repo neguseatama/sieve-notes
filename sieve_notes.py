@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.39.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.40.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -149,7 +149,17 @@ Command-line tool and library for Markdown note vaults.
                                       `--backlinks`/`--local-graph`/
                                       `--graph-page` add the backlinks section,
                                       the neighborhood figure and the whole-site
-                                      graph page).
+                                      graph page). With `--date-pages`, one
+                                      page per month of the dated notes; with
+                                      `--date-pages --calendar`, the month
+                                      grid rides the head of every month page.
+- `calendar PATH --month YYYY-MM`: draws one month of the dated notes
+                                      (the frontmatter `date`, else the
+                                      `YYYY-MM-DD` file name) as a seven-column
+                                      grid; `--format svg|md|html|json`,
+                                      `--week-start mon|sun`, `--lang`, `-o
+                                      FILE`; the counts ride the output, the
+                                      note names do not.
 - `export-epub VAULT --out FILE.epub`: writes a selection of notes as an
                                       EPUB 3 book (one XHTML chapter per
                                       note, a nav, an OPF package and the
@@ -185,7 +195,7 @@ from fractions import Fraction
 from math import ceil, cos, floor, isqrt, radians, sin
 from pathlib import Path
 
-__version__ = "0.39.0"
+__version__ = "0.40.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -4465,11 +4475,23 @@ def _self_check():
                      "案: [1.5, 0.2]\n", "point_out_of_range"),
                     ("quadrantChart\nx-axis 低\ny-axis 下\n"
                      "案: 0.3\n", "bad_point"),
-                    ("quadrantChart\n案: [0.3, 0.6]\n", "bad_axis")):
+                    ("quadrantChart\nx-axis\n案: [0.3, 0.6]\n",
+                     "bad_axis")):
                 failed = render_mermaid(broken_code)
                 if failed["svg"] is not None or \
                         failed["errors"][0]["word"] != word:
                     return 1, f"quadrant {word}"
+            # 0.40.0: the axis lines may stay out; the chart draws the
+            # same frame and points without the end names
+            bare_quad = render_mermaid("quadrantChart\n案: [0.3, 0.6]\n")
+            if bare_quad["errors"] or bare_quad["notices"] or \
+                    bare_quad["points"] != 1 or \
+                    'class="quadrant-point"' not in bare_quad["svg"] or \
+                    'class="quadrant-frame"' not in bare_quad["svg"]:
+                return 1, "quadrant bare axes"
+            if bare_quad["svg"] != render_mermaid(
+                    "quadrantChart\n案: [0.3, 0.6]\n")["svg"]:
+                return 1, "quadrant bare deterministic"
             noted = render_mermaid("quadrantChart\nx-axis 低\n"
                                    "y-axis 下\nclassDef x\n"
                                    "案A: [0.3, 0.6]\n")
@@ -4478,6 +4500,72 @@ def _self_check():
                      for n in noted["notices"]] != \
                     [("unsupported_syntax", 4)]:
                 return 1, "quadrant notices"
+            # ---- 0.40.0: the monthly calendar (the closed words, the
+            # counts of the dated notes, the grid shapes)
+            for words, expected in (
+                    (CALENDAR_FORMATS, 4),
+                    (CALENDAR_WEEK_STARTS, 2),
+                    (CALENDAR_ERROR_WORDS, 5),
+                    (CALENDAR_LANGS, 3)):
+                if len(words) != expected or len(set(words)) != expected:
+                    return 1, f"vocabulary {words[0]}"
+            with tempfile.TemporaryDirectory() as cd:
+                cv = Path(cd) / "cv"
+                cv.mkdir()
+                (cv / "a.md").write_text(
+                    "---\ndate: 2026-12-03\n---\n\n# A\n", encoding="utf-8")
+                (cv / "b.md").write_text(
+                    "---\ndate: 2026-12-03\n---\n\n# B\n", encoding="utf-8")
+                (cv / "c.md").write_text(
+                    "---\ndate: 2026-11-30\n---\n\n# C\n", encoding="utf-8")
+                (cv / "d.md").write_text("# D\n", encoding="utf-8")
+                cal = calendar_month(str(cv), "2026-12")
+                if cal.get("error") or cal["total"] != 2 or \
+                        cal["days"] != [{"day": 3, "count": 2}] or \
+                        cal["weeks"] != 5:
+                    return 1, "calendar counts"
+                cal_json = calendar_month(str(cv), "2026-12", fmt="json")
+                if cal_json["output_text"] != _dump_json({
+                        "month": "2026-12",
+                        "week_start": "mon",
+                        "days": [{"day": 3, "count": 2}],
+                        "total": 2,
+                        "weeks": 5}).decode("utf-8"):
+                    return 1, "calendar json shape"
+                cal_svg = calendar_month(str(cv), "2026-12",
+                                         fmt="svg")["output_text"]
+                if not cal_svg.startswith("<svg") or "a.md" in cal_svg \
+                        or "2026-12-03" in cal_svg or \
+                        cal_svg.count('class="calendar-dot"') != 2 or \
+                        'stroke-width="2"' in cal_svg:
+                    return 1, "calendar svg shape"
+                cal_md = calendar_month(str(cv), "2026-12",
+                                        fmt="md")["output_text"]
+                if "3 (2)" not in cal_md or "a.md" in cal_md:
+                    return 1, "calendar md shape"
+                if calendar_month(str(cv), "2026-13")["error"] != \
+                        "bad_month":
+                    return 1, "calendar bad month"
+                site_out = Path(cd) / "site"
+                ev = export_vault(str(cv), str(site_out),
+                                  date_pages=True, calendar=True)
+                if ev.get("error") or ev["exit_code"] != 0:
+                    return 1, "export calendar"
+                dec = (site_out / "dates" / "2026-12.html").read_bytes()
+                if b"<svg" not in dec.split(b"</h1>")[1][:200] or \
+                        b'href="#d-03"' not in dec or \
+                        b'<a id="d-03">' not in dec:
+                    return 1, "export calendar grid"
+                alone = export_vault(str(cv), str(Path(cd) / "alone"),
+                                     calendar=True)
+                if alone.get("error") != "invalid_option":
+                    return 1, "export calendar alone"
+                plain = export_vault(str(cv), str(Path(cd) / "plain"),
+                                     date_pages=True)
+                plain_dec = (Path(cd) / "plain" / "dates"
+                             / "2026-12.html").read_bytes()
+                if plain.get("error") or b"<svg" in plain_dec:
+                    return 1, "export calendar off"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -11189,10 +11277,11 @@ def _quadrant_parse(text):
     """Parse one quadrant chart code text under the closed subset.
 
     Returns the state: the title, the two axes (the left and the bottom
-    end stay None until their line comes, the last line wins), the
+    end stay None while their line stays out — the axis lines may stay
+    out entirely since 0.40.0, the last line wins when they come), the
     quadrant names, the points and the closed words.  The fatal error
     stops the walk; the notices ride.  The points none error rides
-    before the axis error, so the bare header reads `chart_none`."""
+    before the axis errors, so the bare header reads `chart_none`."""
     st = _QuadrantParse()
     lines = _normalize_text(text).split("\n")
     started = False
@@ -11252,8 +11341,8 @@ def _quadrant_parse(text):
     if not st.points:
         st.error("chart_none", st.header_line)
         return st
-    if st.x_left is None or st.y_bottom is None:
-        st.error("bad_axis", st.header_line)
+    # 0.40.0: the axis lines may stay out (the chart draws then; the
+    # frame and the points stay, the missing end names ride no text)
     return st
 
 
@@ -24774,7 +24863,7 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
                  highlight="none", paper=None, orientation=None,
                  margin=None, diagrams=False, backlinks=False,
                  local_graph=False, local_depth=None, graph_page=False,
-                 graph_color=None):
+                 graph_color=None, calendar=False):
     """Export an entire vault (or a selection) as interlinked static HTML.
 
     One ``X.html`` is written per selected ``X.md`` (same rendering as
@@ -24910,6 +24999,9 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         graph_color = "none"
     if local_depth is None:
         local_depth = 1
+    # 0.40.0: the calendar grid rides the date pages alone
+    if calendar and not date_pages:
+        return _error_dict("export-site", "invalid_option")
     root = Path(vault)
     if not root.exists():
         return _error_dict("export-site", "input_not_found")
@@ -25333,10 +25425,39 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
             "\n".join(index_lines) + "\n", date_word, lang,
             extra + page_rule).encode("utf-8")
         for (y, m) in date_months:
+            month_text = "%04d-%02d" % (y, m)
+            cal_counts = {}
+            cal_links = {}
+            for (yy, mm, dd) in sorted(k for k in date_notes
+                                       if k[:2] == (y, m)):
+                day_count = len(date_notes[(yy, mm, dd)])
+                cal_counts[dd] = day_count
+                if day_count == 1:
+                    note_rel = date_notes[(yy, mm, dd)][0]
+                    page_path = note_rel[:-3] + ".html" \
+                        if note_rel.lower().endswith(".md") \
+                        else note_rel + ".html"
+                    cal_links[dd] = _url_encode_path(
+                        posixpath.relpath(page_path, "dates"))
+                else:
+                    cal_links[dd] = "#d-%02d" % dd
             lines = ["<h1>%04d-%02d</h1>" % (y, m)]
+            if calendar:
+                lines.append(_calendar_svg(month_text,
+                                           _calendar_month_parts(month_text,
+                                                                 "mon"),
+                                           cal_counts, lang, "mon",
+                                           links=cal_links))
             for (yy, mm, dd) in sorted(k for k in date_notes if k[:2] == (y, m)):
-                lines.append('<h2 id="%04d-%02d-%02d">%04d-%02d-%02d</h2>'
-                             % (yy, mm, dd, yy, mm, dd))
+                if calendar:
+                    # the day heading carries the `d-DD` anchor beside
+                    # its own date id (the note date navs keep theirs)
+                    lines.append('<h2 id="%04d-%02d-%02d"><a id="d-%02d">'
+                                 '</a>%04d-%02d-%02d</h2>'
+                                 % (yy, mm, dd, dd, yy, mm, dd))
+                else:
+                    lines.append('<h2 id="%04d-%02d-%02d">%04d-%02d-%02d</h2>'
+                                 % (yy, mm, dd, yy, mm, dd))
                 lines.append("<ul>")
                 for note_rel in date_notes[(yy, mm, dd)]:
                     page_path = note_rel[:-3] + ".html" \
@@ -25409,6 +25530,320 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
         result["date_pages"] = len(date_months)
     if notices:
         result["notices"] = list(notices)
+    return result
+
+
+# ------------------- 0.40.0: the monthly calendar of the dated notes
+#
+# `calendar_month(vault, month, ...)` counts the dated notes of one month
+# (the same date rule the date pages use, through `_note_date`) and draws
+# the month grid as svg / md / html / json. The `--calendar` flag of
+# `export_vault` embeds the same grid in the date pages. The grid depends
+# on nothing but the month and the notes: no clock, no today, no note
+# names, no bodies.
+
+CALENDAR_FORMATS = ("svg", "md", "html", "json")
+CALENDAR_WEEK_STARTS = ("mon", "sun")
+CALENDAR_LANGS = ("ja", "en", "auto")
+CALENDAR_ERROR_WORDS = ("bad_month", "input_not_found", "not_a_directory",
+                        "output_exists", "invalid_option")
+# the weekday header names, Monday first (the sun week start rotates the
+# Sunday to the head); `auto` and an unknown word ride the ja names
+CALENDAR_WEEKDAY_NAMES = {
+    "ja": ("月", "火", "水", "木", "金", "土", "日"),
+    "en": ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
+}
+CALENDAR_ARIA_WORDS = {"ja": "月間カレンダー", "en": "Monthly calendar"}
+CALENDAR_CELL = 40.0         # the side of one day cell
+CALENDAR_MARGIN = 8.0        # the free border of the svg canvas
+CALENDAR_TITLE_H = 36.0      # the height of the month title row
+CALENDAR_WEEKDAY_H = 24.0    # the height of the weekday header row
+CALENDAR_DOT_R = 3.0         # the radius of one count dot
+CALENDAR_DOT_STEP = 9.0      # the spacing of the dots
+CALENDAR_DOT_MAX = 4         # the dots past four ride the exact number
+CALENDAR_COUNT_COLOR = "#0072B2"
+
+_CALENDAR_MONTH_RE = re.compile(r"([0-9]{4})-([0-9]{2})")
+
+
+def _calendar_days_in_month(year, month):
+    """The number of the days of one real month (leap years included)."""
+    days = _DAYS_IN_MONTH[month - 1]
+    if month == 2 and year % 4 == 0 and (year % 100 != 0 or year % 400 == 0):
+        days = 29
+    return days
+
+
+def _calendar_lang_key(lang):
+    """The weekday-name language key: `en` or `ja` (the default; `auto`
+    and an unknown word ride the ja names)."""
+    return "en" if lang == "en" else "ja"
+
+
+def _calendar_weekday_names(lang, week_start):
+    """The weekday header names of one grid (Monday first, rotated to
+    the week start)."""
+    names = CALENDAR_WEEKDAY_NAMES[_calendar_lang_key(lang)]
+    if week_start == "sun":
+        return (names[6],) + names[:6]
+    return names
+
+
+def _calendar_month_parts(month, week_start):
+    """Parse one `YYYY-MM` month and lay out its grid.
+
+    Returns ``(year, month, leading, days, weeks)`` — ``leading`` is the
+    number of the blank cells before day 1 under the week start and
+    ``weeks`` is the number of the grid rows. A text outside the closed
+    form (or a month that does not exist) returns None."""
+    m = _CALENDAR_MONTH_RE.fullmatch(month or "")
+    if m is None:
+        return None
+    year, mon = int(m.group(1)), int(m.group(2))
+    if mon < 1 or mon > 12:
+        return None
+    first = datetime.date(year, mon, 1).weekday()      # Monday is 0
+    if week_start == "sun":
+        first = (first + 1) % 7
+    days = _calendar_days_in_month(year, mon)
+    weeks = (first + days + 6) // 7
+    return (year, mon, first, days, weeks)
+
+
+def _calendar_svg(month_text, layout, counts, lang, week_start, links=None):
+    """The deterministic inline SVG of one month grid (no trailing
+    newline).
+
+    ``layout`` is the `_calendar_month_parts` tuple, ``counts`` maps a
+    day to its note count, and ``links`` optionally maps a day to the
+    href its whole cell wraps (the date pages embed the linked form).
+    The cells outside the month stay empty. Every text rides
+    `currentColor`; the count marks lean on shape, not on shade: a day
+    of one note draws its cell with the thick border, a day of two or
+    more notes draws one dot per note beside the day number (the fifth
+    and past ride the cap of four, the exact count always rides the
+    number at the bottom right)."""
+    _year, _mon, leading, days, weeks = layout
+    grid_top = CALENDAR_MARGIN + CALENDAR_TITLE_H + CALENDAR_WEEKDAY_H
+    canvas_w = CALENDAR_MARGIN * 2 + CALENDAR_CELL * 7
+    canvas_h = grid_top + CALENDAR_CELL * weeks + CALENDAR_MARGIN
+    names = _calendar_weekday_names(lang, week_start)
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(canvas_w), _m1(canvas_h), _m1(canvas_w), _m1(canvas_h),
+              _html_escape("%s %s" % (CALENDAR_ARIA_WORDS[
+                  _calendar_lang_key(lang)], month_text), with_quote=True))]
+    out.append('<text class="calendar-title" x="%s" y="%s" '
+               'text-anchor="middle" fill="currentColor" font-size="14">'
+               '%s</text>'
+               % (_m1(canvas_w / 2.0),
+                  _m1(CALENDAR_MARGIN + CALENDAR_TITLE_H / 2.0 + 5.0),
+                  _html_escape(month_text)))
+    names_y = CALENDAR_MARGIN + CALENDAR_TITLE_H \
+        + CALENDAR_WEEKDAY_H / 2.0 + 4.0
+    for col, name in enumerate(names):
+        out.append('<text class="calendar-weekday" x="%s" y="%s" '
+                   'text-anchor="middle" fill="currentColor" '
+                   'font-size="12">%s</text>'
+                   % (_m1(CALENDAR_MARGIN + col * CALENDAR_CELL
+                          + CALENDAR_CELL / 2.0), _m1(names_y),
+                      _html_escape(name)))
+    for day in range(1, days + 1):
+        pos = leading + day - 1
+        row, col = pos // 7, pos % 7
+        x = CALENDAR_MARGIN + col * CALENDAR_CELL
+        y = grid_top + row * CALENDAR_CELL
+        count = counts.get(day, 0)
+        cell = ['<rect class="calendar-cell" x="%s" y="%s" width="%s" '
+                'height="%s" fill="none" stroke="currentColor" '
+                'stroke-width="%s"/>'
+                % (_m1(x), _m1(y), _m1(CALENDAR_CELL), _m1(CALENDAR_CELL),
+                   "2" if count == 1 else "1")]
+        cell.append('<text class="calendar-day" x="%s" y="%s" '
+                    'text-anchor="start" fill="currentColor" '
+                    'font-size="12">%d</text>'
+                    % (_m1(x + 5.0), _m1(y + 14.0), day))
+        if count >= 2:
+            for i in range(min(count, CALENDAR_DOT_MAX)):
+                cell.append('<circle class="calendar-dot" cx="%s" cy="%s" '
+                            'r="%s" fill="%s"/>'
+                            % (_m1(x + 7.0 + i * CALENDAR_DOT_STEP),
+                               _m1(y + 21.0), _m1(CALENDAR_DOT_R),
+                               CALENDAR_COUNT_COLOR))
+        if count >= 1:
+            cell.append('<text class="calendar-count" x="%s" y="%s" '
+                        'text-anchor="end" fill="currentColor" '
+                        'font-size="10">%d</text>'
+                        % (_m1(x + CALENDAR_CELL - 4.0), _m1(y + 36.0),
+                           count))
+        if links is not None and day in links:
+            out.append('<a class="calendar-link" href="%s">'
+                       % _html_escape(links[day], with_quote=True))
+            out.extend(cell)
+            out.append("</a>")
+        else:
+            out.extend(cell)
+    out.append("</svg>")
+    return "\n".join(out)
+
+
+def _calendar_md(layout, counts, lang, week_start):
+    """The month grid as a markdown table (no trailing newline): the
+    weekday header row, then one row per week; each cell is the day
+    number or the day number with its note count, and the cells outside
+    the month stay empty."""
+    _year, _mon, leading, days, weeks = layout
+    names = _calendar_weekday_names(lang, week_start)
+    out = ["| " + " | ".join(names) + " |",
+           "| " + " | ".join(["---"] * 7) + " |"]
+    for row in range(weeks):
+        cells = []
+        for col in range(7):
+            day = row * 7 + col - leading + 1
+            if day < 1 or day > days:
+                cells.append("")
+            elif day in counts:
+                cells.append("%d (%d)" % (day, counts[day]))
+            else:
+                cells.append(str(day))
+        out.append("| " + " | ".join(cells) + " |")
+    return "\n".join(out)
+
+
+def _calendar_note_page_path(rel):
+    """The page path of one note (the .md suffix becomes .html)."""
+    base = rel[:-3] if rel.lower().endswith(".md") else rel
+    return base + ".html"
+
+
+def _calendar_note_title(note):
+    """The display name of one note for the html link text: the first
+    heading text (the inline marks stripped), else the file name without
+    the .md suffix."""
+    headings = note.get("headings") or []
+    if headings:
+        return _strip_inline_for_id(headings[0])
+    return _note_name(note["rel"])
+
+
+def _calendar_html(month_text, layout, counts, day_pages, lang, week_start):
+    """The month grid as one self-contained HTML document (the fixed
+    export style; the table carries the weekday header and one row per
+    week, and a day with notes carries its count and the list of that
+    day's notes as links, in the ascending note order; the link text is
+    the note's heading or file name and the href is the page path of the
+    vault root)."""
+    _year, _mon, leading, days, weeks = layout
+    names = _calendar_weekday_names(lang, week_start)
+    rows = []
+    for row in range(weeks):
+        cells = []
+        for col in range(7):
+            day = row * 7 + col - leading + 1
+            if day < 1 or day > days:
+                cells.append('<td class="calendar-blank"></td>')
+            elif day in counts:
+                count = counts[day]
+                items = "".join(
+                    '<li><a href="%s">%s</a></li>' % (
+                        _html_escape(_url_encode_path(page_path),
+                                     with_quote=True),
+                        _html_escape(title))
+                    for title, page_path in day_pages[day])
+                cells.append('<td class="calendar-day calendar-notes">'
+                             '<span class="calendar-no">%d</span>'
+                             '<span class="calendar-count">%d</span>'
+                             '<ul>%s</ul></td>' % (day, count, items))
+            else:
+                cells.append('<td class="calendar-day">'
+                             '<span class="calendar-no">%d</span></td>'
+                             % day)
+        rows.append("<tr>%s</tr>" % "".join(cells))
+    header = "".join("<th>%s</th>" % _html_escape(n) for n in names)
+    body = ('<h1>%s</h1>\n<table class="calendar">\n<tr>%s</tr>\n%s\n'
+            '</table>\n' % (_html_escape(month_text), header,
+                            "\n".join(rows)))
+    return _html_build_document(body, month_text, _calendar_lang_key(lang))
+
+
+def calendar_month(vault, month, *, week_start="mon", fmt="svg",
+                   out_path=None, lang="auto", aliases=False,
+                   include_hidden_dirs=False):
+    """Count the dated notes of one month and draw the month grid.
+
+    The date of a note follows the same rule the date pages use (the
+    frontmatter `date` first, else a `YYYY-MM-DD` file stem; a date that
+    is not a real calendar day is no date). The return carries the
+    month, the week start, the per-day counts (`days`, the zero days
+    stay out), the month total, the row count and the rendered text in
+    `output_text`; with `out_path`, the text is written to that new file
+    (an existing file is never overwritten) and nothing prints. The
+    names and the bodies of the notes ride no output: the json carries
+    the counts alone, and the html carries the note page paths as the
+    link targets with the headings as the link text. The grid draws even
+    for a month without dated notes (the empty grid, the total 0)."""
+    if week_start not in CALENDAR_WEEK_STARTS or \
+            fmt not in CALENDAR_FORMATS or lang not in CALENDAR_LANGS:
+        return _error_dict("calendar", "invalid_option")
+    layout = _calendar_month_parts(month, week_start)
+    if layout is None:
+        return _error_dict("calendar", "bad_month")
+    root = Path(vault)
+    if not root.exists():
+        return _error_dict("calendar", "input_not_found")
+    if not root.is_dir():
+        return _error_dict("calendar", "not_a_directory")
+    if out_path is not None and Path(out_path).exists():
+        return _error_dict("calendar", "output_exists")
+    loaded = _load_vault(root, include_hidden_dirs=include_hidden_dirs)
+    year, mon, leading, days, weeks = layout
+    counts = {}
+    day_notes = {}
+    for note in loaded["notes"]:
+        day = _note_date(note["rel"], note["frontmatter"])
+        if day is None or day[0] != year or day[1] != mon:
+            continue
+        counts[day[2]] = counts.get(day[2], 0) + 1
+        day_notes.setdefault(day[2], []).append(note)
+    month_text = "%04d-%02d" % (year, mon)
+    if fmt == "svg":
+        text = _calendar_svg(month_text, layout, counts, lang,
+                             week_start) + "\n"
+    elif fmt == "md":
+        text = _calendar_md(layout, counts, lang, week_start) + "\n"
+    elif fmt == "html":
+        day_pages = {
+            day: [(_calendar_note_title(note),
+                   _calendar_note_page_path(note["rel"]))
+                  for note in day_notes[day]]
+            for day in day_notes}
+        text = _calendar_html(month_text, layout, counts, day_pages,
+                              lang, week_start)
+    else:
+        text = _dump_json({
+            "month": month_text,
+            "week_start": week_start,
+            "days": [{"day": d, "count": counts[d]}
+                     for d in sorted(counts)],
+            "total": sum(counts.values()),
+            "weeks": weeks,
+        }).decode("utf-8")
+    result = {
+        "notes_version": NOTES_VERSION,
+        "command": "calendar",
+        "month": month_text,
+        "week_start": week_start,
+        "format": fmt,
+        "days": [{"day": d, "count": counts[d]} for d in sorted(counts)],
+        "total": sum(counts.values()),
+        "weeks": weeks,
+        "output_text": text,
+        "exit_code": 0,
+    }
+    if out_path is not None:
+        Path(out_path).write_bytes(text.encode("utf-8"))
+        result["path"] = str(out_path)
     return result
 
 
@@ -26257,6 +26692,7 @@ def _run_export_site_command(rest, fmt):
     embeds = "expand"
     tag_pages = False
     date_pages = False
+    calendar_flag = False
     theme = "default"
     footnotes = "render"
     highlight = "none"
@@ -26394,6 +26830,10 @@ def _run_export_site_command(rest, fmt):
             date_pages = True
             i += 1
             continue
+        if a == "--calendar":
+            calendar_flag = True
+            i += 1
+            continue
         if a == "--footnotes":
             v = _need(i)
             if v is None:
@@ -26510,6 +26950,7 @@ def _run_export_site_command(rest, fmt):
         embeds=embeds,
         tag_pages=tag_pages,
         date_pages=date_pages,
+        calendar=calendar_flag,
         theme=theme,
         footnotes=footnotes,
         highlight=highlight,
@@ -26525,6 +26966,74 @@ def _run_export_site_command(rest, fmt):
     )
     _emit_export_site(data, out_fmt)
     return data.get("exit_code", 2)
+
+
+def _run_calendar_command(rest, fmt_global):
+    """Parse and run the `calendar` command.
+
+    The `--format` value names the content format (`svg`/`md`/`html`/
+    `json`, the default `svg`); the global `--json` flag rides the json
+    content when `--format` stays out. With `-o`/`--out`, the content
+    writes to that new file and nothing prints; without it, the content
+    prints. Every refusal rides the exit code 2 and writes no file."""
+    vault_path = None
+    month = None
+    week_start = "mon"
+    fmt = None
+    out_path = None
+    lang = "auto"
+    aliases = False
+    include_hidden = False
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a == "--month":
+            month = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 2
+        elif a in ("-o", "--out"):
+            out_path = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 2
+        elif a == "--week-start":
+            week_start = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 2
+        elif a == "--format":
+            fmt = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 2
+        elif a == "--lang":
+            lang = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 2
+        elif a == "--aliases":
+            aliases = True
+            i += 1
+        elif a == "--include-hidden-dirs":
+            include_hidden = True
+            i += 1
+        elif a.startswith("-"):
+            i += 1
+        else:
+            vault_path = a
+            i += 1
+    if vault_path is None or month is None or \
+            "" in (month, out_path, week_start, fmt, lang):
+        data = _error_dict("calendar", "invalid_option")
+        _write_out(_dump_json(data) if fmt_global == "json" else
+                   b"sieve-notes: error: invalid_option\n")
+        return 2
+    fmt_val = fmt or ("json" if fmt_global == "json" else "svg")
+    data = calendar_month(vault_path, month, week_start=week_start,
+                          fmt=fmt_val, out_path=out_path, lang=lang,
+                          aliases=aliases,
+                          include_hidden_dirs=include_hidden)
+    if data.get("error"):
+        if fmt_val == "json":
+            _write_out(_dump_json(data))
+        else:
+            _write_out(("sieve-notes: error: %s\n"
+                        % data["error"]).encode("utf-8"))
+        return 2
+    if out_path is None:
+        _write_out(data["output_text"].encode("utf-8"))
+    return data["exit_code"]
 
 
 def _emit_export_epub(data, fmt):
@@ -28430,7 +28939,7 @@ def main(argv=None) -> int:
     if has_flag(rest, "--json"):
         fmt = "json"
     if cmd not in ("graph", "plan", "apply", "undo", "props-apply",
-                   "view-export") and \
+                   "view-export", "calendar") and \
             fmt not in ("text", "json"):
         data = _error_dict(cmd, "invalid_option")
         _emit(data, "json", None)
@@ -28926,6 +29435,8 @@ def main(argv=None) -> int:
         return _run_export_html_command(rest, fmt)
     if cmd == "export-site":
         return _run_export_site_command(rest, fmt)
+    if cmd == "calendar":
+        return _run_calendar_command(rest, fmt)
     if cmd == "export-slides":
         return _run_export_slides_command(rest, fmt)
     if cmd == "export-epub":

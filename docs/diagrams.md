@@ -1,6 +1,6 @@
 # Diagrams: the mermaid and chart fences as SVGs
 
-Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.39.0
+Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.40.0
 reads closed subsets of both and renders them as deterministic inline
 SVGs: the same input always produces the same bytes, the drawing colors
 ride the fixed eight-color cycle and `currentColor` (the stroke, the
@@ -731,13 +731,15 @@ and the right side stays when neither side carries it.
 | Form | Carries |
 | --- | --- |
 | `title 題` | the title over the figure (optional) |
-| `x-axis 左 --> 右` | the x-axis ends (the right end may ride alone) |
-| `y-axis 下 --> 上` | the y-axis ends (the top end may ride alone) |
+| `x-axis 左 --> 右` | the x-axis ends (the right end may ride alone; the line may stay out) |
+| `y-axis 下 --> 上` | the y-axis ends (the top end may ride alone; the line may stay out) |
 | `quadrant-1`〜`quadrant-4 名前` | the corner names (optional) |
 | `名前: [x, y]` | one point of the coordinates 0 to 1 |
 
-The last axis line wins, the bare `quadrant-1` line rides no name and
-no count, and duplicate point names draw twice without a notice.
+The last axis line wins, the axis lines may stay out entirely (the
+chart draws the same frame and points, and the missing end names ride
+no text), the bare `quadrant-1` line rides no name and no count, and
+duplicate point names draw twice without a notice.
 
 | Limit | Value |
 | --- | --- |
@@ -749,7 +751,7 @@ no count, and duplicate point names draw twice without a notice.
 | `missing_header` | the first line does not read `quadrantChart` |
 | `unsupported_diagram_type` | the first line names another known diagram type |
 | `chart_none` | the diagram carries no point at all |
-| `bad_axis` | an axis line the form cannot carry, or a missing x-axis or y-axis line |
+| `bad_axis` | an axis line the form cannot carry (an empty axis line, an empty end, two or more `-->` parts) |
 | `bad_point` | a point line the form cannot carry |
 | `point_out_of_range` | a coordinate outside 0 to 1 |
 | `too_large` | a count or a text past the limits |
