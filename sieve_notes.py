@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.41.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.42.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -205,7 +205,7 @@ from fractions import Fraction
 from math import ceil, cos, floor, isqrt, radians, sin
 from pathlib import Path
 
-__version__ = "0.41.0"
+__version__ = "0.42.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -3454,7 +3454,7 @@ def _self_check():
                     (MERMAID_FINDING_KINDS, 2),
                     (DIAGRAM_INPUT_WORDS, 8),
                     (MERMAID_LANGS, 2),
-                    (MERMAID_DIAGRAM_TYPE_WORDS, 9)):
+                    (MERMAID_DIAGRAM_TYPE_WORDS, 8)):
                 if len(words) != expected or len(set(words)) != expected:
                     return 1, f"vocabulary {words[0]}"
             for word_key, words in MERMAID_WORDS.items():
@@ -4015,7 +4015,7 @@ def _self_check():
                     (MINDMAP_NOTICE_WORDS, 3),
                     (TIMELINE_ERROR_WORDS, 5),
                     (TIMELINE_NOTICE_WORDS, 2),
-                    (MERMAID_DIAGRAM_TYPE_WORDS, 9),
+                    (MERMAID_DIAGRAM_TYPE_WORDS, 8),
                     (MATH_EQUATION_ENVS, 13),
                     (MATH_REFUSED_ENVS, 6)):
                 if len(words) != expected or len(set(words)) != expected:
@@ -4639,6 +4639,71 @@ def _self_check():
                         b"calendar-tasks" in (Path(cd) / "tplain" / "dates"
                                               / "index.html").read_bytes():
                     return 1, "export calendar tasks off"
+        # ---- 0.42.0: the git history diagrams (the closed words, the
+        # command walk, the lanes and the kind shapes)
+        for words, expected in (
+                (GIT_ERROR_WORDS, 7),
+                (GIT_NOTICE_WORDS, 1),
+                (GIT_COMMIT_TYPES, 3),
+                (GIT_UNSUPPORTED_HEADS, 4)):
+            if len(words) != expected or len(set(words)) != expected:
+                return 1, f"vocabulary {words[0]}"
+        git_code = ('gitGraph\n'
+                    '  commit id: "初期"\n'
+                    '  branch develop\n'
+                    '  checkout develop\n'
+                    '  commit\n'
+                    '  commit tag: "v0.1"\n'
+                    '  checkout main\n'
+                    '  merge develop\n'
+                    '  commit\n')
+        git = render_mermaid(git_code)
+        if git["errors"] or git["notices"] or \
+                git["commits"] != 5 or git["branches"] != 2 or \
+                git["merges"] != 1 or git["tags"] != 1:
+            return 1, "git design counts"
+        gsvg = git["svg"]
+        if gsvg != render_mermaid(git_code)["svg"] or \
+                "<script" in gsvg or 'id="' in gsvg:
+            return 1, "git deterministic"
+        if gsvg.count('class="git-commit"') != 5 or \
+                gsvg.count('class="git-commit-inner"') != 1 or \
+                gsvg.count('class="git-lane"') != 2 or \
+                gsvg.count('class="git-link"') != 2 or \
+                gsvg.count('class="git-label"') != 2 or \
+                gsvg.count('class="git-tag"') != 1 or \
+                gsvg.count('class="git-id"') != 1:
+            return 1, "git design shapes"
+        if 'stroke="#0072B2"' not in gsvg or \
+                'stroke="#E69F00"' not in gsvg or \
+                'aria-label="Git の履歴図"' not in gsvg or \
+                'aria-label="Git history diagram"' not in \
+                render_mermaid(git_code, lang="en")["svg"]:
+            return 1, "git colors and aria"
+        for broken_code, word in (
+                ("gitGraph\n", "git_none"),
+                ("gitGraph\ncheckout x\n", "unknown_branch"),
+                ("gitGraph\nbranch a\nbranch a\n", "duplicate_branch"),
+                ("gitGraph\ncommit\nmerge main\n", "merge_self"),
+                ("gitGraph\ncommit type: FOO\n", "bad_commit"),
+                ("gitGraph\nfoo\n", "bad_command")):
+            failed = render_mermaid(broken_code)
+            if failed["svg"] is not None or \
+                    failed["errors"][0]["word"] != word:
+                return 1, f"git {word}"
+        noted = render_mermaid('gitGraph\ncherry-pick id:"x"\n'
+                               'commit id: "a"\n')
+        if noted["errors"] or noted["commits"] != 1 or \
+                [(n["kind"], n["line"])
+                 for n in noted["notices"]] != \
+                [("unsupported_syntax", 2)]:
+            return 1, "git notices"
+        headed = render_mermaid('gitGraph LR:\ncommit id: "a"\n')
+        if headed["errors"] or headed["commits"] != 1 or \
+                [(n["kind"], n["line"])
+                 for n in headed["notices"]] != \
+                [("unsupported_syntax", 1)]:
+            return 1, "git header tail"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -6451,10 +6516,11 @@ MERMAID_LINK_STYLES = ("solid", "dotted", "thick")
 # the diagram type words the subset does not carry (the header check;
 # the state diagrams and the pie charts ride their own subsets since
 # 0.30.0, the sequence diagrams, the mind maps and the timelines since
-# 0.34.0, and the journeys and the quadrant charts since 0.39.0)
+# 0.34.0, the journeys and the quadrant charts since 0.39.0, and the
+# git history diagrams since 0.42.0)
 MERMAID_DIAGRAM_TYPE_WORDS = (
     "zenuml", "sankey", "xychart", "requirementDiagram",
-    "gitGraph", "block-beta", "flowchart-v2", "C4Context", "C4Container",
+    "block-beta", "flowchart-v2", "C4Context", "C4Container",
 )
 MERMAID_ERROR_WORDS = ("missing_header", "bad_direction", "unclosed_label",
                        "bad_edge", "bad_node", "too_large",
@@ -6492,6 +6558,8 @@ MERMAID_WORDS = {
     # carries one)
     "aria-journey": {"ja": "ユーザージャーニー", "en": "User journey"},
     "aria-quadrant": {"ja": "4象限図", "en": "Quadrant chart"},
+    # 0.42.0: the git history subset
+    "aria-git": {"ja": "Git の履歴図", "en": "Git history diagram"},
     "note": {"ja": "%d 行は描いていません", "en": "%d line(s) are not drawn"},
 }
 MERMAID_LANGS = ("ja", "en")
@@ -6943,7 +7011,7 @@ def _mermaid_parse(text):
             if m is None:
                 head = line.split(None, 1)[0]
                 if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
-                        ("classDiagram", "journey", "quadrantChart"):
+                        ("classDiagram", "journey", "quadrantChart", "gitGraph"):
                     st.error("unsupported_diagram_type", idx)
                 else:
                     st.error("missing_header", idx)
@@ -6975,9 +7043,10 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     0.31.0 the gantt charts (`gantt`) and the ER diagrams (`erDiagram`)
     do too, since 0.34.0 the sequence diagrams (`sequenceDiagram`),
     the mind maps (`mindmap`) and the timelines (`timeline`) do, and
-    since 0.36.0 the class diagrams (`classDiagram`) do, and since
+    since 0.36.0 the class diagrams (`classDiagram`) do, since
     0.39.0 the user journeys (`journey`) and the quadrant charts
-    (`quadrantChart`) do.
+    (`quadrantChart`) do, and since 0.42.0 the git history diagrams
+    (`gitGraph`) do.
 
     Returns {"svg", "notices", "errors", "nodes", "edges"} for the
     flowcharts and the state diagrams, {"svg", "notices", "errors",
@@ -6991,7 +7060,9 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     "classes", "relations", "markers"} for the class diagrams and
     {"svg", "notices", "errors", "sections", "tasks", "actors"} for
     the user journeys and {"svg", "notices", "errors", "points",
-    "quadrants"} for the quadrant charts: the
+    "quadrants"} for the quadrant charts and {"svg", "notices",
+    "errors", "commits", "branches", "merges", "tags"} for the git
+    history diagrams: the
     `svg` is None when an error word
     stopped the render, `notices` and `errors` carry the closed words
     with the 1-based line inside the code, and the counts ride the keys
@@ -7002,8 +7073,8 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     mind maps and the timelines carry no marker, so the SVG keeps no
     `id`; the class diagrams carry one marker per relation kind in the
     first-use order, so the `markers` key counts them for the
-    per-document numbering; the journeys and the quadrant charts carry
-    no marker, so their SVG keeps no `id`)."""
+    per-document numbering; the journeys, the quadrant charts and the
+    git history diagrams carry no marker, so their SVG keeps no `id`)."""
     if lang not in MERMAID_LANGS:
         raise ValueError("unknown language")
     word, word_line, word_notices = _mermaid_first_word(text)
@@ -7084,6 +7155,18 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
                   "quadrants": sum(1 for name in st.quadrants if name)}
         if not st.errors:
             result["svg"] = _quadrant_svg(st, lang)
+        return result
+    if word == "gitGraph":
+        st = _git_parse(text)
+        result = {"svg": None, "notices": st.notices,
+                  "errors": st.errors, "commits": len(st.commits),
+                  "branches": len(st.branches),
+                  "merges": sum(1 for commit in st.commits
+                                if commit["merge"]),
+                  "tags": sum(1 for commit in st.commits
+                              if commit["tag"])}
+        if not st.errors:
+            result["svg"] = _git_svg(st, lang)
         return result
     if word not in ("flowchart", "graph"):
         reason = ("unsupported_diagram_type"
@@ -8376,7 +8459,7 @@ def _state_parse(text):
             head = line.split(None, 1)[0]
             if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
                     ("pie", "stateDiagram", "stateDiagram-v2",
-                     "classDiagram", "journey", "quadrantChart"):
+                     "classDiagram", "journey", "quadrantChart", "gitGraph"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -8887,7 +8970,7 @@ def _gantt_parse(text):
             head = line.split(None, 1)[0]
             if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
                     ("pie", "stateDiagram", "stateDiagram-v2", "erDiagram",
-                     "classDiagram", "journey", "quadrantChart"):
+                     "classDiagram", "journey", "quadrantChart", "gitGraph"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -9313,7 +9396,7 @@ def _er_parse(text):
             head = line.split(None, 1)[0]
             if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
                     ("pie", "stateDiagram", "stateDiagram-v2", "gantt",
-                     "classDiagram", "journey", "quadrantChart"):
+                     "classDiagram", "journey", "quadrantChart", "gitGraph"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -9734,7 +9817,7 @@ def _sequence_parse(text):
                     ("flowchart", "graph", "pie", "stateDiagram",
                      "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
                      "timeline", "sequenceDiagram", "classDiagram",
-                     "journey", "quadrantChart"):
+                     "journey", "quadrantChart", "gitGraph"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -10001,7 +10084,7 @@ def _mindmap_parse(text):
                     ("flowchart", "graph", "pie", "stateDiagram",
                      "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
                      "timeline", "sequenceDiagram", "classDiagram",
-                     "journey", "quadrantChart"):
+                     "journey", "quadrantChart", "gitGraph"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -10138,7 +10221,7 @@ def _timeline_parse(text):
                     ("flowchart", "graph", "pie", "stateDiagram",
                      "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
                      "timeline", "sequenceDiagram", "classDiagram",
-                     "journey", "quadrantChart"):
+                     "journey", "quadrantChart", "gitGraph"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -10690,7 +10773,7 @@ def _class_parse(text):
                     ("flowchart", "graph", "pie", "stateDiagram",
                      "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
                      "timeline", "sequenceDiagram", "classDiagram",
-                     "journey", "quadrantChart"):
+                     "journey", "quadrantChart", "gitGraph"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -11172,7 +11255,7 @@ def _journey_parse(text):
                     ("flowchart", "graph", "pie", "stateDiagram",
                      "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
                      "timeline", "sequenceDiagram", "classDiagram",
-                     "journey", "quadrantChart"):
+                     "journey", "quadrantChart", "gitGraph"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -11472,7 +11555,7 @@ def _quadrant_parse(text):
                     ("flowchart", "graph", "pie", "stateDiagram",
                      "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
                      "timeline", "sequenceDiagram", "classDiagram",
-                     "journey", "quadrantChart"):
+                     "journey", "quadrantChart", "gitGraph"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -11620,6 +11703,455 @@ def _quadrant_svg(st, lang):
                       QUADRANT_POINT_COLOR))
         out.append(_quadrant_label(point["name"], cx, cy, frame_left,
                                    frame_right))
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+# ----------------------- 0.42.0: the git history diagrams (`gitGraph`)
+#
+# A ` ```mermaid ` fence whose header line reads `gitGraph` draws the
+# branch and commit history: one lane per branch (the `main` rides the
+# top lane and the created branches follow in creation order), the
+# branch name rides the left edge as the chip of the branch color, and
+# the commits ride the shared column of the command order (left to
+# right, evenly spaced).  The commit kinds draw their own shapes (the
+# circle, the circle with the cross, the square) and the merge commit
+# rides the double circle, so the kinds never lean on the color alone.
+# The colors ride the fixed eight in creation order and the ninth
+# branch and past ride the gray.  A form outside the subset is a
+# closed word: the error words stop the render (no SVG), the notice
+# words skip one line and the render continues.  See docs/diagrams.md.
+
+GIT_ERROR_WORDS = ("git_none", "bad_command", "bad_commit",
+                   "unknown_branch", "duplicate_branch", "merge_self",
+                   "too_large")
+GIT_NOTICE_WORDS = ("unsupported_syntax",)
+GIT_COMMIT_TYPES = ("NORMAL", "REVERSE", "HIGHLIGHT")
+GIT_LIMIT_COMMITS = 200
+GIT_LIMIT_BRANCHES = 20
+GIT_LIMIT_TEXT = MERMAID_LIMIT_TEXT     # 200: one branch name, id or tag
+# the heads the subset does not carry (the notice keeps the line
+# number and the rest of the graph draws)
+GIT_UNSUPPORTED_HEADS = ("cherry-pick", "accTitle", "accDescr", "options")
+GIT_COMMIT_R = 7.0          # the radius of one commit circle
+GIT_COMMIT_INNER_R = 3.5    # the inner ring of one merge commit
+GIT_REVERSE_HALF = 4.0      # the half size of the cross of a REVERSE
+GIT_LANE_STEP = 56.0        # the vertical room of one lane
+GIT_COLUMN_STEP = 72.0      # the room between two command columns
+GIT_COLUMN_GAP = 24.0       # the room between the labels and the columns
+GIT_LABEL_PAD_X = 8.0       # one side of a branch label chip
+GIT_LABEL_H = 24.0          # the height of one branch label chip
+GIT_TAG_H = 18.0            # the height of one tag chip
+GIT_TAG_PAD_X = 4.0         # one side of a tag chip
+GIT_ID_BASELINE = 25.0      # the id text rides this under the commit
+GIT_TAG_BASELINE = 13.0     # the tag text rides this under the chip top
+
+_GIT_ATTR_RE = re.compile(r"(id|tag|type)\s*:\s*")
+_GIT_QUOTED_RE = re.compile(r'"([^"]*)"')
+_GIT_TYPE_RE = re.compile(r"[A-Za-z]+")
+_GIT_MERGE_ATTR_RE = re.compile(r"(?:^|\s)(id|tag|type)\s*:")
+
+
+class _GitParse:
+    """The mutable state of one git history parse."""
+
+    def __init__(self):
+        self.branches = []      # the names in creation order (main first)
+        self.lanes = {}         # name -> {"fork", "commits"}
+        self.commits = []       # the shared command order
+        self.current = "main"
+        self.header_line = 1
+        self.notices = []
+        self.errors = []
+
+    def notice(self, kind, line):
+        self.notices.append({"kind": kind, "line": line})
+
+    def error(self, word, line):
+        if not self.errors:
+            self.errors.append({"word": word, "line": line})
+
+
+def _git_branch_color(index):
+    """The color of one branch: the fixed eight ride the creation
+    order and the ninth branch and past ride the gray."""
+    if index < len(CHART_COLORS):
+        return CHART_COLORS[index]
+    return CHART_COLORS[-1]
+
+
+def _git_attr_values(st, rest, idx):
+    """The `id:`/`tag:`/`type:` attributes of one commit or merge line
+    (the order rides free and every one may stay out; the `id` and the
+    `tag` read one double-quoted text, the `type` reads one closed
+    word).  Returns the dict, or None after a fatal error."""
+    attrs = {"id": "", "tag": "", "type": "NORMAL"}
+    pos = 0
+    while pos < len(rest):
+        while pos < len(rest) and rest[pos] in " \t":
+            pos += 1
+        if pos >= len(rest):
+            break
+        head = _GIT_ATTR_RE.match(rest, pos)
+        if head is None:
+            st.error("bad_commit", idx)
+            return None
+        name = head.group(1)
+        pos = head.end()
+        if name == "type":
+            word = _GIT_TYPE_RE.match(rest, pos)
+            if word is None or word.group(0) not in GIT_COMMIT_TYPES:
+                st.error("bad_commit", idx)
+                return None
+            attrs["type"] = word.group(0)
+            pos = word.end()
+            continue
+        quoted = _GIT_QUOTED_RE.match(rest, pos)
+        if quoted is None:
+            st.error("bad_commit", idx)
+            return None
+        attrs[name] = quoted.group(1)
+        pos = quoted.end()
+    for name in ("id", "tag"):
+        if len(attrs[name]) > GIT_LIMIT_TEXT:
+            st.error("too_large", idx)
+            return None
+    return attrs
+
+
+def _git_commit_line(st, line, idx):
+    """One `commit` line (the short `commit "message"` form rides the
+    id).  Returns False after a fatal error."""
+    rest = line[len("commit"):].strip()
+    attrs = {"id": "", "tag": "", "type": "NORMAL"}
+    if rest:
+        whole = _GIT_QUOTED_RE.fullmatch(rest)
+        if whole is not None:
+            attrs["id"] = whole.group(1)
+        else:
+            read = _git_attr_values(st, rest, idx)
+            if read is None:
+                return False
+            attrs = read
+    if len(st.commits) >= GIT_LIMIT_COMMITS:
+        st.error("too_large", idx)
+        return False
+    st.commits.append({"branch": st.current, "id": attrs["id"],
+                       "tag": attrs["tag"], "type": attrs["type"],
+                       "merge": False, "merge_from": None,
+                       "merge_branch": None, "line": idx})
+    st.lanes[st.current]["commits"].append(len(st.commits) - 1)
+    return True
+
+
+def _git_branch_line(st, line, idx):
+    """One `branch` line: the name rides the rest of the line, the
+    branch is created and the walk moves onto it.  Returns False after
+    a fatal error."""
+    rest = line[len("branch"):].strip()
+    if not rest:
+        st.error("bad_command", idx)
+        return False
+    if len(rest) > GIT_LIMIT_TEXT:
+        st.error("too_large", idx)
+        return False
+    if rest in st.lanes:
+        st.error("duplicate_branch", idx)
+        return False
+    if len(st.branches) >= GIT_LIMIT_BRANCHES:
+        st.error("too_large", idx)
+        return False
+    fork = None
+    commits = st.lanes[st.current]["commits"]
+    if commits:
+        fork = commits[-1]
+    st.branches.append(rest)
+    st.lanes[rest] = {"fork": fork, "commits": []}
+    st.current = rest
+    return True
+
+
+def _git_checkout_line(st, line, idx, word):
+    """One `checkout` or `switch` line: the walk moves onto the branch
+    (the name rides the rest of the line).  Returns False after a
+    fatal error."""
+    rest = line[len(word):].strip()
+    if not rest:
+        st.error("bad_command", idx)
+        return False
+    if rest not in st.lanes:
+        st.error("unknown_branch", idx)
+        return False
+    st.current = rest
+    return True
+
+
+def _git_merge_line(st, line, idx):
+    """One `merge` line: the merged branch rides the head of the line
+    and the attributes follow it.  Returns False after a fatal
+    error."""
+    rest = line[len("merge"):].strip()
+    attrs_at = _GIT_MERGE_ATTR_RE.search(rest)
+    name = rest[:attrs_at.start()].strip() if attrs_at else rest
+    attr_text = rest[attrs_at.start():].strip() if attrs_at else ""
+    if not name:
+        st.error("bad_command", idx)
+        return False
+    if name not in st.lanes:
+        st.error("unknown_branch", idx)
+        return False
+    if name == st.current:
+        st.error("merge_self", idx)
+        return False
+    attrs = {"id": "", "tag": "", "type": "NORMAL"}
+    if attr_text:
+        read = _git_attr_values(st, attr_text, idx)
+        if read is None:
+            return False
+        attrs = read
+    if len(st.commits) >= GIT_LIMIT_COMMITS:
+        st.error("too_large", idx)
+        return False
+    source = st.lanes[name]["commits"]
+    st.commits.append({"branch": st.current, "id": attrs["id"],
+                       "tag": attrs["tag"], "type": attrs["type"],
+                       "merge": True,
+                       "merge_from": source[-1] if source else None,
+                       "merge_branch": name, "line": idx})
+    st.lanes[st.current]["commits"].append(len(st.commits) - 1)
+    return True
+
+
+def _git_parse(text):
+    """Parse one git history code text under the closed subset.
+
+    Returns the state: the branch names in creation order (`main`
+    rides first), the lanes (the fork commit and the commit indices of
+    every branch), the commits of the shared command order and the
+    closed words.  The fatal error stops the walk; the notices ride.
+    The graph without any commit rides `git_none` at the header line,
+    and the header tail (`gitGraph LR:`) rides the notice while the
+    fixed left-to-right direction stays."""
+    st = _GitParse()
+    st.branches.append("main")
+    st.lanes["main"] = {"fork": None, "commits": []}
+    lines = _normalize_text(text).split("\n")
+    started = False
+    for idx, raw in enumerate(lines, 1):
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("%%"):
+            if line.startswith("%%{"):
+                st.notice("unsupported_syntax", idx)
+            continue
+        if not started:
+            head = line.split(None, 1)[0]
+            if head != "gitGraph":
+                if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
+                        ("flowchart", "graph", "pie", "stateDiagram",
+                         "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
+                         "timeline", "sequenceDiagram", "classDiagram",
+                         "quadrantChart", "journey"):
+                    st.error("unsupported_diagram_type", idx)
+                else:
+                    st.error("missing_header", idx)
+                return st
+            started = True
+            st.header_line = idx
+            if line != "gitGraph":
+                st.notice("unsupported_syntax", idx)
+            continue
+        head = line.split(None, 1)[0]
+        if head.rstrip(":") in GIT_UNSUPPORTED_HEADS:
+            st.notice("unsupported_syntax", idx)
+            continue
+        if head == "commit":
+            if not _git_commit_line(st, line, idx):
+                return st
+            continue
+        if head == "branch":
+            if not _git_branch_line(st, line, idx):
+                return st
+            continue
+        if head in ("checkout", "switch"):
+            if not _git_checkout_line(st, line, idx, head):
+                return st
+            continue
+        if head == "merge":
+            if not _git_merge_line(st, line, idx):
+                return st
+            continue
+        st.error("bad_command", idx)
+        return st
+    if not started:
+        st.error("missing_header", 1)
+        return st
+    if not st.commits:
+        st.error("git_none", st.header_line)
+    return st
+
+
+def _git_layout(st):
+    """The placement of one parsed git history: the label chips ride
+    the left edge and the commits ride the shared column of the
+    command order, so wide texts shift the columns and never leave the
+    canvas.  Returns (label_right, columns, lane_tops, canvas_w,
+    canvas_h)."""
+    margin = float(MERMAID_CANVAS_MARGIN)
+    label_right = margin + \
+        max(_mermaid_text_width([name]) for name in st.branches) + \
+        2.0 * GIT_LABEL_PAD_X
+    halves = []
+    for commit in st.commits:
+        width = 0.0
+        if commit["tag"]:
+            width = max(width, _mermaid_text_width([commit["tag"]])
+                        + 2.0 * GIT_TAG_PAD_X)
+        if commit["id"]:
+            width = max(width, _mermaid_text_width([commit["id"]]))
+        halves.append(width / 2.0)
+    shift = 0.0
+    if halves:
+        probe = [label_right + GIT_COLUMN_GAP + GIT_COLUMN_STEP * i
+                 for i in range(len(st.commits))]
+        left = min(probe - half for probe, half in zip(probe, halves))
+        if left < margin:
+            shift = margin - left
+    base = label_right + GIT_COLUMN_GAP + shift
+    columns = [base + GIT_COLUMN_STEP * i for i in range(len(st.commits))]
+    lane_tops = [margin + GIT_LANE_STEP * i
+                 for i in range(len(st.branches))]
+    right = max(column + half
+                for column, half in zip(columns, halves))
+    right = max(right, columns[-1] + GIT_COMMIT_R)
+    canvas_w = right + margin
+    canvas_h = 2.0 * margin + GIT_LANE_STEP * len(st.branches)
+    return (label_right, columns, lane_tops, canvas_w, canvas_h)
+
+
+def _git_text(text, x, y, anchor, cls):
+    """One text element of the fixed table (the `currentColor`)."""
+    return ('<text class="%s" x="%s" y="%s" text-anchor="%s" '
+            'fill="currentColor" font-size="14">%s</text>'
+            % (cls, _m1(x), _m1(y), anchor, _html_escape(text)))
+
+
+def _git_svg(st, lang):
+    """The deterministic SVG of one parsed git history (the fixed
+    classes `git-lane`, `git-link`, `git-label`, `git-label-name`,
+    `git-commit`, `git-commit-inner`, `git-reverse`, `git-highlight`,
+    `git-tag`, `git-tag-name` and `git-id`).  One lane per branch, the
+    commits ride the shared column of the command order, the lane line
+    joins the first and the last commit of the branch, the fork of a
+    branch and the merge source ride the curves, and the kind shapes
+    (the circle, the circle with the cross, the square, the double
+    circle of a merge) carry the kinds without the color alone."""
+    label_right, columns, lane_tops, canvas_w, canvas_h = _git_layout(st)
+    margin = float(MERMAID_CANVAS_MARGIN)
+    centers = {name: lane_tops[i] + GIT_LANE_STEP / 2.0
+               for i, name in enumerate(st.branches)}
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(canvas_w), _m1(canvas_h), _m1(canvas_w), _m1(canvas_h),
+              _html_escape(_mermaid_aria_word("aria-git", st, lang),
+                           with_quote=True))]
+    # the lane line of one branch joins its first and its last commit
+    for name in st.branches:
+        indices = st.lanes[name]["commits"]
+        if len(indices) >= 2:
+            center = centers[name]
+            out.append('<line class="git-lane" x1="%s" y1="%s" x2="%s" '
+                       'y2="%s" stroke="%s"/>'
+                       % (_m1(columns[indices[0]]), _m1(center),
+                          _m1(columns[indices[-1]]), _m1(center),
+                          _git_branch_color(st.branches.index(name))))
+    # the curves ride the fork of one branch and the merge sources (the
+    # color rides the branch the curve belongs to)
+    for index, commit in enumerate(st.commits):
+        source = None
+        color_index = None
+        if commit["merge"]:
+            source = commit["merge_from"]
+            color_index = st.branches.index(commit["merge_branch"])
+        elif st.lanes[commit["branch"]]["commits"][0] == index and \
+                st.lanes[commit["branch"]]["fork"] is not None:
+            source = st.lanes[commit["branch"]]["fork"]
+            color_index = st.branches.index(commit["branch"])
+        if source is None:
+            continue
+        x1 = columns[source]
+        y1 = centers[st.commits[source]["branch"]]
+        x2 = columns[index]
+        y2 = centers[commit["branch"]]
+        mid = (x1 + x2) / 2.0
+        out.append('<path class="git-link" d="M%s %s C%s %s, %s %s, '
+                   '%s %s" fill="none" stroke="%s"/>'
+                   % (_m1(x1), _m1(y1), _m1(mid), _m1(y1), _m1(mid),
+                      _m1(y2), _m1(x2), _m1(y2),
+                      _git_branch_color(color_index)))
+    # the branch name rides the left edge as the chip of the branch color
+    for index, name in enumerate(st.branches):
+        center = centers[name]
+        out.append('<rect class="git-label" x="%s" y="%s" width="%s" '
+                   'height="%s" rx="%s" fill="none" stroke="%s"/>'
+                   % (_m1(margin),
+                      _m1(center - GIT_LABEL_H / 2.0),
+                      _m1(_mermaid_text_width([name])
+                          + 2.0 * GIT_LABEL_PAD_X), _m1(GIT_LABEL_H),
+                      _m1(6.0), _git_branch_color(index)))
+        out.append(_git_text(name, margin + GIT_LABEL_PAD_X, center + 5.0,
+                             "start", "git-label-name"))
+    # the commits ride the command order; the kind picks the shape
+    for index, commit in enumerate(st.commits):
+        cx = columns[index]
+        cy = centers[commit["branch"]]
+        color = _git_branch_color(st.branches.index(commit["branch"]))
+        if commit["type"] == "HIGHLIGHT":
+            out.append('<rect class="git-highlight" x="%s" y="%s" '
+                       'width="%s" height="%s" fill="%s" '
+                       'stroke="currentColor"/>'
+                       % (_m1(cx - GIT_COMMIT_R), _m1(cy - GIT_COMMIT_R),
+                          _m1(2.0 * GIT_COMMIT_R),
+                          _m1(2.0 * GIT_COMMIT_R), color))
+        else:
+            out.append('<circle class="git-commit" cx="%s" cy="%s" '
+                       'r="%s" fill="%s" stroke="currentColor"/>'
+                       % (_m1(cx), _m1(cy), _m1(GIT_COMMIT_R), color))
+        if commit["type"] == "REVERSE":
+            half = GIT_REVERSE_HALF
+            out.append('<line class="git-reverse" x1="%s" y1="%s" '
+                       'x2="%s" y2="%s" stroke="currentColor"/>'
+                       % (_m1(cx - half), _m1(cy - half),
+                          _m1(cx + half), _m1(cy + half)))
+            out.append('<line class="git-reverse" x1="%s" y1="%s" '
+                       'x2="%s" y2="%s" stroke="currentColor"/>'
+                       % (_m1(cx - half), _m1(cy + half),
+                          _m1(cx + half), _m1(cy - half)))
+        if commit["merge"]:
+            out.append('<circle class="git-commit-inner" cx="%s" cy="%s" '
+                       'r="%s" fill="none" stroke="currentColor"/>'
+                       % (_m1(cx), _m1(cy), _m1(GIT_COMMIT_INNER_R)))
+    # the tag rides the small chip over the commit, the id the text
+    # under it (the commits without them ride no text)
+    for index, commit in enumerate(st.commits):
+        cx = columns[index]
+        top = lane_tops[st.branches.index(commit["branch"])]
+        if commit["tag"]:
+            width = _mermaid_text_width([commit["tag"]]) \
+                + 2.0 * GIT_TAG_PAD_X
+            out.append('<rect class="git-tag" x="%s" y="%s" width="%s" '
+                       'height="%s" rx="%s" fill="none" '
+                       'stroke="currentColor"/>'
+                       % (_m1(cx - width / 2.0), _m1(top), _m1(width),
+                          _m1(GIT_TAG_H), _m1(GIT_TAG_H / 2.0)))
+            out.append(_git_text(commit["tag"], cx, top + GIT_TAG_BASELINE,
+                                 "middle", "git-tag-name"))
+        if commit["id"]:
+            out.append(_git_text(commit["id"], cx,
+                                 centers[commit["branch"]]
+                                 + GIT_ID_BASELINE, "middle", "git-id"))
     out.append("</svg>")
     return "\n".join(out) + "\n"
 
@@ -12513,8 +13045,9 @@ def _run_diagram_command(rest, fmt):
     Exit codes: 0 = drawn without notices, 1 = the closed error or
     notice words rode along (the drawable part still drew), 2 = the
     input is wrong (the file, the block, the output path) — since
-    0.36.0 the class diagram errors ride the 2 as well, and since
-    0.39.0 the user journeys and the quadrant charts do too."""
+    0.36.0 the class diagram errors ride the 2 as well, since
+    0.39.0 the user journeys and the quadrant charts do too, and since
+    0.42.0 the git history diagrams do too."""
     source = None
     block = 1
     out_path = None
@@ -12644,6 +13177,13 @@ def _run_diagram_command(rest, fmt):
             # quadrant counts
             data["points"] = result["points"]
             data["quadrants"] = result["quadrants"]
+        elif "commits" in result:
+            # 0.42.0: the git history carries the commit, the branch,
+            # the merge and the tag counts
+            data["commits"] = result["commits"]
+            data["branches"] = result["branches"]
+            data["merges"] = result["merges"]
+            data["tags"] = result["tags"]
         elif "participants" in result:
             # 0.34.0: the sequence diagram carries the participant and
             # the message counts
@@ -12695,9 +13235,11 @@ def _run_diagram_command(rest, fmt):
     if result["errors"]:
         # 0.36.0: the class diagram errors ride the 2 of the closed
         # words; 0.39.0: the journeys and the quadrant charts do too;
-        # the other diagrams keep the 1
+        # 0.42.0: the git history diagrams do too; the other diagrams
+        # keep the 1
         return 2 if ("classes" in result or "actors" in result
-                     or "quadrants" in result) else 1
+                     or "quadrants" in result
+                     or "commits" in result) else 1
     if result["notices"]:
         return 1
     return 0

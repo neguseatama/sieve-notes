@@ -1,6 +1,6 @@
 # Diagrams: the mermaid and chart fences as SVGs
 
-Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.41.0
+Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.42.0
 reads closed subsets of both and renders them as deterministic inline
 SVGs: the same input always produces the same bytes, the drawing colors
 ride the fixed eight-color cycle and `currentColor` (the stroke, the
@@ -773,6 +773,75 @@ quadrant-4 改善
 案B: [0.8, 0.2]
 ```
 
+## The git history diagrams
+
+A ` ```mermaid ` fence whose header line reads `gitGraph` draws the
+branch and commit history. One lane per branch rides the horizontal
+line of the figure: the `main` rides the top lane and the created
+branches follow in creation order. The branch name rides the left edge
+as the chip of the branch color, and the colors ride the fixed eight
+in creation order (the ninth branch and past ride the gray `#999999`).
+The commits ride the shared column of the command order, left to
+right, evenly spaced. The lane line joins the first and the last
+commit of the branch, the first commit of a created branch rides the
+curve from the fork commit (the last commit of the branch the `branch`
+line was written on), and the merge commit rides the curve from the
+last commit of the merged branch.
+
+The kind of a commit picks its shape, so no kind leans on the color
+alone: the `NORMAL` commit rides the circle, the `REVERSE` commit the
+circle with the cross, the `HIGHLIGHT` commit the square, and the
+`merge` commit the double circle. The `id` of a commit rides the text
+under it, the `tag` rides the small chip over it, and a commit without
+them rides no text (no automatic names are made). The text rides
+`currentColor` and every coordinate carries one decimal.
+
+| Form | Carries |
+| --- | --- |
+| `gitGraph` | the header (the direction is the fixed left to right; a tail like `gitGraph LR:` rides the notice and the graph draws) |
+| `commit` | one commit on the current branch |
+| `commit "メッセージ"` | the short form (the message rides the `id`) |
+| `commit id: "文字" tag: "文字" type: NORMAL\|REVERSE\|HIGHLIGHT` | the attributes (the order rides free, every one may stay out) |
+| `branch 名前` | one branch is created and the walk moves onto it |
+| `checkout 名前` / `switch 名前` | the walk moves onto the branch |
+| `merge 名前` | the branch merges into the current one (the `id:`/`tag:`/`type:` attributes ride it) |
+| `cherry-pick`, `options`, `accTitle:`, `accDescr:`, `%%{ directive` | the notice skips the line and the rest draws |
+
+The first branch is `main`. The `type` word reads the closed set
+`NORMAL`, `REVERSE`, `HIGHLIGHT`.
+
+| Limit | Value |
+| --- | --- |
+| Commits | 200 |
+| Branches | 20 |
+| One branch name, id or tag | 200 characters |
+
+| Error word (no SVG) | When |
+| --- | --- |
+| `git_none` | the graph carries no commit at all |
+| `bad_command` | a line no command of the table reads |
+| `bad_commit` | an attribute form the table cannot carry, or a `type` outside the closed set |
+| `unknown_branch` | a `checkout`/`switch`/`merge` branch that no `branch` created |
+| `duplicate_branch` | the same name created twice with `branch` |
+| `merge_self` | the merge of the branch the walk rides |
+| `too_large` | a count or a text past the limits |
+
+| Notice word (the line skips, the rest draws) | When |
+| --- | --- |
+| `unsupported_syntax` | the `cherry-pick`/`options`/`accTitle:`/`accDescr:` lines, the `%%{ directive` lines and the header tail (`gitGraph LR:`) |
+
+```mermaid
+gitGraph
+  commit id: "初期"
+  branch develop
+  checkout develop
+  commit
+  commit tag: "v0.1"
+  checkout main
+  merge develop
+  commit
+```
+
 ## The words the render reports
 
 A form outside the subset carries a closed word with the 1-based line
@@ -781,8 +850,8 @@ words skip the line (or draw the plainer form the table names) and the
 render continues. The error word table of the flowchart section above
 carries two more words for the mermaid pie (`bad_slice`, `bad_value`);
 the state diagram, the pie, the gantt, the ER, the sequence, the mind
-map, the timeline, the class diagram, the user journey and the
-quadrant chart sections name their own.
+map, the timeline, the class diagram, the user journey, the quadrant
+chart and the git history sections name their own.
 
 The line numbers stay inside the code; `find_mermaid_blocks` and
 `find_chart_blocks` carry the note line of every fence (`start`), so
@@ -818,7 +887,8 @@ one `mermaid_syntax_error` finding per error word and one
 `mermaid_unsupported` finding per notice, each with the note and the
 note line of the code line — the state diagrams, the pie charts, the
 sequence diagrams, the mind maps, the timelines, the class diagrams,
-the user journeys and the quadrant charts ride the same check. `diagnose --checks chart` observes every chart fence:
+the user journeys, the quadrant charts and the git history diagrams
+ride the same check. `diagnose --checks chart` observes every chart fence:
 one `chart_syntax_error` per error word and one `chart_unsupported` per
 notice. The counts and the rows ride the report only when the check
 runs; the other checks and the plain output stay what they are.
@@ -834,7 +904,8 @@ ER diagram, `participants`/`messages` for a sequence diagram,
 `nodes`/`depth` for a mind map, `sections`/`periods`/`events` for a
 timeline, `classes`/`relations` for a class diagram with the
 `markers` count of its relation kinds, `sections`/`tasks`/`actors`
-for a user journey and `points`/`quadrants` for a quadrant chart).
+for a user journey, `points`/`quadrants` for a quadrant chart and
+`commits`/`branches`/`merges`/`tags` for a git history diagram).
 `render_chart(text, lang="ja")` renders one chart code text and returns
 `svg`, `notices`, `errors`, `series` and `points`.
 `find_mermaid_blocks(note_text)` and `find_chart_blocks(note_text)`

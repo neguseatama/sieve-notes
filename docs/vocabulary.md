@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.41.0 are limited to the
+The words that appear in the output of Sieve Notes 0.42.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -1003,3 +1003,44 @@ rides). See `docs/calendar.md`.
   its page (the dated notes plus the due-task note entries after the
   per-day dedupe); `date_pages` counts these pages, and the flagless
   run keeps the previous bytes.
+
+## Git history diagram words (0.42.0, closed sets)
+
+The ` ```mermaid ` git history diagrams (`gitGraph`) draw under a
+closed subset; see `docs/diagrams.md`.
+
+- The git history error words (exactly seven, `GIT_ERROR_WORDS`, no
+  SVG, the exit code 2): `git_none`, `bad_command`, `bad_commit`,
+  `unknown_branch`, `duplicate_branch`, `merge_self`, `too_large`.
+- The git history notice words (exactly one, `GIT_NOTICE_WORDS`, the
+  rest draws): `unsupported_syntax`.
+- The commit type words (exactly three, `GIT_COMMIT_TYPES`):
+  `NORMAL`, `REVERSE`, `HIGHLIGHT`.
+- The heads the git history reader skips with the notice (exactly
+  four, `GIT_UNSUPPORTED_HEADS`): `cherry-pick`, `accTitle`,
+  `accDescr`, `options`.
+- The git history limits (`GIT_LIMIT_COMMITS`, `GIT_LIMIT_BRANCHES`,
+  `GIT_LIMIT_TEXT`): 200 commits, 20 branches, and a branch name, id
+  or tag of up to 200 characters.
+- The branch colors ride the fixed eight in creation order (the chip
+  of the branch, the lane line, the curves and the commit shapes) and
+  the ninth branch and past ride the gray `#999999`; the kind of a
+  commit rides its shape (the circle, the circle with the cross, the
+  square, the double circle of a merge), so nothing leans on the color
+  alone.
+- The `diagram` command answers the `commits`, `branches`, `merges`
+  and `tags` counts of a git history, the error words ride the exit
+  code 2 (the notices keep the exit code 1), and `diagnose --checks
+  mermaid` reports the subset through the same closed kinds.
+- The word that left the mermaid type list when the subset started to
+  draw: `gitGraph` (the list carries exactly eight words now).
+- The fixed human words (Japanese and English, `--lang ja|en`): the
+  `aria-label` of the SVG (`Git の履歴図` / `Git history diagram`).
+- The fixed classes of the SVG: `git-lane`, `git-link`, `git-label`,
+  `git-label-name`, `git-commit`, `git-commit-inner`, `git-reverse`,
+  `git-highlight`, `git-tag`, `git-tag-name` and `git-id`; the SVG
+  carries no marker or `id`, the text rides `currentColor` and every
+  coordinate carries one decimal.
+- The return values of `render_mermaid`: the git history carries the
+  keys `svg`, `notices`, `errors`, `commits`, `branches`, `merges` and
+  `tags`.

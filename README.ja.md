@@ -1,4 +1,4 @@
-# Sieve Notes v0.41.0
+# Sieve Notes v0.42.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -435,7 +435,10 @@ mermaid の円グラフは chart 側の描き方に乗ります。閉じたガ�
 （点数の色は固定の 8 色の赤系から緑系に乗り、人は登場順の色の小円と
 図の下の凡例に乗ります）、閉じた 4 象限図の記法は固定の辺の正方形の
 枠と枠の外の軸の端の名前と 4 象限の隅の名前と 1 色の青の点を描きます
-（y は上向き）。chart の囲みは
+（y は上向き）、閉じた履歴図の記法はブランチごとのレーンとブランチの色の
+札つきの名前と命令の順の列のコミットを描きます（円・×つきの円・四角・
+統合の二重の円が種類を担い、コミットの下に id の文字、上にタグの小さな
+札が乗ります）。chart の囲みは
 自分の記法で棒・折れ線・円を描き（1-2-5 の目盛り・固定の 8 色・凡例）、
 同じ入力は常に同じバイトに描かれ、囲みのコード自身は変わりません。
 `diagram note.md` が 1 つのブロックを標準出力に描き、`--diagrams` が
@@ -526,6 +529,18 @@ quadrant-3 見直し
 quadrant-4 改善
 案A: [0.3, 0.6]
 案B: [0.8, 0.2]
+```
+
+```mermaid
+gitGraph
+  commit id: "初期"
+  branch develop
+  checkout develop
+  commit
+  commit tag: "v0.1"
+  checkout main
+  merge develop
+  commit
 ```
 
 ```chart
