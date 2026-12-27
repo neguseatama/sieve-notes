@@ -1,4 +1,4 @@
-# Sieve Notes v0.38.0
+# Sieve Notes v0.39.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -502,8 +502,14 @@ closed class diagram subset draws the three-band class boxes and the
 relation lines with the hollow triangle, the diamond and the open
 arrowhead markers (the marked side of the inheritance, the
 realization, the composition and the aggregation sits one layer above
-its partner). The
-chart fence draws the bar, the line and the pie charts
+its partner). The closed user journey subset draws the tasks of one
+section band as the face circles of the score (the score colors ride
+the red family to the green family of the fixed eight, the people ride
+the small dots of their first-seen colors and the legend under the
+figure), and the closed quadrant chart subset draws the square frame
+of the fixed side with the axis end names outside, the corner names of
+the four quadrants and the points of the one blue (the y runs upward).
+The chart fence draws the bar, the line and the pie charts
 in its own notation (the 1-2-5 ticks, the fixed eight colors, the
 legend); the same input always renders to the same bytes, and the
 fence itself never changes. `diagram note.md` shows one block on the
@@ -572,6 +578,29 @@ timeline
   title 沿革
   2026 : 設計
   2027 : 実装 : 公開
+```
+
+```mermaid
+journey
+title 一日
+section 朝
+起きる: 3: 私
+食べる: 5: 私, 猫
+section 昼
+働く: 2: 私
+```
+
+```mermaid
+quadrantChart
+title 配置
+x-axis 低 --> 高
+y-axis 下 --> 上
+quadrant-1 拡大
+quadrant-2 宣伝
+quadrant-3 見直し
+quadrant-4 改善
+案A: [0.3, 0.6]
+案B: [0.8, 0.2]
 ```
 
 ```chart

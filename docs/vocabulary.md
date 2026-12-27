@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.38.0 are limited to the
+The words that appear in the output of Sieve Notes 0.39.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -868,3 +868,51 @@ The ` ```mermaid ` class diagrams draw under a closed subset; see
 - The `diagram` command: the JSON form carries the `classes` and the
   `relations` counts, and the error words ride the exit code 2 (the
   notices keep the exit code 1).
+
+## Journey and quadrant chart words (0.39.0, closed sets)
+
+The ` ```mermaid ` user journeys and quadrant charts draw under a
+closed subset; see `docs/diagrams.md`.
+
+- The five score colors of the journey faces (exactly five, all in the
+  fixed eight): `#D55E00` (score 1), `#E69F00` (score 2), `#F0E442`
+  (score 3), `#56B4E9` (score 4), `#009E73` (score 5).
+- The heads the journey reader skips with the notice (exactly two):
+  `accTitle`, `accDescr`.
+- The journey error words (exactly six, no SVG): `missing_header`,
+  `unsupported_diagram_type`, `journey_none`, `bad_task`, `bad_score`,
+  `too_large`.
+- The journey notice words (exactly one, the rest draws):
+  `unsupported_syntax`.
+- The journey limits: 200 tasks, 50 distinct people, and a name of up
+  to 200 characters.
+- The heads the quadrant chart reader skips with the notice (exactly
+  five): `accTitle`, `accDescr`, `classDef`, `class`, `style`.
+- The quadrant chart error words (exactly seven, no SVG):
+  `missing_header`, `unsupported_diagram_type`, `chart_none`,
+  `bad_axis`, `bad_point`, `point_out_of_range`, `too_large`.
+- The quadrant chart notice words (exactly one, the rest draws):
+  `unsupported_syntax`.
+- The quadrant chart limits: 200 points, one name of up to 200
+  characters, and the square frame of the fixed side 280.
+- The type words that left the mermaid type list when the two subsets
+  started to draw (both removed): `journey`, `quadrantChart` (the list
+  carries exactly nine words now).
+- The fixed human words (Japanese and English, `--lang ja|en`): the
+  `aria-label` of the SVG (`ユーザージャーニー` / `User journey` and
+  `4象限図` / `Quadrant chart`; the title follows when the code
+  carries one).
+- The fixed classes of the SVG: the journey rides `journey-section`,
+  `journey-task`, `journey-face`, `journey-eye`, `journey-mouth`,
+  `journey-person` and `journey-legend`; the quadrant chart rides
+  `quadrant-frame`, `quadrant-axis`, `quadrant-name`, `quadrant-point`
+  and `quadrant-label`; neither SVG carries a marker or an `id`, the
+  colors ride `currentColor` and every coordinate carries one decimal.
+- The return values of `render_mermaid`: the journey carries the keys
+  `svg`, `notices`, `errors`, `sections`, `tasks` and `actors`; the
+  quadrant chart carries `svg`, `notices`, `errors`, `points` and
+  `quadrants`.
+- The `diagram` command: the JSON form carries the `sections`, `tasks`
+  and `actors` counts for a journey and the `points` and `quadrants`
+  counts for a quadrant chart, and the error words of both ride the
+  exit code 2 (the notices keep the exit code 1).
