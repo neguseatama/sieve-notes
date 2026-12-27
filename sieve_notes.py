@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.38.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.39.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -185,7 +185,7 @@ from fractions import Fraction
 from math import ceil, cos, floor, isqrt, radians, sin
 from pathlib import Path
 
-__version__ = "0.38.0"
+__version__ = "0.39.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -3434,7 +3434,7 @@ def _self_check():
                     (MERMAID_FINDING_KINDS, 2),
                     (DIAGRAM_INPUT_WORDS, 8),
                     (MERMAID_LANGS, 2),
-                    (MERMAID_DIAGRAM_TYPE_WORDS, 11)):
+                    (MERMAID_DIAGRAM_TYPE_WORDS, 9)):
                 if len(words) != expected or len(set(words)) != expected:
                     return 1, f"vocabulary {words[0]}"
             for word_key, words in MERMAID_WORDS.items():
@@ -3995,7 +3995,7 @@ def _self_check():
                     (MINDMAP_NOTICE_WORDS, 3),
                     (TIMELINE_ERROR_WORDS, 5),
                     (TIMELINE_NOTICE_WORDS, 2),
-                    (MERMAID_DIAGRAM_TYPE_WORDS, 11),
+                    (MERMAID_DIAGRAM_TYPE_WORDS, 9),
                     (MATH_EQUATION_ENVS, 13),
                     (MATH_REFUSED_ENVS, 6)):
                 if len(words) != expected or len(set(words)) != expected:
@@ -4389,6 +4389,95 @@ def _self_check():
             if multi["errors"] or '>1</text>' not in multi["svg"] or \
                     '>*</text>' not in multi["svg"]:
                 return 1, "class multiplicities"
+            # ---- 0.39.0: the user journeys and the quadrant charts
+            # (the closed words, the design values and the score colors)
+            for words, expected in (
+                    (JOURNEY_ERROR_WORDS, 6),
+                    (JOURNEY_NOTICE_WORDS, 1),
+                    (QUADRANT_ERROR_WORDS, 7),
+                    (QUADRANT_NOTICE_WORDS, 1),
+                    (JOURNEY_SCORE_COLORS, 5),
+                    (JOURNEY_UNSUPPORTED_HEADS, 2),
+                    (QUADRANT_UNSUPPORTED_HEADS, 5)):
+                if len(words) != expected or len(set(words)) != expected:
+                    return 1, f"vocabulary {words[0]}"
+            if len(set(JOURNEY_SCORE_COLORS) - set(CHART_COLORS)) or \
+                    len(set(JOURNEY_SCORE_COLORS)) != 5:
+                return 1, "journey score colors"
+            journey_code = ("journey\ntitle 一日\nsection 朝\n"
+                            "起きる: 3: 私\n食べる: 5: 私, 猫\n"
+                            "section 昼\n働く: 2: 私\n")
+            jrn = render_mermaid(journey_code)
+            if jrn["errors"] or jrn["notices"] or \
+                    jrn["sections"] != 2 or jrn["tasks"] != 3 or \
+                    jrn["actors"] != 2:
+                return 1, "journey design counts"
+            jsvg = jrn["svg"]
+            if jsvg != render_mermaid(journey_code)["svg"] or \
+                    "<script" in jsvg or 'id="' in jsvg:
+                return 1, "journey deterministic"
+            if jsvg.count('class="journey-face"') != 3 or \
+                    jsvg.count('class="journey-person"') != 4 or \
+                    jsvg.count('class="journey-legend-dot"') != 2:
+                return 1, "journey design shapes"
+            if 'fill="#F0E442"' not in jsvg or \
+                    'fill="#009E73"' not in jsvg:
+                return 1, "journey score colors ride"
+            if 'aria-label="ユーザージャーニー 一日"' not in jsvg or \
+                    'aria-label="User journey 一日"' not in \
+                    render_mermaid(journey_code, lang="en")["svg"]:
+                return 1, "journey aria"
+            for broken_code, word in (
+                    ("journey\n", "journey_none"),
+                    ("journey\n働く: 9: 私\n", "bad_score"),
+                    ("journey\n働く\n", "bad_task")):
+                failed = render_mermaid(broken_code)
+                if failed["svg"] is not None or \
+                        failed["errors"][0]["word"] != word:
+                    return 1, f"journey {word}"
+            noted = render_mermaid("journey\naccTitle: x\n"
+                                   "section 朝\n起きる: 3: 私\n")
+            if noted["errors"] or noted["tasks"] != 1 or \
+                    [(n["kind"], n["line"])
+                     for n in noted["notices"]] != \
+                    [("unsupported_syntax", 2)]:
+                return 1, "journey notices"
+            quad_code = ("quadrantChart\ntitle 配置\n"
+                         "x-axis 低 --> 高\ny-axis 下 --> 上\n"
+                         "quadrant-1 拡大\nquadrant-2 宣伝\n"
+                         "quadrant-3 見直し\nquadrant-4 改善\n"
+                         "案A: [0.3, 0.6]\n案B: [0.8, 0.2]\n")
+            quad = render_mermaid(quad_code)
+            if quad["errors"] or quad["notices"] or \
+                    quad["points"] != 2 or quad["quadrants"] != 4:
+                return 1, "quadrant design counts"
+            qsvg = quad["svg"]
+            if qsvg != render_mermaid(quad_code)["svg"] or \
+                    "<script" in qsvg or 'id="' in qsvg:
+                return 1, "quadrant deterministic"
+            if qsvg.count('class="quadrant-point"') != 2 or \
+                    'fill="#0072B2"' not in qsvg or \
+                    'aria-label="4象限図 配置"' not in qsvg:
+                return 1, "quadrant shapes"
+            for broken_code, word in (
+                    ("quadrantChart\n", "chart_none"),
+                    ("quadrantChart\nx-axis 低\ny-axis 下\n"
+                     "案: [1.5, 0.2]\n", "point_out_of_range"),
+                    ("quadrantChart\nx-axis 低\ny-axis 下\n"
+                     "案: 0.3\n", "bad_point"),
+                    ("quadrantChart\n案: [0.3, 0.6]\n", "bad_axis")):
+                failed = render_mermaid(broken_code)
+                if failed["svg"] is not None or \
+                        failed["errors"][0]["word"] != word:
+                    return 1, f"quadrant {word}"
+            noted = render_mermaid("quadrantChart\nx-axis 低\n"
+                                   "y-axis 下\nclassDef x\n"
+                                   "案A: [0.3, 0.6]\n")
+            if noted["errors"] or noted["points"] != 1 or \
+                    [(n["kind"], n["line"])
+                     for n in noted["notices"]] != \
+                    [("unsupported_syntax", 4)]:
+                return 1, "quadrant notices"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -6105,10 +6194,9 @@ MERMAID_LINK_STYLES = ("solid", "dotted", "thick")
 # the diagram type words the subset does not carry (the header check;
 # the state diagrams and the pie charts ride their own subsets since
 # 0.30.0, the sequence diagrams, the mind maps and the timelines since
-# 0.34.0)
+# 0.34.0, and the journeys and the quadrant charts since 0.39.0)
 MERMAID_DIAGRAM_TYPE_WORDS = (
-    "journey",
-    "zenuml", "sankey", "xychart", "quadrantChart", "requirementDiagram",
+    "zenuml", "sankey", "xychart", "requirementDiagram",
     "gitGraph", "block-beta", "flowchart-v2", "C4Context", "C4Container",
 )
 MERMAID_ERROR_WORDS = ("missing_header", "bad_direction", "unclosed_label",
@@ -6143,6 +6231,10 @@ MERMAID_WORDS = {
     "aria-mindmap": {"ja": "マインドマップ", "en": "Mind map"},
     "aria-timeline": {"ja": "年表", "en": "Timeline"},
     "aria-class": {"ja": "クラス図", "en": "Class diagram"},
+    # 0.39.0: the two new subsets (the title follows when the code
+    # carries one)
+    "aria-journey": {"ja": "ユーザージャーニー", "en": "User journey"},
+    "aria-quadrant": {"ja": "4象限図", "en": "Quadrant chart"},
     "note": {"ja": "%d 行は描いていません", "en": "%d line(s) are not drawn"},
 }
 MERMAID_LANGS = ("ja", "en")
@@ -6593,8 +6685,8 @@ def _mermaid_parse(text):
             m = _MERMAID_HEADER_RE.match(line)
             if m is None:
                 head = line.split(None, 1)[0]
-                if head in MERMAID_DIAGRAM_TYPE_WORDS or \
-                        head == "classDiagram":
+                if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
+                        ("classDiagram", "journey", "quadrantChart"):
                     st.error("unsupported_diagram_type", idx)
                 else:
                     st.error("missing_header", idx)
@@ -6624,9 +6716,11 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     diagrams (`stateDiagram`, `stateDiagram-v2`) and the pie charts
     (`pie`) ride their own subsets through the same engine, since
     0.31.0 the gantt charts (`gantt`) and the ER diagrams (`erDiagram`)
-    do too, and since 0.34.0 the sequence diagrams (`sequenceDiagram`),
+    do too, since 0.34.0 the sequence diagrams (`sequenceDiagram`),
     the mind maps (`mindmap`) and the timelines (`timeline`) do, and
-    since 0.36.0 the class diagrams (`classDiagram`) do.
+    since 0.36.0 the class diagrams (`classDiagram`) do, and since
+    0.39.0 the user journeys (`journey`) and the quadrant charts
+    (`quadrantChart`) do.
 
     Returns {"svg", "notices", "errors", "nodes", "edges"} for the
     flowcharts and the state diagrams, {"svg", "notices", "errors",
@@ -6637,7 +6731,10 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     diagrams, {"svg", "notices", "errors", "nodes", "depth"} for the
     mind maps and {"svg", "notices", "errors", "sections", "periods",
     "events"} for the timelines and {"svg", "notices", "errors",
-    "classes", "relations", "markers"} for the class diagrams: the
+    "classes", "relations", "markers"} for the class diagrams and
+    {"svg", "notices", "errors", "sections", "tasks", "actors"} for
+    the user journeys and {"svg", "notices", "errors", "points",
+    "quadrants"} for the quadrant charts: the
     `svg` is None when an error word
     stopped the render, `notices` and `errors` carry the closed words
     with the 1-based line inside the code, and the counts ride the keys
@@ -6648,7 +6745,8 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     mind maps and the timelines carry no marker, so the SVG keeps no
     `id`; the class diagrams carry one marker per relation kind in the
     first-use order, so the `markers` key counts them for the
-    per-document numbering)."""
+    per-document numbering; the journeys and the quadrant charts carry
+    no marker, so their SVG keeps no `id`)."""
     if lang not in MERMAID_LANGS:
         raise ValueError("unknown language")
     word, word_line, word_notices = _mermaid_first_word(text)
@@ -6713,6 +6811,22 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
         if not st.errors:
             result["svg"] = _class_svg(st, lang, marker_id)
             result["markers"] = len(st.arrows)
+        return result
+    if word == "journey":
+        st = _journey_parse(text)
+        result = {"svg": None, "notices": st.notices,
+                  "errors": st.errors, "sections": st.section_count,
+                  "tasks": len(st.tasks), "actors": len(st.actors)}
+        if not st.errors:
+            result["svg"] = _journey_svg(st, lang)
+        return result
+    if word == "quadrantChart":
+        st = _quadrant_parse(text)
+        result = {"svg": None, "notices": st.notices,
+                  "errors": st.errors, "points": len(st.points),
+                  "quadrants": sum(1 for name in st.quadrants if name)}
+        if not st.errors:
+            result["svg"] = _quadrant_svg(st, lang)
         return result
     if word not in ("flowchart", "graph"):
         reason = ("unsupported_diagram_type"
@@ -8005,7 +8119,7 @@ def _state_parse(text):
             head = line.split(None, 1)[0]
             if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
                     ("pie", "stateDiagram", "stateDiagram-v2",
-                     "classDiagram"):
+                     "classDiagram", "journey", "quadrantChart"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -8516,7 +8630,7 @@ def _gantt_parse(text):
             head = line.split(None, 1)[0]
             if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
                     ("pie", "stateDiagram", "stateDiagram-v2", "erDiagram",
-                     "classDiagram"):
+                     "classDiagram", "journey", "quadrantChart"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -8942,7 +9056,7 @@ def _er_parse(text):
             head = line.split(None, 1)[0]
             if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
                     ("pie", "stateDiagram", "stateDiagram-v2", "gantt",
-                     "classDiagram"):
+                     "classDiagram", "journey", "quadrantChart"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -9362,7 +9476,8 @@ def _sequence_parse(text):
             if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
                     ("flowchart", "graph", "pie", "stateDiagram",
                      "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
-                     "timeline", "sequenceDiagram", "classDiagram"):
+                     "timeline", "sequenceDiagram", "classDiagram",
+                     "journey", "quadrantChart"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -9628,7 +9743,8 @@ def _mindmap_parse(text):
             if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
                     ("flowchart", "graph", "pie", "stateDiagram",
                      "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
-                     "timeline", "sequenceDiagram", "classDiagram"):
+                     "timeline", "sequenceDiagram", "classDiagram",
+                     "journey", "quadrantChart"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -9764,7 +9880,8 @@ def _timeline_parse(text):
             if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
                     ("flowchart", "graph", "pie", "stateDiagram",
                      "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
-                     "timeline", "sequenceDiagram", "classDiagram"):
+                     "timeline", "sequenceDiagram", "classDiagram",
+                     "journey", "quadrantChart"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -10315,7 +10432,8 @@ def _class_parse(text):
             if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
                     ("flowchart", "graph", "pie", "stateDiagram",
                      "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
-                     "timeline", "sequenceDiagram", "classDiagram"):
+                     "timeline", "sequenceDiagram", "classDiagram",
+                     "journey", "quadrantChart"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -10617,6 +10735,633 @@ def _class_svg(st, lang, marker_id="arrow"):
                                           band + 21.0
                                           + i * CLASS_MEMBER_LINE, member))
         out.append("</g>")
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+# ----------------------- 0.39.0: the user journeys (`journey`) and the
+# quadrant charts (`quadrantChart`) as SVGs
+#
+# Two more closed subsets of the ` ```mermaid ` fence ride the same
+# engine rules as the flowcharts: the `journey` header draws the task
+# faces of one user journey (the section bands stack top to bottom, the
+# tasks of one section ride left to right under their band, the person
+# dots ride under their task) and the `quadrantChart` header draws the
+# square frame with the two axes and the points.  Both keep the fixed
+# width table, `currentColor`, the fixed eight colors, the closed words
+# and the one-decimal coordinates, and neither SVG carries a script, a
+# `foreignObject`, an external reference, a timestamp, randomness or an
+# `id`.
+
+JOURNEY_ERROR_WORDS = ("missing_header", "unsupported_diagram_type",
+                       "journey_none", "bad_task", "bad_score",
+                       "too_large")
+JOURNEY_NOTICE_WORDS = ("unsupported_syntax",)
+JOURNEY_LIMIT_TASKS = 200
+JOURNEY_LIMIT_ACTORS = 50   # the distinct people of one journey
+JOURNEY_LIMIT_TEXT = MERMAID_LIMIT_TEXT     # 200: one name
+# the score colors ride the fixed eight: the score 1 sits at the red
+# family and the score 5 at the green family, the scores 2 and 4 take
+# the orange and the sky blue of the same table (the eight carry no
+# yellow green, so the fourth score takes the nearest light color the
+# table has)
+JOURNEY_SCORE_COLORS = ("#D55E00", "#E69F00", "#F0E442", "#56B4E9",
+                        "#009E73")
+# the heads the subset does not carry (the notice keeps the line
+# number and the rest of the journey draws)
+JOURNEY_UNSUPPORTED_HEADS = ("accTitle", "accDescr")
+JOURNEY_TITLE_H = SEQUENCE_TITLE_H     # 36: the height of one title line
+JOURNEY_SECTION_H = 28.0     # the height of one section band
+JOURNEY_ROW_H = 96.0         # the height of one task row
+JOURNEY_FACE_R = 20.0        # the radius of one face circle
+JOURNEY_EYE_R = 2.2          # the radius of one eye
+JOURNEY_EYE_DX = 7.0         # the eye distance from the face center
+JOURNEY_EYE_DY = 6.0         # the eyes ride above the face center
+JOURNEY_MOUTH_HALF = 9.0     # the mouth half width
+JOURNEY_PERSON_R = 5.0       # the radius of one person dot
+JOURNEY_PERSON_STEP = 14.0   # the room between two person dots
+JOURNEY_COLUMN_GAP = MERMAID_NODE_GAP   # 40: the room between two tasks
+JOURNEY_LEGEND_STEP = MERMAID_TEXT_LINE # 20: the height of one legend row
+# the five mouths (the ends and the control point beside the face
+# center, one kind per score; the score 3 rides the flat line)
+_JOURNEY_MOUTHS = (
+    (-9.0, 13.0, 0.0, 2.0),     # 1: the deep frown
+    (-9.0, 12.0, 0.0, 5.0),     # 2: the slight frown
+    None,                        # 3: the flat line
+    (-9.0, 8.0, 0.0, 14.0),     # 4: the slight smile
+    (-9.0, 7.0, 0.0, 19.0),     # 5: the big smile
+)
+_JOURNEY_SCORE_RE = re.compile(r"[0-9]+")
+
+
+class _JourneyParse:
+    """The mutable state of one journey parse."""
+
+    def __init__(self):
+        self.title = ""
+        self.rows = []    # {"name": text or None, "tasks": [index]}
+        self.tasks = []   # {"name", "score", "people": [text]}
+        self.actors = []  # the names in the first-seen order
+        self.header_line = 1
+        self.section_count = 0
+        self.notices = []
+        self.errors = []
+
+    def notice(self, kind, line):
+        self.notices.append({"kind": kind, "line": line})
+
+    def error(self, word, line):
+        if not self.errors:
+            self.errors.append({"word": word, "line": line})
+
+
+def _journey_actor_color(index):
+    """The color of one person: the fixed eight ride the first-seen
+    order, the ninth person and past ride the gray of the same table."""
+    if index < len(CHART_COLORS):
+        return CHART_COLORS[index]
+    return CHART_COLORS[-1]
+
+
+def _journey_mouth(score, cx, cy):
+    """The fixed `d` text of one mouth (the score picks the kind)."""
+    if score == 3:
+        return "M%s %s L%s %s" % (_m1(cx - JOURNEY_MOUTH_HALF),
+                                  _m1(cy + 9.0),
+                                  _m1(cx + JOURNEY_MOUTH_HALF),
+                                  _m1(cy + 9.0))
+    x, y, qx, qy = _JOURNEY_MOUTHS[score - 1]
+    return "M%s %s Q%s %s %s %s" % (_m1(cx + x), _m1(cy + y),
+                                    _m1(cx + qx), _m1(cy + qy),
+                                    _m1(cx - x), _m1(cy + y))
+
+
+def _journey_task_line(st, line, idx):
+    """One task line: `題: 点数: 人1, 人2` (the colon count stays two,
+    the people ride 0+).  Returns False after a fatal error."""
+    parts = line.split(":")
+    if len(parts) > 3:
+        st.error("bad_task", idx)
+        return False
+    name = parts[0].strip()
+    if not name:
+        st.error("bad_task", idx)
+        return False
+    if len(name) > JOURNEY_LIMIT_TEXT:
+        st.error("too_large", idx)
+        return False
+    score_text = parts[1].strip() if len(parts) > 1 else ""
+    if not score_text:
+        st.error("bad_task", idx)
+        return False
+    if _JOURNEY_SCORE_RE.fullmatch(score_text) is None or \
+            not 1 <= int(score_text) <= 5:
+        st.error("bad_score", idx)
+        return False
+    people_text = parts[2].strip() if len(parts) > 2 else ""
+    people = []
+    if people_text:
+        people = [p.strip() for p in people_text.split(",")]
+        if any(not p for p in people):
+            st.error("bad_task", idx)
+            return False
+        for p in people:
+            if len(p) > JOURNEY_LIMIT_TEXT:
+                st.error("too_large", idx)
+                return False
+    if len(st.tasks) >= JOURNEY_LIMIT_TASKS:
+        st.error("too_large", idx)
+        return False
+    for p in people:
+        if p not in st.actors:
+            st.actors.append(p)
+            if len(st.actors) > JOURNEY_LIMIT_ACTORS:
+                st.error("too_large", idx)
+                return False
+    if not st.rows:
+        st.rows.append({"name": None, "tasks": []})
+    st.rows[-1]["tasks"].append(len(st.tasks))
+    st.tasks.append({"name": name, "score": int(score_text),
+                     "people": people})
+    return True
+
+
+def _journey_parse(text):
+    """Parse one journey code text under the closed subset.
+
+    Returns the state: the title, the rows (each `section` line opens
+    one row over the tasks that follow it, the tasks before the first
+    `section` ride the nameless row), the tasks (the name, the score
+    and the people as written) and the closed words.  The fatal error
+    stops the walk; the notices ride."""
+    st = _JourneyParse()
+    lines = _normalize_text(text).split("\n")
+    started = False
+    for idx, raw in enumerate(lines, 1):
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("%%"):
+            if line.startswith("%%{"):
+                st.notice("unsupported_syntax", idx)
+            continue
+        if not started:
+            if line == "journey":
+                started = True
+                st.header_line = idx
+                continue
+            head = line.split(None, 1)[0]
+            if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
+                    ("flowchart", "graph", "pie", "stateDiagram",
+                     "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
+                     "timeline", "sequenceDiagram", "classDiagram",
+                     "journey", "quadrantChart"):
+                st.error("unsupported_diagram_type", idx)
+            else:
+                st.error("missing_header", idx)
+            return st
+        head = line.split(None, 1)[0]
+        if head.rstrip(":") in JOURNEY_UNSUPPORTED_HEADS:
+            st.notice("unsupported_syntax", idx)
+            continue
+        if head == "title":
+            st.title = line[len("title"):].strip()
+            if len(st.title) > JOURNEY_LIMIT_TEXT:
+                st.error("too_large", idx)
+                return st
+            continue
+        if head == "section":
+            name = line[len("section"):].strip()
+            if not name:
+                st.notice("unsupported_syntax", idx)
+                continue
+            if len(name) > JOURNEY_LIMIT_TEXT:
+                st.error("too_large", idx)
+                return st
+            st.rows.append({"name": name, "tasks": []})
+            st.section_count += 1
+            continue
+        if not _journey_task_line(st, line, idx):
+            return st
+    if not started:
+        st.error("missing_header", 1)
+        return st
+    if not st.tasks:
+        st.error("journey_none", st.header_line)
+    return st
+
+
+def _journey_layout(st):
+    """The placement of one parsed journey: the section bands stack top
+    to bottom, the tasks of one row ride left to right under their
+    band, the legend rides under the last row.  Returns (row_xs,
+    widths, row_tops, canvas_w, canvas_h, legend_top) with one x list
+    per row."""
+    margin = float(MERMAID_CANVAS_MARGIN)
+    widths = []
+    for task in st.tasks:
+        w = 2.0 * JOURNEY_FACE_R
+        w = max(w, float(_mermaid_text_width([task["name"]])))
+        if task["people"]:
+            w = max(w, (len(task["people"]) - 1) * JOURNEY_PERSON_STEP
+                    + 2.0 * JOURNEY_PERSON_R)
+        widths.append(w)
+    row_xs = []
+    row_tops = []
+    row_widths = []
+    top = margin + (JOURNEY_TITLE_H if st.title else 0.0)
+    for row in st.rows:
+        xs = []
+        run = margin
+        prev = None
+        for i in row["tasks"]:
+            if prev is not None:
+                run += widths[prev] + JOURNEY_COLUMN_GAP
+            xs.append(run)
+            prev = i
+        row_xs.append(xs)
+        row_tops.append(top)
+        if xs:
+            row_widths.append(xs[-1] + widths[row["tasks"][-1]] - margin)
+        if row["name"] is not None:
+            top += JOURNEY_SECTION_H
+        top += JOURNEY_ROW_H
+    legend_top = top
+    legend_w = max((float(_mermaid_text_width([name]))
+                    for name in st.actors), default=0.0)
+    row_widths.append(legend_w + 14.0)
+    canvas_w = margin + max(row_widths) + margin
+    canvas_h = legend_top + (JOURNEY_LEGEND_STEP * len(st.actors)
+                             if st.actors else 0.0) + margin
+    return (row_xs, widths, row_tops, canvas_w, canvas_h, legend_top)
+
+
+def _journey_svg(st, lang):
+    """The deterministic SVG of one parsed journey (the fixed classes
+    `journey-section`, `journey-task`, `journey-face`, `journey-eye`,
+    `journey-mouth`, `journey-person` and `journey-legend`; the faces
+    ride the score colors, the person dots the first-seen colors and
+    the legend rows one per person)."""
+    row_xs, widths, row_tops, canvas_w, canvas_h, legend_top = \
+        _journey_layout(st)
+    margin = float(MERMAID_CANVAS_MARGIN)
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(canvas_w), _m1(canvas_h), _m1(canvas_w), _m1(canvas_h),
+              _html_escape(_mermaid_aria_word("aria-journey", st, lang),
+                           with_quote=True))]
+    if st.title:
+        out.append(_mermaid_text_element([st.title], canvas_w / 2.0,
+                                         margin + JOURNEY_TITLE_H / 2.0,
+                                         "diagram-title"))
+    for row, xs, row_top in zip(st.rows, row_xs, row_tops):
+        if row["name"] is not None:
+            out.append('<rect class="journey-section" x="%s" y="%s" '
+                       'width="%s" height="%s" fill="none" '
+                       'stroke="currentColor"/>'
+                       % (_m1(margin), _m1(row_top),
+                          _m1(canvas_w - 2.0 * margin),
+                          _m1(JOURNEY_SECTION_H)))
+            out.append(_mermaid_text_element(
+                [row["name"]], canvas_w / 2.0,
+                row_top + JOURNEY_SECTION_H / 2.0, "journey-section"))
+        tasks_top = row_top + (JOURNEY_SECTION_H
+                               if row["name"] is not None else 0.0)
+        for task_index, x in zip(row["tasks"], xs):
+            task = st.tasks[task_index]
+            cx = x + widths[task_index] / 2.0
+            face_cy = tasks_top + 48.0
+            out.append('<g class="journey-task">')
+            out.append(_mermaid_text_element([task["name"]], cx,
+                                             tasks_top + 10.0))
+            out.append('<circle class="journey-face" cx="%s" cy="%s" '
+                       'r="%s" fill="%s" stroke="currentColor"/>'
+                       % (_m1(cx), _m1(face_cy), _m1(JOURNEY_FACE_R),
+                          JOURNEY_SCORE_COLORS[task["score"] - 1]))
+            for side in (-1.0, 1.0):
+                out.append('<circle class="journey-eye" cx="%s" cy="%s" '
+                           'r="%s" fill="currentColor"/>'
+                           % (_m1(cx + side * JOURNEY_EYE_DX),
+                              _m1(face_cy - JOURNEY_EYE_DY),
+                              _m1(JOURNEY_EYE_R)))
+            out.append('<path class="journey-mouth" d="%s" fill="none" '
+                       'stroke="currentColor"/>'
+                       % _journey_mouth(task["score"], cx, face_cy))
+            count = len(task["people"])
+            for i, person in enumerate(task["people"]):
+                px = cx + (i - (count - 1) / 2.0) * JOURNEY_PERSON_STEP
+                out.append('<circle class="journey-person" cx="%s" '
+                           'cy="%s" r="%s" fill="%s" '
+                           'stroke="currentColor"/>'
+                           % (_m1(px), _m1(tasks_top + 82.0),
+                              _m1(JOURNEY_PERSON_R),
+                              _journey_actor_color(
+                                  st.actors.index(person))))
+            out.append("</g>")
+    if st.actors:
+        out.append('<g class="journey-legend">')
+        for i, name in enumerate(st.actors):
+            row_y = legend_top + i * JOURNEY_LEGEND_STEP
+            out.append('<circle class="journey-legend-dot" cx="%s" '
+                       'cy="%s" r="%s" fill="%s" '
+                       'stroke="currentColor"/>'
+                       % (_m1(margin + 5.0), _m1(row_y + 10.0),
+                          _m1(JOURNEY_PERSON_R),
+                          _journey_actor_color(i)))
+            out.append('<text class="journey-legend" x="%s" y="%s" '
+                       'text-anchor="start" fill="currentColor" '
+                       'font-size="14">%s</text>'
+                       % (_m1(margin + 14.0), _m1(row_y + 15.0),
+                          _html_escape(name)))
+        out.append("</g>")
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+QUADRANT_ERROR_WORDS = ("missing_header", "unsupported_diagram_type",
+                        "chart_none", "bad_axis", "bad_point",
+                        "point_out_of_range", "too_large")
+QUADRANT_NOTICE_WORDS = ("unsupported_syntax",)
+QUADRANT_LIMIT_POINTS = 200
+QUADRANT_LIMIT_TEXT = MERMAID_LIMIT_TEXT     # 200: one name
+# the heads the subset does not carry (the notice keeps the line
+# number and the rest of the chart draws)
+QUADRANT_UNSUPPORTED_HEADS = ("accTitle", "accDescr", "classDef",
+                              "class", "style")
+QUADRANT_SIZE = 280.0        # the fixed side of the square frame
+QUADRANT_POINT_R = 6.0       # the radius of one point circle
+QUADRANT_POINT_COLOR = "#0072B2"
+QUADRANT_LABEL_PAD = 4.0     # the room between the dot and its name
+QUADRANT_LABEL_H = 24.0      # the height of one axis label row
+QUADRANT_TITLE_H = SEQUENCE_TITLE_H     # 36: the height of one title line
+_QUADRANT_NUMBER_RE = re.compile(r"-?[0-9]+(?:\.[0-9]+)?")
+_QUADRANT_POINT_RE = re.compile(
+    r"\[\s*(-?[0-9]+(?:\.[0-9]+)?)\s*,\s*(-?[0-9]+(?:\.[0-9]+)?)\s*\]")
+
+
+class _QuadrantParse:
+    """The mutable state of one quadrant chart parse."""
+
+    def __init__(self):
+        self.title = ""
+        self.x_left = None      # None until the x-axis line comes
+        self.x_right = ""
+        self.y_bottom = None
+        self.y_top = ""
+        self.quadrants = ["", "", "", ""]   # the names of quadrant-1..4
+        self.points = []        # {"name", "x", "y"}
+        self.header_line = 1
+        self.notices = []
+        self.errors = []
+
+    def notice(self, kind, line):
+        self.notices.append({"kind": kind, "line": line})
+
+    def error(self, word, line):
+        if not self.errors:
+            self.errors.append({"word": word, "line": line})
+
+
+def _quadrant_axis_line(st, line, idx, head):
+    """One axis line: `x-axis 左 --> 右` (the right end rides alone and
+    the last line wins).  Returns False after a fatal error."""
+    rest = line[len(head):].strip()
+    if not rest:
+        st.error("bad_axis", idx)
+        return False
+    parts = rest.split("-->")
+    if len(parts) > 2:
+        st.error("bad_axis", idx)
+        return False
+    left = parts[0].strip()
+    right = parts[1].strip() if len(parts) > 1 else ""
+    if not left:
+        st.error("bad_axis", idx)
+        return False
+    if len(left) > QUADRANT_LIMIT_TEXT or \
+            len(right) > QUADRANT_LIMIT_TEXT:
+        st.error("too_large", idx)
+        return False
+    if head == "x-axis":
+        st.x_left, st.x_right = left, right
+    else:
+        st.y_bottom, st.y_top = left, right
+    return True
+
+
+def _quadrant_point_line(st, line, idx):
+    """One point line: `名前: [x, y]` (the `::` style suffix rides the
+    notice and the point draws plain).  Returns False after a fatal
+    error."""
+    parts = line.split(":", 1)
+    if len(parts) < 2:
+        st.error("bad_point", idx)
+        return False
+    name = parts[0].strip()
+    if not name:
+        st.error("bad_point", idx)
+        return False
+    if len(name) > QUADRANT_LIMIT_TEXT:
+        st.error("too_large", idx)
+        return False
+    rest = parts[1].strip()
+    if "::" in rest:
+        st.notice("unsupported_syntax", idx)
+        rest = rest.split("::", 1)[0].strip()
+    m = _QUADRANT_POINT_RE.fullmatch(rest)
+    if m is None:
+        st.error("bad_point", idx)
+        return False
+    x = float(m.group(1))
+    y = float(m.group(2))
+    if not 0.0 <= x <= 1.0 or not 0.0 <= y <= 1.0:
+        st.error("point_out_of_range", idx)
+        return False
+    if len(st.points) >= QUADRANT_LIMIT_POINTS:
+        st.error("too_large", idx)
+        return False
+    st.points.append({"name": name, "x": x, "y": y})
+    return True
+
+
+def _quadrant_parse(text):
+    """Parse one quadrant chart code text under the closed subset.
+
+    Returns the state: the title, the two axes (the left and the bottom
+    end stay None until their line comes, the last line wins), the
+    quadrant names, the points and the closed words.  The fatal error
+    stops the walk; the notices ride.  The points none error rides
+    before the axis error, so the bare header reads `chart_none`."""
+    st = _QuadrantParse()
+    lines = _normalize_text(text).split("\n")
+    started = False
+    for idx, raw in enumerate(lines, 1):
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("%%"):
+            if line.startswith("%%{"):
+                st.notice("unsupported_syntax", idx)
+            continue
+        if not started:
+            if line == "quadrantChart":
+                started = True
+                st.header_line = idx
+                continue
+            head = line.split(None, 1)[0]
+            if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
+                    ("flowchart", "graph", "pie", "stateDiagram",
+                     "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
+                     "timeline", "sequenceDiagram", "classDiagram",
+                     "journey", "quadrantChart"):
+                st.error("unsupported_diagram_type", idx)
+            else:
+                st.error("missing_header", idx)
+            return st
+        head = line.split(None, 1)[0]
+        if head.rstrip(":") in QUADRANT_UNSUPPORTED_HEADS:
+            st.notice("unsupported_syntax", idx)
+            continue
+        if head == "title":
+            st.title = line[len("title"):].strip()
+            if len(st.title) > QUADRANT_LIMIT_TEXT:
+                st.error("too_large", idx)
+                return st
+            continue
+        if head in ("x-axis", "y-axis"):
+            if not _quadrant_axis_line(st, line, idx, head):
+                return st
+            continue
+        if head.startswith("quadrant-"):
+            tail = head[len("quadrant-"):]
+            if tail in ("1", "2", "3", "4"):
+                name = line[len(head):].strip()
+                if len(name) > QUADRANT_LIMIT_TEXT:
+                    st.error("too_large", idx)
+                    return st
+                st.quadrants[int(tail) - 1] = name
+                continue
+            st.notice("unsupported_syntax", idx)
+            continue
+        if not _quadrant_point_line(st, line, idx):
+            return st
+    if not started:
+        st.error("missing_header", 1)
+        return st
+    if not st.points:
+        st.error("chart_none", st.header_line)
+        return st
+    if st.x_left is None or st.y_bottom is None:
+        st.error("bad_axis", st.header_line)
+    return st
+
+
+def _quadrant_layout(st):
+    """The placement of one parsed quadrant chart: the square frame
+    rides the fixed side, the axis end names ride outside the frame and
+    the title rides over them.  Returns (frame_left, frame_top,
+    canvas_w, canvas_h)."""
+    margin = float(MERMAID_CANVAS_MARGIN)
+    left_w = float(_mermaid_text_width([st.x_left])) if st.x_left else 0.0
+    right_w = float(_mermaid_text_width([st.x_right])) if st.x_right \
+        else 0.0
+    frame_left = margin + left_w + 8.0
+    canvas_w = frame_left + QUADRANT_SIZE + 8.0 + right_w + margin
+    frame_top = margin + (QUADRANT_TITLE_H if st.title else 0.0) \
+        + (QUADRANT_LABEL_H if st.y_top else 0.0)
+    canvas_h = frame_top + QUADRANT_SIZE \
+        + (QUADRANT_LABEL_H if st.y_bottom else 0.0) + margin
+    return (frame_left, frame_top, canvas_w, canvas_h)
+
+
+def _quadrant_side_text(text, x, y, anchor, cls="quadrant-axis"):
+    """One axis end or corner name (the fixed font, `currentColor`)."""
+    return ('<text class="%s" x="%s" y="%s" text-anchor="%s" '
+            'fill="currentColor" font-size="14">%s</text>'
+            % (cls, _m1(x), _m1(y), anchor, _html_escape(text)))
+
+
+def _quadrant_label(name, cx, cy, frame_left, frame_right):
+    """The name of one point beside its dot: the name rides right of
+    the dot while it stays inside the frame, then left of the dot, and
+    the right side stays when neither side carries it."""
+    width = float(_mermaid_text_width([name]))
+    right_x = cx + QUADRANT_POINT_R + QUADRANT_LABEL_PAD
+    left_x = cx - QUADRANT_POINT_R - QUADRANT_LABEL_PAD
+    if right_x + width <= frame_right or left_x - width < frame_left:
+        return _quadrant_side_text(name, right_x, cy + 5.0, "start",
+                                   "quadrant-label")
+    return _quadrant_side_text(name, left_x, cy + 5.0, "end",
+                               "quadrant-label")
+
+
+def _quadrant_svg(st, lang):
+    """The deterministic SVG of one parsed quadrant chart (the fixed
+    classes `quadrant-frame`, `quadrant-axis`, `quadrant-name`,
+    `quadrant-point` and `quadrant-label`; the frame rides the fixed
+    side, the cross splits it into the four quadrants, the y rides
+    flipped and the points ride the one blue)."""
+    frame_left, frame_top, canvas_w, canvas_h = _quadrant_layout(st)
+    margin = float(MERMAID_CANVAS_MARGIN)
+    size = QUADRANT_SIZE
+    frame_right = frame_left + size
+    frame_bottom = frame_top + size
+    mid_x = frame_left + size / 2.0
+    mid_y = frame_top + size / 2.0
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(canvas_w), _m1(canvas_h), _m1(canvas_w), _m1(canvas_h),
+              _html_escape(_mermaid_aria_word("aria-quadrant", st, lang),
+                           with_quote=True))]
+    if st.title:
+        out.append(_mermaid_text_element([st.title], canvas_w / 2.0,
+                                         margin + QUADRANT_TITLE_H / 2.0,
+                                         "diagram-title"))
+    out.append('<rect class="quadrant-frame" x="%s" y="%s" width="%s" '
+               'height="%s" fill="none" stroke="currentColor"/>'
+               % (_m1(frame_left), _m1(frame_top), _m1(size), _m1(size)))
+    out.append('<line class="quadrant-axis" x1="%s" y1="%s" x2="%s" '
+               'y2="%s" stroke="currentColor"/>'
+               % (_m1(mid_x), _m1(frame_top), _m1(mid_x),
+                  _m1(frame_bottom)))
+    out.append('<line class="quadrant-axis" x1="%s" y1="%s" x2="%s" '
+               'y2="%s" stroke="currentColor"/>'
+               % (_m1(frame_left), _m1(mid_y), _m1(frame_right),
+                  _m1(mid_y)))
+    # the axis end names ride outside the frame
+    if st.x_left:
+        out.append(_quadrant_side_text(st.x_left, frame_left - 8.0,
+                                       mid_y + 5.0, "end"))
+    if st.x_right:
+        out.append(_quadrant_side_text(st.x_right, frame_right + 8.0,
+                                       mid_y + 5.0, "start"))
+    if st.y_top:
+        out.append(_quadrant_side_text(st.y_top, mid_x,
+                                       frame_top - 10.0, "middle"))
+    if st.y_bottom:
+        out.append(_quadrant_side_text(st.y_bottom, mid_x,
+                                       frame_bottom + 18.0, "middle"))
+    # the quadrant names ride the corners (1 = top right, 2 = top left,
+    # 3 = bottom left, 4 = bottom right)
+    corners = ((frame_right - 8.0, frame_top + 18.0, "end"),
+               (frame_left + 8.0, frame_top + 18.0, "start"),
+               (frame_left + 8.0, frame_bottom - 8.0, "start"),
+               (frame_right - 8.0, frame_bottom - 8.0, "end"))
+    for name, (x, y, anchor) in zip(st.quadrants, corners):
+        if name:
+            out.append(_quadrant_side_text(name, x, y, anchor,
+                                           "quadrant-name"))
+    for point in st.points:
+        cx = frame_left + point["x"] * size
+        cy = frame_bottom - point["y"] * size
+        out.append('<circle class="quadrant-point" cx="%s" cy="%s" '
+                   'r="%s" fill="%s" stroke="currentColor"/>'
+                   % (_m1(cx), _m1(cy), _m1(QUADRANT_POINT_R),
+                      QUADRANT_POINT_COLOR))
+        out.append(_quadrant_label(point["name"], cx, cy, frame_left,
+                                   frame_right))
     out.append("</svg>")
     return "\n".join(out) + "\n"
 
@@ -11510,7 +12255,8 @@ def _run_diagram_command(rest, fmt):
     Exit codes: 0 = drawn without notices, 1 = the closed error or
     notice words rode along (the drawable part still drew), 2 = the
     input is wrong (the file, the block, the output path) — since
-    0.36.0 the class diagram errors ride the 2 as well."""
+    0.36.0 the class diagram errors ride the 2 as well, and since
+    0.39.0 the user journeys and the quadrant charts do too."""
     source = None
     block = 1
     out_path = None
@@ -11629,6 +12375,17 @@ def _run_diagram_command(rest, fmt):
             # relation counts
             data["classes"] = result["classes"]
             data["relations"] = result["relations"]
+        elif "actors" in result:
+            # 0.39.0: the user journey carries the section, task and
+            # actor counts
+            data["sections"] = result["sections"]
+            data["tasks"] = result["tasks"]
+            data["actors"] = result["actors"]
+        elif "quadrants" in result:
+            # 0.39.0: the quadrant chart carries the point and the
+            # quadrant counts
+            data["points"] = result["points"]
+            data["quadrants"] = result["quadrants"]
         elif "participants" in result:
             # 0.34.0: the sequence diagram carries the participant and
             # the message counts
@@ -11679,8 +12436,10 @@ def _run_diagram_command(rest, fmt):
         _write_out(("\n".join(lines) + "\n").encode("utf-8"))
     if result["errors"]:
         # 0.36.0: the class diagram errors ride the 2 of the closed
-        # words; the other diagrams keep the 1
-        return 2 if "classes" in result else 1
+        # words; 0.39.0: the journeys and the quadrant charts do too;
+        # the other diagrams keep the 1
+        return 2 if ("classes" in result or "actors" in result
+                     or "quadrants" in result) else 1
     if result["notices"]:
         return 1
     return 0
