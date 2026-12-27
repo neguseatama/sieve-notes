@@ -1,3 +1,12 @@
+## [0.41.0] - 2026-12-27
+
+### Added
+
+- The `tasks` command gains `--due-month YYYY-MM`: the due of one task line reads the first `📅 YYYY-MM-DD` or `due:: YYYY-MM-DD` form (the completion `✅` and the other emoji marks ride unread), and the result counts the month's due tasks by the task kind beside `bad_due` (the due forms whose date is not a real calendar day); the task text and the date text ride no output.
+- The `calendar` command gains `--tasks`: the due tasks of the month ride the grid beside the dated notes (the counts stay separate) — the svg draws one small square of `#D55E00` and the count at the bottom left of every day with due tasks, the md appends ` [T:M]` to the cell, the json gains `tasks`/`tasks_open`/`tasks_done`/`tasks_other` and `tasks_total`, and the html lists the notes with due tasks after the dated notes.
+- `export-site --date-pages --calendar` gains `--calendar-tasks`: the month pages carry the same marks and the due-task note links under the day headings, and a month that carries due tasks without dated notes gains its month page.
+- The task due rides the docs: the due sections of `docs/calendar.md` and `docs/export-site.md`, the task due section of `docs/vocabulary.md`, and the due mark example of both READMEs.
+
 ## [0.40.0] - 2026-12-27
 
 ### Added

@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.40.0: the ` ```mermaid ` fence carries a
+"""Tests for Sieve Notes 0.41.0: the ` ```mermaid ` fence carries a
 closed flowchart subset that renders to a deterministic inline SVG
 (the fixed width table, the layered placement, the fixed classes), the
 `diagram` command reads one block, the exports replace the fence with
@@ -365,7 +365,7 @@ class T28_03_Errors(TempVaultTest):
         self.assertEqual(result["errors"], [])
         self.assertEqual(result["participants"], 2)
         self.assertEqual(result["messages"], 1)
-        # 0.40.0: the journey draws now, so another known type
+        # 0.41.0: the journey draws now, so another known type
         # word rides the refusal instead
         still = render_mermaid("gitGraph\n")
         self.assertEqual(still["svg"], None)

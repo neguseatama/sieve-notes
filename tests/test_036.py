@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.40.0: the ```mermaid fence draws the class
+"""Tests for Sieve Notes 0.41.0: the ```mermaid fence draws the class
 diagrams (`classDiagram`) through the same engine as the other subsets:
 the three-band boxes (the stereotype band over the name, the attribute
 band and the method band), the eight relation tokens of the closed set
@@ -206,7 +206,7 @@ class T36_01_ClassNotation(unittest.TestCase):
 
     def test_the_type_word_leaves_the_list(self):
         self.assertNotIn("classDiagram", MERMAID_DIAGRAM_TYPE_WORDS)
-        # 0.40.0: the journey and the quadrant chart draw now, so the
+        # 0.41.0: the journey and the quadrant chart draw now, so the
         # two type words leave the list the same way
         self.assertNotIn("journey", MERMAID_DIAGRAM_TYPE_WORDS)
         self.assertNotIn("quadrantChart", MERMAID_DIAGRAM_TYPE_WORDS)
@@ -813,7 +813,7 @@ class T36_11_Surface(unittest.TestCase):
     def test_the_version(self):
         code, text = run_cli(["--version"])
         self.assertEqual(code, 0)
-        self.assertEqual(text, "sieve-notes 0.40.0\n")
+        self.assertEqual(text, "sieve-notes 0.41.0\n")
 
     def test_the_self_check(self):
         code, text = run_cli(["--self-check"])

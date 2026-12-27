@@ -1,4 +1,4 @@
-# Sieve Notes v0.40.0
+# Sieve Notes v0.41.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -79,6 +79,12 @@ selection of notes:
     seven-column grid (the day carries its note count; the note names
     ride no output; `docs/calendar.md`), and `export-site --date-pages
     --calendar` embeds the same grid at the head of every month page.
+    The `tasks` command gains `--due-month YYYY-MM` (the first
+    `📅 YYYY-MM-DD` or `due:: YYYY-MM-DD` of a task line rides the
+    month's due counts, the task text rides nowhere), `calendar --tasks`
+    overlays the due tasks on the grid (one small square and the count
+    at the bottom left of the day), and `export-site --calendar-tasks`
+    carries the same marks and the due-note links to the month pages.
     Every export hides an inline `%%…%%` comment, `--footnotes render` draws
     the `[^id]` footnotes (`docs/footnotes.md`), `export-html` reports
     the same `embeds` counts as `export_vault`, and the math notation
@@ -323,19 +329,21 @@ and the note names ride no output; `--format svg` draws the same grid
 as an inline SVG, and `--format html` links every day's notes:
 
 ```console
-$ sieve-notes calendar ./vault --month 2026-12 --format md
+$ sieve-notes calendar ./vault --month 2026-12 --tasks --format md
 | 月 | 火 | 水 | 木 | 金 | 土 | 日 |
 | --- | --- | --- | --- | --- | --- | --- |
-|  | 1 | 2 | 3 (2) | 4 | 5 | 6 |
+|  | 1 | 2 | 3 (2) [T:1] | 4 | 5 | 6 |
 | 7 | 8 | 9 | 10 | 11 | 12 | 13 |
 | 14 | 15 | 16 | 17 | 18 | 19 | 20 |
 | 21 | 22 | 23 | 24 | 25 | 26 | 27 |
 | 28 | 29 | 30 | 31 |  |  |  |
 ```
 
-(a vault with two notes dated 2026-12-03: `--week-start sun` rotates
-the Sunday to the head, and `export-site --date-pages --calendar`
-embeds the same grid at the head of every month page)
+(a vault with two notes dated 2026-12-03 and one open task due that
+day: the `[T:1]` cell rides the due count beside the note count,
+`--week-start sun` rotates the Sunday to the head, and
+`export-site --date-pages --calendar --calendar-tasks` embeds the same
+grid at the head of every month page)
 
 ```console
 $ sieve-notes plan ./vault --rules rules.txt
@@ -933,8 +941,11 @@ orphan => lonely
   `unreferenced_attachment` with `--checks attachments` and
   `duplicate_note_content` with `--checks duplicates`; several check
   values can be comma-joined).
-- `sieve-notes tasks PATH [--format text|json]` — the task items of a
-  vault (counts only by default; the task text is never emitted).
+- `sieve-notes tasks PATH [--due-month YYYY-MM] [--format text|json]` —
+  the task items of a vault (counts only by default; the task text is
+  never emitted; `--due-month` adds the month's due counts, the due of
+  one task line reading the first `📅 YYYY-MM-DD` or
+  `due:: YYYY-MM-DD` of the line).
 - `sieve-notes export-html PATH NOTE --out DIR [--on-exists error|overwrite|alias]
   [--lang CODE] [--include-frontmatter] [--aliases] [--format text|json]` — one
   self-contained HTML file per note call (no scripts, no external
@@ -948,12 +959,13 @@ orphan => lonely
   `X.html` per `X.md`, a `sitemap.html`, and a copy of every referenced
   attachment; the original `.md` files are never touched).
 - `sieve-notes calendar PATH --month YYYY-MM [--week-start mon|sun]
-  [--format svg|md|html|json] [-o FILE] [--lang ja|en|auto]
+  [--format svg|md|html|json] [-o FILE] [--lang ja|en|auto] [--tasks]
   [--aliases] [--include-hidden-dirs]` — draws one month of the dated
   notes as a seven-column grid (the frontmatter `date`, else a
   `YYYY-MM-DD` file name; each day carries its note count and the note
-  names ride no output; `-o` writes one new file, without it the grid
-  prints; `docs/calendar.md`).
+  names ride no output; `--tasks` overlays the due tasks of the month;
+  `-o` writes one new file, without it the grid prints;
+  `docs/calendar.md`).
 - `sieve-notes --self-check` — verifies the bundled small sample
   (exit codes 0 / 1 / 2).
 

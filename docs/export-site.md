@@ -16,7 +16,8 @@ sieve_notes.py export-site VAULT OUT_DIR
                           [--no-attachments]
                           [--math raw|mathml] [--toc]
                           [--embeds keep|expand] [--aliases] [--tag-pages]
-                          [--date-pages [--calendar]] [--theme default|dark|print]
+                          [--date-pages [--calendar [--calendar-tasks]]]
+                          [--theme default|dark|print]
                           [--footnotes raw|render]
                           [--highlight none|syntax]
                           [--backlinks] [--local-graph [--depth N]]
@@ -264,6 +265,17 @@ list below the grid (`#d-DD`). The day headings of the list carry the
 (`<h2 id="YYYY-MM-DD"><a id="d-DD"></a>YYYY-MM-DD</h2>`), so the note
 date navs keep pointing at the same fragments. Without `--calendar` the
 month pages keep their previous bytes.
+
+With `--calendar-tasks` (together with `--date-pages --calendar`; in
+any other combination the word is refused with `invalid_option` and
+nothing is written), the grid marks every day with due tasks the way
+`calendar --tasks` does (see `docs/calendar.md`), the day sections list
+the notes with due tasks after the dated notes (a note that rides both
+lists stays one link), and a month that carries due tasks without
+dated notes gains its month page. The index count of a month rides the
+entries of its page: the dated notes plus the due-task note entries
+after the per-day dedupe. Without `--calendar-tasks` the month pages
+keep their previous bytes.
 
 The return value gains `date_pages` (the number of the month pages
 without `dates/index.html`), and the manifest covers the date pages like
