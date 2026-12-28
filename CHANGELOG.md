@@ -1,3 +1,11 @@
+## [0.43.0] - 2026-12-28
+
+### Added
+
+- The `calendar` command gains `--year YYYY` (1900 through 2999, exclusive with `--month`): the dated notes of one year draw as one grid in `svg`, `md` and `json` — the columns are the weeks, the rows are the seven weekdays, and every day carries one circle whose size carries the note count (the small dot for an empty day, the radius 3 to 6 circles of the one blue for the counted days), the month names ride above the columns of their first days, the weekday names ride the left rail, and a year without dated notes draws the empty grid.
+- `export-site --date-pages --calendar` lays the same year grid per year of the dated notes above the month list of `dates/index.html` (the newest year first under a `<h2>` heading), and the circle of every counted day links at that day's heading of its month page (`YYYY-MM.html#d-DD`).
+- The year grid rides the docs: the year section of `docs/calendar.md`, the year grid words of `docs/vocabulary.md`, the dates index section of `docs/export-site.md`, and the year example of both READMEs.
+
 ## [0.42.0] - 2026-12-28
 
 ### Added

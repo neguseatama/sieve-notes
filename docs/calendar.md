@@ -1,4 +1,4 @@
-# The monthly calendar (`calendar`)
+# The calendar (`calendar`)
 
 `calendar PATH --month YYYY-MM` counts the dated notes of one month and
 draws the month grid. The date of a note follows the same rule the date
@@ -18,6 +18,10 @@ sieve_notes.py calendar PATH --month YYYY-MM [--week-start mon|sun]
                      [--lang ja|en|auto] [--tasks] [--aliases]
                      [--include-hidden-dirs]
 ```
+
+`calendar PATH --year YYYY` draws the whole year at once (see the year
+grid below); `--month` and `--year` are exclusive, and the year takes
+`svg`, `md` and `json`.
 
 Defaults: `--week-start mon`, `--format svg`, `--lang auto`. The
 weekday names ride `月 火 水 木 金 土 日` (`Mon` `Tue` `Wed` `Thu` `Fri`
@@ -113,6 +117,87 @@ due tasks under the day headings; a month that carries due tasks
 without dated notes gains its month page too. See
 `docs/export-site.md`.
 
+## The year grid
+
+`calendar PATH --year YYYY` draws one year as one grid (the year must
+name a real year, 1900 through 2999): the columns are the weeks (the
+week of January 1 through the week of December 31, under the week
+start), the rows are the seven weekdays, and every day of the year
+carries one circle whose size carries the note count — a day without
+notes carries the small dot, one note the radius-3 circle, two or three
+notes the radius-4 circle, four to six notes the radius-5 circle, and
+seven notes and past the radius-6 circle, all in the one blue
+`#0072B2` (the size carries the count, never the shade). The days
+outside the year stay empty, the month names ride above the columns of
+their first days, and the weekday names ride the left rail (`月` `水`
+`金` with the Monday week start, `日` `火` `木` `土` with the Sunday
+start). The note names ride no output, and a year without dated notes
+draws the empty grid (exit code 0, `total` 0):
+
+```console
+$ sieve-notes calendar ./vault --year 2026 --format md
+| 月 | ノート数 | 日付のある日の数 |
+| --- | --- | --- |
+| 2026-01 | 0 | 0 |
+| 2026-02 | 0 | 0 |
+...
+| 2026-11 | 1 | 1 |
+| 2026-12 | 2 | 1 |
+| 合計 | 3 | 2 |
+```
+
+(the same vault as the month grid above: two notes on 2026-12-03 and
+one on 2026-11-30 — the svg carries the 53 week columns with the two
+blue circles of the sizes 3 and 4, and the json carries the counts of
+the twelve months beside the dated days)
+
+```json
+{
+  "days": [
+    {
+      "count": 1,
+      "date": "2026-11-30"
+    },
+    {
+      "count": 2,
+      "date": "2026-12-03"
+    }
+  ],
+  "months": [
+    {
+      "days": 0,
+      "month": 1,
+      "total": 0
+    },
+    ...
+    {
+      "days": 1,
+      "month": 11,
+      "total": 1
+    },
+    {
+      "days": 1,
+      "month": 12,
+      "total": 2
+    }
+  ],
+  "total": 3,
+  "week_start": "mon",
+  "weeks": 53,
+  "year": 2026
+}
+```
+
+(the json keeps one `{"month": M, "total": N, "days": D}` item per
+month of the year; `days` carries one `{"date": "YYYY-MM-DD",
+"count": N}` item per day with notes, the zero days stay out, and
+`weeks` is the number of the week columns)
+
+The year rides `export-site` too: with `--date-pages --calendar` the
+dates index carries one year grid per year of the dated notes above the
+month list, and every counted day links at that day's heading of its
+month page. See `docs/export-site.md`.
+
 ## Errors and exit codes
 
 Every refusal rides the exit code 2 and writes nothing:
@@ -120,10 +205,11 @@ Every refusal rides the exit code 2 and writes nothing:
 | Word | When |
 |---|---|
 | `bad_month` | `--month` outside `YYYY-MM`, or a month that does not exist (`2026-13`) |
+| `bad_year` | `--year` that is not a 4-digit number, or a year outside 1900–2999 |
 | `input_not_found` | the vault path does not exist |
 | `not_a_directory` | the vault path is a file |
 | `output_exists` | the `-o` file exists |
-| `invalid_option` | an unknown `--format`, `--week-start` or `--lang` value, or a missing `--month` |
+| `invalid_option` | an unknown `--format`, `--week-start` or `--lang` value, a missing `--month`/`--year`, `--month` and `--year` together, `--format html` with `--year`, or `--tasks` with `--year` |
 
 The words ride the module as `CALENDAR_ERROR_WORDS` (with
 `CALENDAR_FORMATS`, `CALENDAR_WEEK_STARTS` and `CALENDAR_LANGS`); see

@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.42.0 are limited to the
+The words that appear in the output of Sieve Notes 0.43.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -919,15 +919,18 @@ closed subset; see `docs/diagrams.md`.
 
 ## Calendar words (0.40.0, closed sets)
 
-The `calendar` command counts the dated notes of one month and draws
-the seven-column grid; see `docs/calendar.md`.
+The `calendar` command counts the dated notes of one month or one year
+and draws the grid; see `docs/calendar.md`.
 
-- Calendar error words (exactly five, `CALENDAR_ERROR_WORDS`, all with
+- Calendar error words (exactly six, `CALENDAR_ERROR_WORDS`, all with
   the exit code 2 and nothing written): `bad_month` (a `--month` value
-  outside `YYYY-MM` or a month that does not exist),
-  `input_not_found`, `not_a_directory`, `output_exists` (the `-o` file
-  exists) and `invalid_option` (an unknown value of `--format`,
-  `--week-start` or `--lang`, or a missing `--month`).
+  outside `YYYY-MM` or a month that does not exist), `bad_year` (a
+  `--year` value that is not a 4-digit number or a year outside
+  1900–2999), `input_not_found`, `not_a_directory`, `output_exists`
+  (the `-o` file exists) and `invalid_option` (an unknown value of
+  `--format`, `--week-start` or `--lang`, a missing `--month`/`--year`,
+  `--month` and `--year` together, `--format html` with `--year`, or
+  `--tasks` with `--year`).
 - Calendar formats (exactly four, `CALENDAR_FORMATS`): `svg` (the
   default), `md`, `html`, `json`.
 - Calendar week starts (exactly two, `CALENDAR_WEEK_STARTS`): `mon`
@@ -1003,6 +1006,57 @@ rides). See `docs/calendar.md`.
   its page (the dated notes plus the due-task note entries after the
   per-day dedupe); `date_pages` counts these pages, and the flagless
   run keeps the previous bytes.
+
+## Year grid words (0.43.0, closed sets)
+
+The `calendar --year YYYY` command draws one year of the dated notes as
+one grid; see `docs/calendar.md`.
+
+- The year formats (exactly three, `CALENDAR_YEAR_FORMATS`): `svg` (the
+  default), `md`, `json`. The `html` format and the task overlay ride
+  the month alone (`invalid_option` with `--year`).
+- The year range (1900 through 2999, `CALENDAR_YEAR_MIN` and
+  `CALENDAR_YEAR_MAX`): a value outside rides `bad_year`; `--month` and
+  `--year` are exclusive.
+- The count levels (exactly four, `CALENDAR_YEAR_LEVELS`, the pairs of
+  the lower bound and the radius): `((1, 3), (2, 4), (4, 5), (7, 6))` —
+  one note rides the radius 3, two or three the radius 4, four to six
+  the radius 5, seven and past the radius 6, and a day of zero notes
+  rides the small dot (`CALENDAR_YEAR_EMPTY_R`, the radius 1). The
+  counted circles ride the one blue `#0072B2`
+  (`CALENDAR_YEAR_COUNT_COLOR`); the dot and the text ride
+  `currentColor`. The size carries the count, never the shade.
+- The grid: the columns are the weeks (the week of January 1 through
+  the week of December 31 under the week start, 53 columns for 2026),
+  the rows are the seven weekdays, the days outside the year stay
+  empty, and no `<title>` rides the SVG.
+- The month names above the columns of the first days (Japanese and
+  English, `CALENDAR_MONTH_NAMES`): `1月` … `12月` and `Jan` … `Dec`;
+  the `auto` rides the ja names.
+- The weekday rail of the left edge (`CALENDAR_YEAR_RAIL_ROWS`): the
+  every-other rows from the head — `月` `水` `金` with the Monday week
+  start and `日` `火` `木` `土` with the Sunday start (the Sunday start
+  names its closing Saturday too).
+- The fixed human words (Japanese and English): the `aria-label` of the
+  SVG (`年間カレンダー` / `Yearly calendar`, followed by the year); the
+  total row of the md (`合計` / `Total`, with the headers `月` `ノート数`
+  `日付のある日の数` / `Month` `Notes` `Days with notes`).
+- The fixed classes of the SVG: `calendar-year-title`, `calendar-year-month`,
+  `calendar-year-weekday`, `calendar-year-dot` (the empty day),
+  `calendar-year-count` (the counted day) and `calendar-link` (the
+  linked circle of the dates index); every coordinate carries one
+  decimal.
+- The `json` format carries six keys (`year`, `week_start`, `weeks`,
+  `months`, `days`, `total`): `months` one `{"month": M, "total": N,
+  "days": D}` item per month of the year, `days` one
+  `{"date": "YYYY-MM-DD", "count": N}` item per day with notes (the
+  zero days stay out). The note names and the bodies ride no output.
+- The `export-site` `--date-pages --calendar` dates index carries one
+  year grid per year of the dated notes above the month list (the
+  newest year first, the `<h2>` year heading, the Monday week start),
+  and the circle of every counted day links at that day's heading of
+  its month page (`YYYY-MM.html#d-DD`); the circles of the zero days
+  ride no link, and the flagless run keeps the previous bytes.
 
 ## Git history diagram words (0.42.0, closed sets)
 

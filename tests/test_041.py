@@ -72,13 +72,15 @@ CAL_JSON_040 = ("cef75a2c2337a25e0d08ae385ba37a580a347821a18fa11d9de34"
                 "e47917319d3")
 CAL_JSON_NOV_040 = ("1f4a242f4f851707fa725eb30cfe12ea1f3df4bc0961e69c5"
                     "cdc077e4349153d")
-SITE_MANIFEST_040 = ("0671f9fe92f50b5e1f3e9a9d9479f958e1ede354673bd4f8"
-                     "c55bf1c6604c7292")
+# the dates index carries the year grids now (0.43.0); the month page
+# and the other files keep the 0.40.0 bytes
+SITE_MANIFEST_040 = ("ac810a614688bb740ad99b4d716abc9618f1fad124b9775bc"
+                     "99db16bcb3f2320")
 SITE_FILES_040 = {
     "dates/2026-12.html": ("9814cf037b01155d7586230e9edcc5ae5be5f1b9a9"
                            "13060960be01a9762d0360"),
-    "dates/index.html": ("2129969ec03869064d435416b79d3345eac342f7d549f"
-                         "ae0f25368fdf515f69e"),
+    "dates/index.html": ("d75ef31f99ea741cd52138f60488a8667167367c58"
+                         "cded15cabe09119c15dac9"),
     "p.html": ("41568673238876ed03973875dd139133688e1b9846d470907b8bb8"
                "faa573a8ba"),
     "q.html": ("05449106d0e4ab9c1461662a75488c01d7c2bddd187610fe402302"

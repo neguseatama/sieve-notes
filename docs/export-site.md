@@ -242,7 +242,8 @@ note is not reported as an error and simply stays out of the date pages.
 - `dates/index.html` — the heading `日付` (`Dates` with `--lang en`) and
   one `<li>` per month in the ascending order:
   `<li><a href="YYYY-MM.html">YYYY-MM</a> (N)</li>` where `N` is the
-  number of the month's notes.
+  number of the month's notes (with `--calendar`, one year grid per
+  year of the dated notes rides above the list).
 - `dates/YYYY-MM.html` — one page per month; the heading is `YYYY-MM`,
   followed by one `<h2 id="YYYY-MM-DD">YYYY-MM-DD</h2>` per day in the
   ascending order and the list of that day's notes (the ascending path
@@ -265,6 +266,15 @@ list below the grid (`#d-DD`). The day headings of the list carry the
 (`<h2 id="YYYY-MM-DD"><a id="d-DD"></a>YYYY-MM-DD</h2>`), so the note
 date navs keep pointing at the same fragments. Without `--calendar` the
 month pages keep their previous bytes.
+
+With `--calendar`, the dates index also carries the year grids: one
+`<h2>YYYY</h2>` heading and one inline SVG year grid per year of the
+dated notes (the newest year first, above the month list) — the same
+grid the `calendar --year` command draws (the Monday week start). The
+circle of every day with notes links at that day's heading of its month
+page (`href="YYYY-MM.html#d-DD"`), and the circles of the days without
+notes ride no link. Without `--calendar` the index keeps its previous
+bytes.
 
 With `--calendar-tasks` (together with `--date-pages --calendar`; in
 any other combination the word is refused with `invalid_option` and

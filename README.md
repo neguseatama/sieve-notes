@@ -1,4 +1,4 @@
-# Sieve Notes v0.42.0
+# Sieve Notes v0.43.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -77,8 +77,10 @@ selection of notes:
     `--date-pages` for one page per month of the dated notes. The
     `calendar` command draws one month of the dated notes as a
     seven-column grid (the day carries its note count; the note names
-    ride no output; `docs/calendar.md`), and `export-site --date-pages
-    --calendar` embeds the same grid at the head of every month page.
+    ride no output; `docs/calendar.md`), `--year` draws the whole year
+    as one week-column grid of the count circles, and `export-site
+    --date-pages --calendar` embeds the same grid at the head of every
+    month page and the year grids at the dates index.
     The `tasks` command gains `--due-month YYYY-MM` (the first
     `📅 YYYY-MM-DD` or `due:: YYYY-MM-DD` of a task line rides the
     month's due counts, the task text rides nowhere), `calendar --tasks`
@@ -344,6 +346,31 @@ day: the `[T:1]` cell rides the due count beside the note count,
 `--week-start sun` rotates the Sunday to the head, and
 `export-site --date-pages --calendar --calendar-tasks` embeds the same
 grid at the head of every month page)
+
+The yearly calendar draws the whole year as one grid: the columns are
+the weeks, the rows are the weekdays, and every day carries one circle
+whose size carries the note count (the small dot for an empty day, the
+blue circles for the days with notes — one note the smallest, seven and
+past the largest), so the flow of the written days shows at a glance;
+`export-site --date-pages --calendar` lays the same grid per year above
+the month list of the dates index, and every counted day links at its
+month page:
+
+```console
+$ sieve-notes calendar ./vault --year 2026 --format md
+| 月 | ノート数 | 日付のある日の数 |
+| --- | --- | --- |
+| 2026-01 | 0 | 0 |
+| 2026-02 | 0 | 0 |
+...
+| 2026-11 | 1 | 1 |
+| 2026-12 | 2 | 1 |
+| 合計 | 3 | 2 |
+```
+
+(the same vault: the svg carries the 53 week columns of 2026 with the
+radius-3 circle on 2026-11-30 and the radius-4 circle on 2026-12-03,
+and `--week-start sun` rotates the Sunday to the head row)
 
 ```console
 $ sieve-notes plan ./vault --rules rules.txt
@@ -981,6 +1008,12 @@ orphan => lonely
   `YYYY-MM-DD` file name; each day carries its note count and the note
   names ride no output; `--tasks` overlays the due tasks of the month;
   `-o` writes one new file, without it the grid prints;
+  `docs/calendar.md`).
+- `sieve-notes calendar PATH --year YYYY [--week-start mon|sun]
+  [--format svg|md|json] [-o FILE] [--lang ja|en|auto] [--aliases]
+  [--include-hidden-dirs]` — draws one year of the dated notes as one
+  grid (the columns are the weeks, the rows are the weekdays, and the
+  circle of each day carries its count by its size; 1900 through 2999;
   `docs/calendar.md`).
 - `sieve-notes --self-check` — verifies the bundled small sample
   (exit codes 0 / 1 / 2).
