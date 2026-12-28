@@ -1,4 +1,4 @@
-# Sieve Notes v0.43.0
+# Sieve Notes v0.44.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -461,7 +461,13 @@ mermaid の円グラフは chart 側の描き方に乗ります。閉じたガ�
 （y は上向き）、閉じた履歴図の記法はブランチごとのレーンとブランチの色の
 札つきの名前と命令の順の列のコミットを描きます（円・×つきの円・四角・
 統合の二重の円が種類を担い、コミットの下に id の文字、上にタグの小さな
-札が乗ります）。chart の囲みは
+札が乗ります）。閉じたかんばんの記法は板の列とカードを描き（2 段の
+字下げが列とカードを担い、カードの `@{ … }` の後ろに担当・チケット・
+優先度が乗り、優先度は固定の色の帯を左端に受けて、その語はメタの行の
+文字にも乗ります）、`tasks --format kanban` は vault のタスクを同じ
+板のコードの文字に並べ直します（列はタスクの記号に乗り、カードの
+`ticket` にノートのパスと行が乗り、板はノートの囲みに乗って戻ります）。
+chart の囲みは
 自分の記法で棒・折れ線・円を描き（1-2-5 の目盛り・固定の 8 色・凡例）、
 同じ入力は常に同じバイトに描かれ、囲みのコード自身は変わりません。
 `diagram note.md` が 1 つのブロックを標準出力に描き、`--diagrams` が
@@ -564,6 +570,16 @@ gitGraph
   checkout main
   merge develop
   commit
+```
+
+```mermaid
+kanban
+  todo[未着手]
+    a1[設計を書く]@{ priority: 'High' }
+    a2[Write the README]
+  doing[作業中]
+    b1[実装]@{ assigned: '岩崎', ticket: 'T-1' }
+  done[完了]
 ```
 
 ```chart
@@ -825,7 +841,7 @@ orphan => lonely
 - `sieve-notes diagnose PATH [--checks markdown|attachments|duplicates]
   [--require-key NAME ...] [--strict] [--no-names] [--aliases]
   [--format text|json]` — vault の所見（7 つの基本の語に、`--checks markdown` で `heading_jump` と `fence_no_language`、`--require-key` で `missing_front_key`、`--checks attachments` で `unreferenced_attachment`、`--checks duplicates` で `duplicate_note_content` を足します。チェックの値はカンマで連ねられます）。
-- `sieve-notes tasks PATH [--due-month YYYY-MM] [--format text|json]` — vault のタスク項目（既定は件数のみ。タスクの本文は出ません。`--due-month` は月の期限の件数を足します。期限はタスクの行の最初の `📅 YYYY-MM-DD` か `due:: YYYY-MM-DD` です）。
+- `sieve-notes tasks PATH [--due-month YYYY-MM] [--format text|json|kanban] [--lang ja|en]` — vault のタスク項目（既定は件数のみ。タスクの本文は出ません。`--due-month` は月の期限の件数を足します。期限はタスクの行の最初の `📅 YYYY-MM-DD` か `due:: YYYY-MM-DD` です）。`--format kanban` はタスクを板のコードの文字として書きます（列はタスクの記号に乗り、空の列は出ません。カードの `ticket` にノートのパスと行が乗り、板は先頭の 200 枚まで乗ります。`docs/diagrams.md`）。
 - `sieve-notes export-html PATH NOTE --out DIR [--on-exists error|overwrite|alias]
   [--lang CODE] [--include-frontmatter] [--aliases] [--format text|json]` — ノート 1 つにつき自己完結した HTML ファイルを 1 つ書きます（スクリプトなし、外部参照なし、時刻なし。元の `.md` ファイルは変わりません）。
 - `sieve-notes export-site VAULT OUT_DIR [--root REL ...] [--hops N]

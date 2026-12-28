@@ -1,4 +1,4 @@
-# Sieve Notes v0.43.0
+# Sieve Notes v0.44.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -573,7 +573,15 @@ the closed git history subset draws the branch lanes with the name
 chips of the branch colors, the commits of the shared command order
 (the circle, the circle with the cross, the square and the double
 circle of a merge carry the kinds), the id text under the commit and
-the tag chip over it. The chart fence draws the bar, the line and the pie charts
+the tag chip over it. The closed kanban subset draws the columns and
+the cards of one board (the two-level indentation carries them, the
+`@{ … }` tail of a card rides the assignee, the ticket and the
+priority, and the priority takes the stripe of its fixed color while
+its word rides the meta line, so nothing leans on the color alone),
+and `tasks --format kanban` writes the tasks of a vault back as the
+same board code text (the columns ride the task marks, the note path
+and the line ride the `ticket` of every card, and the board rides the
+fence of a note again). The chart fence draws the bar, the line and the pie charts
 in its own notation (the 1-2-5 ticks, the fixed eight colors, the
 legend); the same input always renders to the same bytes, and the
 fence itself never changes. `diagram note.md` shows one block on the
@@ -677,6 +685,16 @@ gitGraph
   checkout main
   merge develop
   commit
+```
+
+```mermaid
+kanban
+  todo[未着手]
+    a1[設計を書く]@{ priority: 'High' }
+    a2[Write the README]
+  doing[作業中]
+    b1[実装]@{ assigned: '岩崎', ticket: 'T-1' }
+  done[完了]
 ```
 
 ```chart
@@ -984,11 +1002,15 @@ orphan => lonely
   `unreferenced_attachment` with `--checks attachments` and
   `duplicate_note_content` with `--checks duplicates`; several check
   values can be comma-joined).
-- `sieve-notes tasks PATH [--due-month YYYY-MM] [--format text|json]` —
-  the task items of a vault (counts only by default; the task text is
-  never emitted; `--due-month` adds the month's due counts, the due of
-  one task line reading the first `📅 YYYY-MM-DD` or
-  `due:: YYYY-MM-DD` of the line).
+- `sieve-notes tasks PATH [--due-month YYYY-MM]
+  [--format text|json|kanban] [--lang ja|en]` — the task items of a
+  vault (counts only by default; the task text is never emitted;
+  `--due-month` adds the month's due counts, the due of one task line
+  reading the first `📅 YYYY-MM-DD` or `due:: YYYY-MM-DD` of the
+  line). `--format kanban` writes the tasks as the board code text
+  (the columns ride the task marks, the empty columns stay out, the
+  `ticket` of every card carries the note path and the line, and the
+  board carries the first 200 cards; `docs/diagrams.md`).
 - `sieve-notes export-html PATH NOTE --out DIR [--on-exists error|overwrite|alias]
   [--lang CODE] [--include-frontmatter] [--aliases] [--format text|json]` — one
   self-contained HTML file per note call (no scripts, no external

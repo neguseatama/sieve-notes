@@ -1,6 +1,6 @@
 # Diagrams: the mermaid and chart fences as SVGs
 
-Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.43.0
+Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.44.0
 reads closed subsets of both and renders them as deterministic inline
 SVGs: the same input always produces the same bytes, the drawing colors
 ride the fixed eight-color cycle and `currentColor` (the stroke, the
@@ -52,7 +52,8 @@ charts, `entities`/`relations` for the ER diagrams,
 `participants`/`messages` for the sequence diagrams, `nodes`/`depth`
 for the mind maps, `sections`/`periods`/`events` for the
 timelines, `sections`/`tasks`/`actors` for the user journeys and
-`points`/`quadrants` for the quadrant charts), and `--lang ja|en`
+`points`/`quadrants` for the quadrant charts and `columns`/`cards`
+for the kanban boards), and `--lang ja|en`
 picks the fixed words of the
 `aria-label`.
 
@@ -842,6 +843,76 @@ gitGraph
   commit
 ```
 
+## The kanban boards
+
+A ` ```mermaid ` fence whose header line reads `kanban` draws the
+columns and the cards of one board. The two-level indentation carries
+the board: the first column line fixes the column depth, a line of
+that depth is a column, a deeper line is the card of the newest
+column, and the empty lines and the `%%…%%` comments ride nowhere.
+
+The card may carry the `@{ ... }` meta tail: the `assigned`, `ticket`
+and `priority` keys ride in any order and any of them stays out. A
+`priority` takes the stripe of its fixed color at the left edge of the
+card (`Very High` `#D55E00`, `High` `#E69F00`, `Low` `#56B4E9`,
+`Very Low` `#999999`), and the priority word rides the meta line too,
+so nothing leans on the color alone. The meta line rides the last line
+of the card and carries the values only, joined with ` / ` in the
+`assigned`, `ticket`, `priority` order.
+
+The columns ride the written order left to right (the width 220, the
+room 16 between them), the header box sits at the top of the column
+frame (the height 36 for one line, the name wraps at the fixed width
+table when one line cannot carry it), and the cards ride under it (the
+width 196, the text wraps at 172, the room 12 between the cards). The
+card of a text and a meta carries one line per row of the fixed table
+(the height `rows × 20 + 24`, the header `rows × 20 + 16`), and every
+column frame takes the height of the tallest column, so the frames
+close together. The frames, the boxes and the text ride `currentColor`,
+and a card without a `priority` carries no stripe.
+
+The text of a card runs to the last `]` of the line, or to the last `]`
+before the meta tail when the line carries one — the tail is the last
+`@{` of the line, so a text that carries `[`, `]` or `@{` itself keeps
+reading.
+
+| Form | Carries |
+| --- | --- |
+| `kanban` | the header (a tail like `kanban ja` rides the notice and the board draws) |
+| `列のid[列の名前]` | one column (the name wraps when one line cannot carry it) |
+| `カードのid[カードの文字]` | one card of the newest column |
+| `@{ assigned: '名前', ticket: 'ID', priority: 'High' }` | the meta tail of a card (the order rides free, every one may stay out) |
+| `%%{ directive`, `ticketBaseUrl: …`, a key outside the closed three | the notice skips the line (or the key) and the rest draws |
+
+| Limit | Value |
+| --- | --- |
+| Columns | 12 |
+| Cards | 200 |
+| One column name, card text or meta value | 100 characters |
+
+| Error word (no SVG) | When |
+| --- | --- |
+| `kanban_none` | the board carries no column at all |
+| `bad_column` | a column line the table cannot carry (a column line that carries the meta tail rides it too) |
+| `bad_card` | a card line the table cannot carry, or a card shallower than the column |
+| `bad_meta` | a `@{ … }` tail the table cannot carry, or a `priority` outside the closed four |
+| `duplicate_id` | an id that repeats (the ids of the columns and the cards share one namespace) |
+| `too_large` | a count or a text past the limits |
+
+| Notice word (the line skips, the rest draws) | When |
+| --- | --- |
+| `unsupported_syntax` | the `%%{ directive` lines, the `ticketBaseUrl:` lines, a key outside the closed three and the header tail |
+
+```mermaid
+kanban
+  todo[未着手]
+    a1[設計を書く]@{ priority: 'High' }
+    a2[Write the README]
+  doing[作業中]
+    b1[実装]@{ assigned: '岩崎', ticket: 'T-1' }
+  done[完了]
+```
+
 ## The words the render reports
 
 A form outside the subset carries a closed word with the 1-based line
@@ -851,7 +922,7 @@ render continues. The error word table of the flowchart section above
 carries two more words for the mermaid pie (`bad_slice`, `bad_value`);
 the state diagram, the pie, the gantt, the ER, the sequence, the mind
 map, the timeline, the class diagram, the user journey, the quadrant
-chart and the git history sections name their own.
+chart, the git history and the kanban sections name their own.
 
 The line numbers stay inside the code; `find_mermaid_blocks` and
 `find_chart_blocks` carry the note line of every fence (`start`), so
@@ -887,8 +958,8 @@ one `mermaid_syntax_error` finding per error word and one
 `mermaid_unsupported` finding per notice, each with the note and the
 note line of the code line — the state diagrams, the pie charts, the
 sequence diagrams, the mind maps, the timelines, the class diagrams,
-the user journeys, the quadrant charts and the git history diagrams
-ride the same check. `diagnose --checks chart` observes every chart fence:
+the user journeys, the quadrant charts, the git history diagrams and
+the kanban boards ride the same check. `diagnose --checks chart` observes every chart fence:
 one `chart_syntax_error` per error word and one `chart_unsupported` per
 notice. The counts and the rows ride the report only when the check
 runs; the other checks and the plain output stay what they are.
@@ -904,8 +975,9 @@ ER diagram, `participants`/`messages` for a sequence diagram,
 `nodes`/`depth` for a mind map, `sections`/`periods`/`events` for a
 timeline, `classes`/`relations` for a class diagram with the
 `markers` count of its relation kinds, `sections`/`tasks`/`actors`
-for a user journey, `points`/`quadrants` for a quadrant chart and
-`commits`/`branches`/`merges`/`tags` for a git history diagram).
+for a user journey, `points`/`quadrants` for a quadrant chart,
+`commits`/`branches`/`merges`/`tags` for a git history diagram and
+`columns`/`cards` for a kanban board).
 `render_chart(text, lang="ja")` renders one chart code text and returns
 `svg`, `notices`, `errors`, `series` and `points`.
 `find_mermaid_blocks(note_text)` and `find_chart_blocks(note_text)`

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.43.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.44.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -140,6 +140,12 @@ Command-line tool and library for Markdown note vaults.
                                       `due_open`/`due_done`/`due_other`, `bad_due`;
                                       the due reads the first `📅 YYYY-MM-DD` or
                                       `due:: YYYY-MM-DD` of the task line).
+                                      `--format kanban` writes the tasks as the
+                                      board code text (the columns ride the task
+                                      marks, the card text rides the task text and
+                                      the note path and the line ride the `ticket`
+                                      of every card; `--lang ja|en` picks the
+                                      column names).
 - `export-html PATH NOTE --out DIR`: writes one self-contained HTML file per
                                       note call (a fixed minimal style, no
                                       scripts, no external resources, no
@@ -209,7 +215,7 @@ from fractions import Fraction
 from math import ceil, cos, floor, isqrt, radians, sin
 from pathlib import Path
 
-__version__ = "0.43.0"
+__version__ = "0.44.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -4763,6 +4769,97 @@ def _self_check():
                     b'href="2026-12.html#d-03"' not in yidx or \
                     b'href="2026-11.html#d-30"' not in yidx:
                 return 1, "export year grid"
+        # ---- 0.44.0: the kanban boards (the closed words, the walk
+        # and the columns of the board)
+        for words, expected in (
+                (KANBAN_ERROR_WORDS, 6),
+                (KANBAN_NOTICE_WORDS, 1),
+                (KANBAN_PRIORITIES, 4),
+                (KANBAN_META_KEYS, 3),
+                (KANBAN_COLUMN_ORDER, 5)):
+            if len(words) != expected or len(set(words)) != expected:
+                return 1, f"vocabulary {words[0]}"
+        kan_code = ('kanban\n'
+                    '  todo[未着手]\n'
+                    '    a1[設計を書く]@{ priority: \'High\' }\n'
+                    '    a2[Write the README]\n'
+                    '  doing[作業中]\n'
+                    '    b1[実装]@{ assigned: \'岩崎\', ticket: \'T-1\' }\n'
+                    '  done[完了]\n')
+        kan = render_mermaid(kan_code)
+        if kan["errors"] or kan["notices"] or \
+                kan["columns"] != 3 or kan["cards"] != 3:
+            return 1, "kanban design counts"
+        ksvg = kan["svg"]
+        if ksvg != render_mermaid(kan_code)["svg"] or \
+                "<script" in ksvg or 'id="' in ksvg:
+            return 1, "kanban deterministic"
+        if not ksvg.startswith('<svg xmlns="http://www.w3.org/2000/svg" '
+                               'viewBox="0.0 0.0 724.0 212.0" '
+                               'width="724.0" height="212.0"') or \
+                ksvg.count('class="kanban-column"') != 3 or \
+                ksvg.count('class="kanban-card"') != 3 or \
+                ksvg.count('class="kanban-stripe"') != 1 or \
+                ksvg.count('class="kanban-meta"') != 2 or \
+                'fill="#E69F00"' not in ksvg or \
+                'aria-label="かんばん"' not in ksvg or \
+                'aria-label="Kanban board"' not in \
+                render_mermaid(kan_code, lang="en")["svg"]:
+            return 1, "kanban design shapes"
+        for broken_code, word in (
+                ("kanban\n", "kanban_none"),
+                ("kanban\ntodo\n", "bad_column"),
+                ("kanban\n  todo[x]\na1[x]\n", "bad_card"),
+                ("kanban\n  todo[x]\n    a1[x]@{ priority: 'Urgent' }\n",
+                 "bad_meta"),
+                ("kanban\n  todo[x]\n    a1[x]\n    a1[y]\n",
+                 "duplicate_id"),
+                ("kanban\n  todo[x]\n    a1[%s]\n" % ("字" * 101),
+                 "too_large")):
+            failed = render_mermaid(broken_code)
+            if failed["svg"] is not None or \
+                    failed["errors"][0]["word"] != word:
+                return 1, f"kanban {word}"
+        noted = render_mermaid('kanban\n%%{init: {}}%%\n'
+                               '  todo[x]\n    a1[x]\n')
+        if noted["errors"] or noted["columns"] != 1 or \
+                noted["cards"] != 1 or \
+                [(n["kind"], n["line"])
+                 for n in noted["notices"]] != [("unsupported_syntax", 2)]:
+            return 1, "kanban notices"
+        with tempfile.TemporaryDirectory() as kb:
+            kv = Path(kb) / "kv"
+            kv.mkdir()
+            (kv / "p.md").write_text(
+                "# P\n- [ ] 設計 #todo 📅 2026-12-30\n"
+                "- [x] 実装 ✅ 2026-12-20\n"
+                "- [ ] 検収 due:: 2026-12-31\n"
+                "- [-] 中止\n- [/] 進行中\n"
+                "- [x] 提出 📅 2026-12-30\n"
+                "- [ ] 無効 📅 2026-02-30\n", encoding="utf-8")
+            (kv / "q.md").write_text(
+                "---\ndate: 2026-12-30\n---\n\n# Q\n", encoding="utf-8")
+            board = tasks_kanban_cards(str(kv))
+            if board.get("error") or board["columns"] != \
+                    ["todo", "doing", "done", "cancelled"] or \
+                    len(board["cards"]) != 7 or \
+                    board["cards"][0][1]["text"] != \
+                    "設計 #todo 📅 2026-12-30":
+                return 1, "kanban tasks cards"
+            ktext = _tasks_kanban_text(board)
+            if ktext.split("\n")[1] != "  todo[未着手]" or \
+                    "    t1[設計 #todo 📅 2026-12-30]@{ ticket: 'p.md:2' }" \
+                    not in ktext:
+                return 1, "kanban tasks text"
+            back = render_mermaid(ktext)
+            if back["errors"] or back["notices"] or \
+                    back["columns"] != 4 or back["cards"] != 7:
+                return 1, "kanban round trip"
+            empty = Path(kb) / "ke"
+            empty.mkdir()
+            (empty / "r.md").write_text("# R\n", encoding="utf-8")
+            if tasks_kanban_cards(str(empty)).get("error") != "kanban_none":
+                return 1, "kanban tasks none"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -6619,6 +6716,8 @@ MERMAID_WORDS = {
     "aria-quadrant": {"ja": "4象限図", "en": "Quadrant chart"},
     # 0.42.0: the git history subset
     "aria-git": {"ja": "Git の履歴図", "en": "Git history diagram"},
+    # 0.44.0: the kanban board subset
+    "aria-kanban": {"ja": "かんばん", "en": "Kanban board"},
     "note": {"ja": "%d 行は描いていません", "en": "%d line(s) are not drawn"},
 }
 MERMAID_LANGS = ("ja", "en")
@@ -7070,7 +7169,7 @@ def _mermaid_parse(text):
             if m is None:
                 head = line.split(None, 1)[0]
                 if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
-                        ("classDiagram", "journey", "quadrantChart", "gitGraph"):
+                        ("classDiagram", "journey", "quadrantChart", "gitGraph", "kanban"):
                     st.error("unsupported_diagram_type", idx)
                 else:
                     st.error("missing_header", idx)
@@ -7104,8 +7203,8 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     the mind maps (`mindmap`) and the timelines (`timeline`) do, and
     since 0.36.0 the class diagrams (`classDiagram`) do, since
     0.39.0 the user journeys (`journey`) and the quadrant charts
-    (`quadrantChart`) do, and since 0.42.0 the git history diagrams
-    (`gitGraph`) do.
+    (`quadrantChart`) do, since 0.42.0 the git history diagrams
+    (`gitGraph`) do, and since 0.44.0 the kanban boards (`kanban`) do.
 
     Returns {"svg", "notices", "errors", "nodes", "edges"} for the
     flowcharts and the state diagrams, {"svg", "notices", "errors",
@@ -7121,7 +7220,8 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     the user journeys and {"svg", "notices", "errors", "points",
     "quadrants"} for the quadrant charts and {"svg", "notices",
     "errors", "commits", "branches", "merges", "tags"} for the git
-    history diagrams: the
+    history diagrams and {"svg", "notices", "errors", "columns",
+    "cards"} for the kanban boards: the
     `svg` is None when an error word
     stopped the render, `notices` and `errors` carry the closed words
     with the 1-based line inside the code, and the counts ride the keys
@@ -7132,8 +7232,9 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     mind maps and the timelines carry no marker, so the SVG keeps no
     `id`; the class diagrams carry one marker per relation kind in the
     first-use order, so the `markers` key counts them for the
-    per-document numbering; the journeys, the quadrant charts and the
-    git history diagrams carry no marker, so their SVG keeps no `id`)."""
+    per-document numbering; the journeys, the quadrant charts, the git
+    history diagrams and the kanban boards carry no marker, so their
+    SVG keeps no `id`)."""
     if lang not in MERMAID_LANGS:
         raise ValueError("unknown language")
     word, word_line, word_notices = _mermaid_first_word(text)
@@ -7226,6 +7327,14 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
                               if commit["tag"])}
         if not st.errors:
             result["svg"] = _git_svg(st, lang)
+        return result
+    if word == "kanban":
+        st = _kanban_parse(text)
+        result = {"svg": None, "notices": st.notices,
+                  "errors": st.errors, "columns": len(st.columns),
+                  "cards": st.cards}
+        if not st.errors:
+            result["svg"] = _kanban_svg(st, lang)
         return result
     if word not in ("flowchart", "graph"):
         reason = ("unsupported_diagram_type"
@@ -8518,7 +8627,7 @@ def _state_parse(text):
             head = line.split(None, 1)[0]
             if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
                     ("pie", "stateDiagram", "stateDiagram-v2",
-                     "classDiagram", "journey", "quadrantChart", "gitGraph"):
+                     "classDiagram", "journey", "quadrantChart", "gitGraph", "kanban"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -9029,7 +9138,7 @@ def _gantt_parse(text):
             head = line.split(None, 1)[0]
             if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
                     ("pie", "stateDiagram", "stateDiagram-v2", "erDiagram",
-                     "classDiagram", "journey", "quadrantChart", "gitGraph"):
+                     "classDiagram", "journey", "quadrantChart", "gitGraph", "kanban"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -9455,7 +9564,7 @@ def _er_parse(text):
             head = line.split(None, 1)[0]
             if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
                     ("pie", "stateDiagram", "stateDiagram-v2", "gantt",
-                     "classDiagram", "journey", "quadrantChart", "gitGraph"):
+                     "classDiagram", "journey", "quadrantChart", "gitGraph", "kanban"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -9876,7 +9985,7 @@ def _sequence_parse(text):
                     ("flowchart", "graph", "pie", "stateDiagram",
                      "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
                      "timeline", "sequenceDiagram", "classDiagram",
-                     "journey", "quadrantChart", "gitGraph"):
+                     "journey", "quadrantChart", "gitGraph", "kanban"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -10143,7 +10252,7 @@ def _mindmap_parse(text):
                     ("flowchart", "graph", "pie", "stateDiagram",
                      "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
                      "timeline", "sequenceDiagram", "classDiagram",
-                     "journey", "quadrantChart", "gitGraph"):
+                     "journey", "quadrantChart", "gitGraph", "kanban"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -10280,7 +10389,7 @@ def _timeline_parse(text):
                     ("flowchart", "graph", "pie", "stateDiagram",
                      "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
                      "timeline", "sequenceDiagram", "classDiagram",
-                     "journey", "quadrantChart", "gitGraph"):
+                     "journey", "quadrantChart", "gitGraph", "kanban"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -10832,7 +10941,7 @@ def _class_parse(text):
                     ("flowchart", "graph", "pie", "stateDiagram",
                      "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
                      "timeline", "sequenceDiagram", "classDiagram",
-                     "journey", "quadrantChart", "gitGraph"):
+                     "journey", "quadrantChart", "gitGraph", "kanban"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -11314,7 +11423,7 @@ def _journey_parse(text):
                     ("flowchart", "graph", "pie", "stateDiagram",
                      "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
                      "timeline", "sequenceDiagram", "classDiagram",
-                     "journey", "quadrantChart", "gitGraph"):
+                     "journey", "quadrantChart", "gitGraph", "kanban"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -11614,7 +11723,7 @@ def _quadrant_parse(text):
                     ("flowchart", "graph", "pie", "stateDiagram",
                      "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
                      "timeline", "sequenceDiagram", "classDiagram",
-                     "journey", "quadrantChart", "gitGraph"):
+                     "journey", "quadrantChart", "gitGraph", "kanban"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -12011,7 +12120,7 @@ def _git_parse(text):
                         ("flowchart", "graph", "pie", "stateDiagram",
                          "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
                          "timeline", "sequenceDiagram", "classDiagram",
-                         "quadrantChart", "journey"):
+                         "quadrantChart", "journey", "kanban"):
                     st.error("unsupported_diagram_type", idx)
                 else:
                     st.error("missing_header", idx)
@@ -13105,8 +13214,9 @@ def _run_diagram_command(rest, fmt):
     notice words rode along (the drawable part still drew), 2 = the
     input is wrong (the file, the block, the output path) — since
     0.36.0 the class diagram errors ride the 2 as well, since
-    0.39.0 the user journeys and the quadrant charts do too, and since
-    0.42.0 the git history diagrams do too."""
+    0.39.0 the user journeys and the quadrant charts do too, since
+    0.42.0 the git history diagrams do too, and since 0.44.0 the
+    kanban boards do too."""
     source = None
     block = 1
     out_path = None
@@ -13243,6 +13353,11 @@ def _run_diagram_command(rest, fmt):
             data["branches"] = result["branches"]
             data["merges"] = result["merges"]
             data["tags"] = result["tags"]
+        elif "columns" in result:
+            # 0.44.0: the kanban board carries the column and the card
+            # counts
+            data["columns"] = result["columns"]
+            data["cards"] = result["cards"]
         elif "participants" in result:
             # 0.34.0: the sequence diagram carries the participant and
             # the message counts
@@ -13294,11 +13409,12 @@ def _run_diagram_command(rest, fmt):
     if result["errors"]:
         # 0.36.0: the class diagram errors ride the 2 of the closed
         # words; 0.39.0: the journeys and the quadrant charts do too;
-        # 0.42.0: the git history diagrams do too; the other diagrams
-        # keep the 1
+        # 0.42.0: the git history diagrams do too; 0.44.0: the kanban
+        # boards do too; the other diagrams keep the 1
         return 2 if ("classes" in result or "actors" in result
                      or "quadrants" in result
-                     or "commits" in result) else 1
+                     or "commits" in result
+                     or "columns" in result) else 1
     if result["notices"]:
         return 1
     return 0
@@ -19695,6 +19811,8 @@ def _run_tasks_command(rest, fmt):
     no_names = False
     due_month = None
     due_missing = False
+    lang = "ja"
+    lang_missing = False
     i = 0
     while i < len(rest):
         a = rest[i]
@@ -19706,6 +19824,13 @@ def _run_tasks_command(rest, fmt):
             i += 2
             continue
         if a == "--format":
+            i += 2
+            continue
+        if a == "--lang":
+            if i + 1 >= len(rest):
+                lang_missing = True
+                break
+            lang = rest[i + 1]
             i += 2
             continue
         if a == "--include-hidden-dirs":
@@ -19721,9 +19846,23 @@ def _run_tasks_command(rest, fmt):
             continue
         cleaned.append(a)
         i += 1
-    if due_missing or not cleaned or fmt not in ("text", "json"):
+    if due_missing or lang_missing or not cleaned or \
+            fmt not in ("text", "json", "kanban") or \
+            lang not in MERMAID_LANGS:
         _write_out(_dump_json(_error_dict("tasks", "invalid_option")))
         return 2
+    if fmt == "kanban":
+        # 0.44.0: the tasks ride the board code text (the CLI only; the
+        # JSON form keeps the counts walk of the previous releases)
+        board = tasks_kanban_cards(cleaned[0],
+                                   include_hidden_dirs=include_hidden)
+        if board.get("error"):
+            _write_out(_dump_json(board))
+            return board["exit_code"]
+        if board["truncated"]:
+            sys.stderr.write("sieve-notes: notice: kanban_truncated\n")
+        _write_out(_tasks_kanban_text(board, lang).encode("utf-8"))
+        return 1 if board["truncated"] else 0
     data = tasks_vault(cleaned[0], include_hidden_dirs=include_hidden,
                        no_names=no_names, due_month=due_month)
     if data.get("error"):
@@ -27047,6 +27186,462 @@ def calendar_year(vault, year, *, week_start="mon", fmt="svg",
     return result
 
 
+# ----------------------- 0.44.0: the kanban boards (`kanban`) as SVGs
+#
+# One more closed subset of the ` ```mermaid ` fence rides the same
+# engine rules as the other subsets: the `kanban` header draws the
+# columns and the cards of one board.  The two-level indentation
+# carries the structure (a column line is the shallow form, a card
+# line rides one column deeper), and the card may carry the
+# `@{ ... }` meta tail (the `assigned`, `ticket` and `priority` keys,
+# any order, any of them left out).  The `tasks --format kanban`
+# command writes the tasks of a vault back as the same board code
+# text, so the board rides the fence of a note again.  The board keeps
+# the fixed width table, `currentColor`, the closed words and the
+# one-decimal coordinates, and the SVG carries no script, no
+# `foreignObject`, no external reference, no timestamp, no randomness
+# and no `id`.
+
+KANBAN_PRIORITIES = ("Very High", "High", "Low", "Very Low")
+KANBAN_ERROR_WORDS = ("kanban_none", "bad_column", "bad_card", "bad_meta",
+                      "duplicate_id", "too_large")
+KANBAN_NOTICE_WORDS = ("unsupported_syntax",)
+KANBAN_LIMIT_COLUMNS = 12      # the columns of one board
+KANBAN_LIMIT_CARDS = 200       # the cards of one board
+KANBAN_LIMIT_TEXT = 100        # one column name, card text or meta value
+KANBAN_MARGIN = 16.0           # the outer margin of the figure
+KANBAN_COLUMN_W = 220.0        # the width of one column
+KANBAN_COLUMN_GAP = 16.0       # the room between two columns
+KANBAN_CARD_PAD_X = 12.0       # the card room inside the column, one side
+KANBAN_TEXT_PAD_X = 12.0       # the text room inside a box, one side
+KANBAN_ROW_GAP = 12.0          # the room under the header and between cards
+KANBAN_HEADER_PAD_Y = 8.0      # the text room of the header, one side
+KANBAN_STRIPE_W = 4.0          # the width of the priority stripe
+KANBAN_PRIORITY_COLORS = {"Very High": "#D55E00", "High": "#E69F00",
+                          "Low": "#56B4E9", "Very Low": "#999999"}
+KANBAN_META_KEYS = ("assigned", "ticket", "priority")
+KANBAN_COLUMN_ORDER = ("todo", "doing", "done", "cancelled", "other")
+KANBAN_COLUMN_NAMES = {
+    "ja": {"todo": "未着手", "doing": "進行中", "done": "完了",
+           "cancelled": "中止", "other": "その他"},
+    "en": {"todo": "To Do", "doing": "In Progress", "done": "Done",
+           "cancelled": "Cancelled", "other": "Other"},
+}
+# the task mark of one checkbox rides the column (`[x]` and `[X]` ride
+# the same column the task counts ride)
+KANBAN_MARK_COLUMNS = {" ": "todo", "/": "doing", "x": "done",
+                       "X": "done", "-": "cancelled"}
+
+
+class _KanbanParse:
+    __slots__ = ("columns", "cards", "notices", "errors", "header_line",
+                 "column_depth")
+
+    def __init__(self):
+        self.columns = []       # {"id", "name", "cards", "line"} in order
+        self.cards = 0
+        self.notices = []
+        self.errors = []
+        self.header_line = 1
+        self.column_depth = None
+
+    def notice(self, kind, line):
+        self.notices.append({"kind": kind, "line": line})
+
+    def error(self, word, line):
+        self.errors.append({"word": word, "line": line})
+
+
+def _kanban_split_line(line):
+    """(id, text, meta) of one column or card line, or None.
+
+    The id rides before the first `[`; the text runs to the last `]`
+    of the line, or to the last `]` before the meta tail when the line
+    carries one (`@{`); the meta tail is the last `@{` of the line, so
+    a text that carries `@{` itself keeps reading when the real tail
+    follows it."""
+    at = line.rfind("@{")
+    meta = None
+    body = line
+    if at != -1:
+        meta = line[at + 2:]
+        body = line[:at]
+    open_at = body.find("[")
+    if open_at == -1:
+        return None
+    ident = body[:open_at].strip()
+    close_at = body.rfind("]")
+    if close_at < open_at:      # -1, or before the opener
+        return None
+    if not ident:
+        return None
+    return ident, body[open_at + 1:close_at], meta
+
+
+def _kanban_parse_meta(st, meta_text, idx):
+    """The meta dict of one card tail, or None when the tail does not
+    read (the fatal `bad_meta`).
+
+    The tail reads `key: 'value'` parts split on the commas outside
+    the quotes; a key outside the closed three rides the notice while
+    the rest of the card draws, and a `priority` outside the closed
+    words rides the fatal error."""
+    text = meta_text.strip()
+    if not text.endswith("}"):
+        st.error("bad_meta", idx)
+        return None
+    inner = text[:-1]
+    parts = []
+    current = ""
+    in_quote = False
+    for ch in inner:
+        if ch == "'":
+            in_quote = not in_quote
+            current += ch
+        elif ch == "," and not in_quote:
+            parts.append(current)
+            current = ""
+        else:
+            current += ch
+    parts.append(current)
+    meta = {}
+    for part in parts:
+        part = part.strip()
+        key, colon, value = part.partition(":")
+        if not colon:
+            st.error("bad_meta", idx)
+            return None
+        value = value.strip()
+        if len(value) < 2 or value[0] != "'" or value[-1] != "'":
+            st.error("bad_meta", idx)
+            return None
+        key = key.strip()
+        value = value[1:-1]
+        if key not in KANBAN_META_KEYS:
+            st.notice("unsupported_syntax", idx)
+            continue
+        if key in meta:
+            continue
+        if len(value) > KANBAN_LIMIT_TEXT:
+            st.error("too_large", idx)
+            return None
+        meta[key] = value
+    if "priority" in meta and meta["priority"] not in KANBAN_PRIORITIES:
+        st.error("bad_meta", idx)
+        return None
+    return meta
+
+
+def _kanban_parse(text):
+    """Parse one kanban board code text under the closed subset.
+
+    Returns the state: the columns in written order (each with the id,
+    the name and the cards of the written order), the card count, the
+    notices and the first fatal error.  The first column line fixes
+    the column depth: a line of that depth is a column, a deeper line
+    is the card of the newest column, and a shallower line rides the
+    fatal `bad_card` (the card sits one column deeper or not at all).
+    The ids of the columns and the cards share one namespace and ride
+    the fatal `duplicate_id` when one repeats.  The fatal error stops
+    the walk; the notices ride."""
+    st = _KanbanParse()
+    seen = {}
+    lines = _normalize_text(text).split("\n")
+    started = False
+    for idx, raw in enumerate(lines, 1):
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("%%"):
+            if stripped.startswith("%%{"):
+                st.notice("unsupported_syntax", idx)
+            continue
+        if not started:
+            head = stripped.split(None, 1)[0]
+            if head != "kanban":
+                if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
+                        ("flowchart", "graph", "pie", "stateDiagram",
+                         "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
+                         "timeline", "sequenceDiagram", "classDiagram",
+                         "journey", "quadrantChart", "gitGraph", "kanban"):
+                    st.error("unsupported_diagram_type", idx)
+                else:
+                    st.error("missing_header", idx)
+                return st
+            started = True
+            st.header_line = idx
+            if stripped != "kanban":
+                st.notice("unsupported_syntax", idx)
+            continue
+        if stripped == "ticketBaseUrl" or \
+                stripped.startswith("ticketBaseUrl:") or \
+                stripped.startswith("ticketBaseUrl "):
+            st.notice("unsupported_syntax", idx)
+            continue
+        depth = len(re.match(r"[ \t]*", raw).group(0))
+        parts = _kanban_split_line(stripped)
+        if st.column_depth is None:
+            role = "column"
+        elif depth < st.column_depth:
+            st.error("bad_card", idx)
+            return st
+        else:
+            role = "column" if depth == st.column_depth else "card"
+        if role == "column":
+            if parts is None or parts[2] is not None:
+                st.error("bad_column", idx)
+                return st
+            ident, name, _meta = parts
+            if len(name) > KANBAN_LIMIT_TEXT:
+                st.error("too_large", idx)
+                return st
+            if ident in seen:
+                st.error("duplicate_id", idx)
+                return st
+            seen[ident] = idx
+            if len(st.columns) >= KANBAN_LIMIT_COLUMNS:
+                st.error("too_large", idx)
+                return st
+            if st.column_depth is None:
+                st.column_depth = depth
+            st.columns.append({"id": ident, "name": name, "cards": [],
+                               "line": idx})
+            continue
+        if parts is None:
+            st.error("bad_card", idx)
+            return st
+        ident, text, meta_text = parts
+        if len(text) > KANBAN_LIMIT_TEXT:
+            st.error("too_large", idx)
+            return st
+        if ident in seen:
+            st.error("duplicate_id", idx)
+            return st
+        seen[ident] = idx
+        meta = {}
+        if meta_text is not None:
+            meta = _kanban_parse_meta(st, meta_text, idx)
+            if meta is None:
+                return st
+        if st.cards >= KANBAN_LIMIT_CARDS:
+            st.error("too_large", idx)
+            return st
+        st.cards += 1
+        st.columns[-1]["cards"].append({"id": ident, "text": text,
+                                        "meta": meta, "line": idx})
+    if not started:
+        st.error("missing_header", 1)
+        return st
+    if not st.columns:
+        st.error("kanban_none", st.header_line)
+    return st
+
+
+def _kanban_text_element(lines, x, first_baseline, cls):
+    """One left-aligned `<text>` element with one `<tspan>` per line."""
+    opened = '<text class="%s" x="%s" y="%s" text-anchor="start" ' \
+             'fill="currentColor" font-size="14">' % (cls, _m1(x),
+                                                      _m1(first_baseline))
+    if len(lines) == 1:
+        return opened + _html_escape(lines[0]) + "</text>"
+    spans = ['<tspan x="%s">%s</tspan>' % (_m1(x), _html_escape(lines[0]))]
+    for line in lines[1:]:
+        spans.append('<tspan x="%s" dy="%s">%s</tspan>'
+                     % (_m1(x), _m1(float(MERMAID_TEXT_LINE)),
+                        _html_escape(line)))
+    return opened + "".join(spans) + "</text>"
+
+
+def _kanban_svg(st, lang):
+    """The deterministic SVG of one parsed board.
+
+    The columns ride the written order left to right; the header box
+    sits at the top of the column frame, the cards ride under it in
+    the written order, and every column frame takes the height of the
+    tallest column, so the frames close together.  The card of a
+    `priority` carries the stripe of the fixed color at its left edge
+    (the priority word rides the meta line too, so nothing leans on
+    the color alone).  The fixed classes are `kanban-column`,
+    `kanban-header`, `kanban-card`, `kanban-stripe`, `kanban-text` and
+    `kanban-meta`."""
+    margin = float(KANBAN_MARGIN)
+    col_w = float(KANBAN_COLUMN_W)
+    gap = float(KANBAN_COLUMN_GAP)
+    pad = float(KANBAN_CARD_PAD_X)
+    text_pad = float(KANBAN_TEXT_PAD_X)
+    row_gap = float(KANBAN_ROW_GAP)
+    header_pad = float(KANBAN_HEADER_PAD_Y)
+    line_h = float(MERMAID_TEXT_LINE)
+    text_line = 15.0           # the baseline of one line inside its row
+    header_limit = col_w - 2.0 * text_pad
+    card_w = col_w - 2.0 * pad
+    card_limit = card_w - 2.0 * text_pad
+    headers = [_canvas_wrap_line(col["name"], header_limit)
+               for col in st.columns]
+    card_rows = []
+    for col in st.columns:
+        rows = []
+        for card in col["cards"]:
+            text_lines = _canvas_wrap_line(card["text"], card_limit)
+            meta_row = None
+            if card["meta"]:
+                meta_row = " / ".join(card["meta"][key]
+                                      for key in KANBAN_META_KEYS
+                                      if key in card["meta"])
+            lines = text_lines + ([meta_row] if meta_row is not None
+                                  else [])
+            rows.append((card, text_lines, meta_row,
+                         len(lines) * line_h + 2.0 * MERMAID_BOX_PAD_Y))
+        card_rows.append(rows)
+    column_hs = []
+    for ci in range(len(st.columns)):
+        h = len(headers[ci]) * line_h + 2.0 * header_pad + row_gap
+        for _card, _text_lines, _meta_row, card_h in card_rows[ci]:
+            h += card_h + row_gap
+        column_hs.append(h)
+    column_h = max(column_hs)
+    canvas_w = (2.0 * margin + len(st.columns) * col_w
+                + (len(st.columns) - 1) * gap)
+    canvas_h = 2.0 * margin + column_h
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(canvas_w), _m1(canvas_h), _m1(canvas_w), _m1(canvas_h),
+              _html_escape(MERMAID_WORDS["aria-kanban"][lang],
+                           with_quote=True))]
+    x = margin
+    for ci, col in enumerate(st.columns):
+        header_h = len(headers[ci]) * line_h + 2.0 * header_pad
+        out.append('<g class="kanban-column">')
+        out.append('<rect x="%s" y="%s" width="%s" height="%s" '
+                   'fill="none" stroke="currentColor"/>'
+                   % (_m1(x), _m1(margin), _m1(col_w), _m1(column_h)))
+        out.append('<rect x="%s" y="%s" width="%s" height="%s" '
+                   'fill="none" stroke="currentColor"/>'
+                   % (_m1(x), _m1(margin), _m1(col_w), _m1(header_h)))
+        out.append(_kanban_text_element(headers[ci], x + text_pad,
+                                        margin + header_pad + text_line,
+                                        "kanban-header"))
+        card_y = margin + header_h + row_gap
+        for card, text_lines, meta_row, card_h in card_rows[ci]:
+            out.append('<g class="kanban-card">')
+            out.append('<rect x="%s" y="%s" width="%s" height="%s" '
+                       'fill="none" stroke="currentColor"/>'
+                       % (_m1(x + pad), _m1(card_y), _m1(card_w),
+                          _m1(card_h)))
+            color = KANBAN_PRIORITY_COLORS.get(card["meta"].get("priority"))
+            if color:
+                out.append('<rect class="kanban-stripe" x="%s" y="%s" '
+                           'width="%s" height="%s" fill="%s"/>'
+                           % (_m1(x + pad), _m1(card_y),
+                              _m1(KANBAN_STRIPE_W), _m1(card_h), color))
+            out.append(_kanban_text_element(
+                text_lines, x + pad + text_pad,
+                card_y + MERMAID_BOX_PAD_Y + text_line, "kanban-text"))
+            if meta_row is not None:
+                out.append(_kanban_text_element(
+                    [meta_row], x + pad + text_pad,
+                    card_y + MERMAID_BOX_PAD_Y
+                    + len(text_lines) * line_h + text_line, "kanban-meta"))
+            out.append("</g>")
+            card_y += card_h + row_gap
+        out.append("</g>")
+        x += col_w + gap
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def _kanban_task_items_of(note):
+    """(line_no, mark, text) for each task item of one note, in scan
+    order (the same scan the `tasks` counts ride: the list items whose
+    content starts with the `[c] ` form).  The text rides the part
+    after the checkbox with the edge blanks away."""
+    if "lines" not in note:
+        return []
+    text = "\n".join(note["lines"])
+    dialect = note.get("dialect") or detect_dialect(text)
+    if dialect == "outline":
+        nodes, _ = _parse_outline(text)
+        node_view = [nd for nd, _parent in _flatten_outline(nodes)]
+    else:
+        nodes, _ = _parse_document(text)
+        node_view = nodes
+    out = []
+    for node in node_view:
+        if node["type"] != "list_item":
+            continue
+        content = node.get("content") or ""
+        m = _TASK_MARKER_RE.match(content)
+        if not m:
+            continue
+        out.append((node["start"], m.group(1), content[4:].strip()))
+    return out
+
+
+def tasks_kanban_cards(path, *, include_hidden_dirs=False,
+                       max_file_bytes=DEFAULT_MAX_FILE_BYTES,
+                       max_files=DEFAULT_MAX_FILES):
+    """The kanban cards of a vault in the board output order.
+
+    Returns {"columns", "cards", "truncated"} or an error dict: the
+    cards ride the fixed column order (`todo`, `doing`, `done`,
+    `cancelled`, `other` — the empty columns stay out), the notes ride
+    the path order and the lines the scan order, and every card
+    carries the note path, the 1-based line and the text after the
+    checkbox (the text rides the first 100 characters and the
+    ellipsis when it ran over).  The board carries the first 200 cards
+    and `truncated` reports the cap.  The vault is only read."""
+    root = Path(path)
+    if not root.exists():
+        return _error_dict("tasks", "input_not_found")
+    if not root.is_dir():
+        return _error_dict("tasks", "not_a_directory")
+    loaded = _load_vault(path, include_hidden_dirs=include_hidden_dirs,
+                         max_file_bytes=max_file_bytes,
+                         max_files=max_files)
+    buckets = {name: [] for name in KANBAN_COLUMN_ORDER}
+    total = 0
+    for note in sorted(loaded["notes"], key=lambda n: n["rel"]):
+        for line_no, mark, text in _kanban_task_items_of(note):
+            column = KANBAN_MARK_COLUMNS.get(mark, "other")
+            if len(text) > KANBAN_LIMIT_TEXT:
+                text = text[:KANBAN_LIMIT_TEXT - 1] + "…"
+            buckets[column].append({"note": note["rel"], "line": line_no,
+                                    "text": text})
+            total += 1
+    if not total:
+        return _error_dict("tasks", "kanban_none")
+    ordered = []
+    for name in KANBAN_COLUMN_ORDER:
+        for card in buckets[name]:
+            ordered.append((name, card))
+    truncated = len(ordered) > KANBAN_LIMIT_CARDS
+    if truncated:
+        ordered = ordered[:KANBAN_LIMIT_CARDS]
+    for i, (_name, card) in enumerate(ordered, 1):
+        card["id"] = "t%d" % i
+    columns = []
+    for name, _card in ordered:
+        if not columns or columns[-1] != name:
+            columns.append(name)
+    return {"columns": columns, "cards": ordered, "truncated": truncated}
+
+
+def _tasks_kanban_text(board, lang="ja"):
+    """The board code text of the tasks (the columns ride two blanks,
+    the cards four, so the text rides the fence of a note again)."""
+    lines = ["kanban"]
+    for name in board["columns"]:
+        lines.append("  %s[%s]" % (name, KANBAN_COLUMN_NAMES[lang][name]))
+        for column, card in board["cards"]:
+            if column != name:
+                continue
+            lines.append("    %s[%s]@{ ticket: '%s' }"
+                         % (card["id"], card["text"],
+                            "%s:%d" % (card["note"], card["line"])))
+    return "\n".join(lines) + "\n"
+
+
 # ---- 0.17.0: the EPUB export (export_epub)
 #
 # `export_epub(vault, out_path, ...)` writes a selection of notes as an
@@ -30183,7 +30778,8 @@ def main(argv=None) -> int:
         fmt = "json"
     if cmd not in ("graph", "plan", "apply", "undo", "props-apply",
                    "view-export", "calendar") and \
-            fmt not in ("text", "json"):
+            fmt not in ("text", "json") and \
+            not (cmd == "tasks" and fmt == "kanban"):
         data = _error_dict(cmd, "invalid_option")
         _emit(data, "json", None)
         return 2

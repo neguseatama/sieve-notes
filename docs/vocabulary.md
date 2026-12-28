@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.43.0 are limited to the
+The words that appear in the output of Sieve Notes 0.44.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -1098,3 +1098,62 @@ closed subset; see `docs/diagrams.md`.
 - The return values of `render_mermaid`: the git history carries the
   keys `svg`, `notices`, `errors`, `commits`, `branches`, `merges` and
   `tags`.
+
+## Kanban board words (0.44.0, closed sets)
+
+The ` ```mermaid ` kanban boards (`kanban`) draw under a closed subset;
+see `docs/diagrams.md`.
+
+- The kanban error words (exactly six, `KANBAN_ERROR_WORDS`, no SVG,
+  the exit code 2): `kanban_none`, `bad_column`, `bad_card`,
+  `bad_meta`, `duplicate_id`, `too_large`.
+- The kanban notice words (exactly one, `KANBAN_NOTICE_WORDS`, the
+  rest draws): `unsupported_syntax`.
+- The kanban priorities (exactly four, `KANBAN_PRIORITIES`):
+  `Very High`, `High`, `Low`, `Very Low`. The stripe of a priority
+  rides the fixed color (`KANBAN_PRIORITY_COLORS`: `Very High`
+  `#D55E00`, `High` `#E69F00`, `Low` `#56B4E9`, `Very Low`
+  `#999999`), and the priority word rides the meta line, so nothing
+  leans on the color alone.
+- The kanban meta keys (exactly three, `KANBAN_META_KEYS`):
+  `assigned`, `ticket`, `priority` (any order, any of them left out;
+  a key outside the three rides the notice while the rest of the card
+  draws).
+- The kanban limits (`KANBAN_LIMIT_COLUMNS`, `KANBAN_LIMIT_CARDS`,
+  `KANBAN_LIMIT_TEXT`): 12 columns, 200 cards, and a column name, a
+  card text or a meta value of up to 100 characters.
+- The `diagram` command answers the `columns` and `cards` counts of a
+  kanban board, the error words ride the exit code 2 (the notices keep
+  the exit code 1), and `diagnose --checks mermaid` reports the subset
+  through the same closed kinds.
+- The fixed human words (Japanese and English, `--lang ja|en`): the
+  `aria-label` of the SVG (`かんばん` / `Kanban board`).
+- The fixed classes of the SVG: `kanban-column`, `kanban-header`,
+  `kanban-card`, `kanban-stripe`, `kanban-text` and `kanban-meta`; the
+  SVG carries no marker or `id`, the text rides `currentColor` and
+  every coordinate carries one decimal.
+- The return values of `render_mermaid`: the kanban board carries the
+  keys `svg`, `notices`, `errors`, `columns` and `cards`.
+
+## Task board words (0.44.0, closed sets)
+
+The `tasks --format kanban` command writes the tasks of a vault as the
+board code text; see `docs/diagrams.md`.
+
+- The board columns (exactly five, `KANBAN_COLUMN_ORDER`, the output
+  order, the empty columns stay out): `todo` (`[ ]`), `doing` (`[/]`),
+  `done` (`[x]`/`[X]`), `cancelled` (`[-]`), `other` (`[c]` with any
+  other single character).
+- The column names (`KANBAN_COLUMN_NAMES`, `--lang ja|en`): Japanese
+  `未着手`/`進行中`/`完了`/`中止`/`その他`, English `To Do`/`In
+  Progress`/`Done`/`Cancelled`/`Other`.
+- The card ids ride the output order (`t1`, `t2`, ...), the `ticket`
+  of every card rides `ノートの相対パス:行番号`, and the card text
+  rides the first 100 characters and the ellipsis when it ran over.
+- The board error word (the exit code 2): `kanban_none` (the vault
+  carries no task at all). The board of more than 200 tasks carries
+  the first 200 and the notice `kanban_truncated` rides the standard
+  error (the exit code 1).
+- The public function `tasks_kanban_cards(path, ...)` returns the
+  ordered cards (`columns`, `cards`, `truncated`) or an error dict;
+  the text builder stays private.
