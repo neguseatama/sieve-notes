@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.42.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.43.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -156,20 +156,24 @@ Command-line tool and library for Markdown note vaults.
                                       graph page). With `--date-pages`, one
                                       page per month of the dated notes; with
                                       `--date-pages --calendar`, the month
-                                      grid rides the head of every month page;
-                                      `--calendar-tasks` adds the due-task
-                                      marks and the due-task note links (and
-                                      the months that carry only due tasks).
-- `calendar PATH --month YYYY-MM`: draws one month of the dated notes
-                                      (the frontmatter `date`, else the
-                                      `YYYY-MM-DD` file name) as a seven-column
-                                      grid; `--format svg|md|html|json`,
+                                      grid rides the head of every month page
+                                      and the dates index carries the year
+                                      grids; `--calendar-tasks` adds the
+                                      due-task marks and the due-task note
+                                      links (and the months that carry only
+                                      due tasks).
+- `calendar PATH --month YYYY-MM` or `--year YYYY`: draws one month or
+                                      one year of the dated notes (the
+                                      frontmatter `date`, else the
+                                      `YYYY-MM-DD` file name) as a grid;
+                                      `--format svg|md|html|json` (the year
+                                      takes `svg|md|json`),
                                       `--week-start mon|sun`, `--lang`, `-o
                                       FILE`; the counts ride the output, the
-                                      note names do not. `--tasks` overlays the
-                                      due tasks of the month (the counts stay
-                                      separate; the svg marks each day with one
-                                      small square and the count).
+                                      note names do not. `--tasks` overlays
+                                      the due tasks of the month (the counts
+                                      stay separate; the svg marks each day
+                                      with one small square and the count).
 - `export-epub VAULT --out FILE.epub`: writes a selection of notes as an
                                       EPUB 3 book (one XHTML chapter per
                                       note, a nav, an OPF package and the
@@ -205,7 +209,7 @@ from fractions import Fraction
 from math import ceil, cos, floor, isqrt, radians, sin
 from pathlib import Path
 
-__version__ = "0.42.0"
+__version__ = "0.43.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -4515,7 +4519,7 @@ def _self_check():
             for words, expected in (
                     (CALENDAR_FORMATS, 4),
                     (CALENDAR_WEEK_STARTS, 2),
-                    (CALENDAR_ERROR_WORDS, 5),
+                    (CALENDAR_ERROR_WORDS, 6),
                     (CALENDAR_LANGS, 3)):
                 if len(words) != expected or len(set(words)) != expected:
                     return 1, f"vocabulary {words[0]}"
@@ -4704,6 +4708,61 @@ def _self_check():
                  for n in headed["notices"]] != \
                 [("unsupported_syntax", 1)]:
             return 1, "git header tail"
+        # ---- 0.43.0: the yearly calendar (the closed words, the year
+        # grid, the levels of the circles)
+        for words, expected in (
+                (CALENDAR_YEAR_FORMATS, 3),
+                (CALENDAR_ERROR_WORDS, 6),
+                (CALENDAR_YEAR_LEVELS, 4)):
+            if len(words) != expected or len(set(words)) != expected:
+                return 1, f"vocabulary {words[0]}"
+        if CALENDAR_YEAR_LEVELS != ((1, 3), (2, 4), (4, 5), (7, 6)):
+            return 1, "calendar year levels"
+        with tempfile.TemporaryDirectory() as ycd:
+            yv = Path(ycd) / "yv"
+            yv.mkdir()
+            (yv / "a.md").write_text(
+                "---\ndate: 2026-12-03\n---\n\n# A\n", encoding="utf-8")
+            (yv / "b.md").write_text(
+                "---\ndate: 2026-12-03\n---\n\n# B\n", encoding="utf-8")
+            (yv / "c.md").write_text(
+                "---\ndate: 2026-11-30\n---\n\n# C\n", encoding="utf-8")
+            (yv / "d.md").write_text("# D\n", encoding="utf-8")
+            ycal = calendar_year(str(yv), 2026, fmt="json")
+            if ycal.get("error") or ycal["year"] != 2026 or \
+                    ycal["weeks"] != 53 or ycal["total"] != 3 or \
+                    ycal["days"] != [{"date": "2026-11-30", "count": 1},
+                                     {"date": "2026-12-03", "count": 2}] or \
+                    [(m["month"], m["total"], m["days"])
+                     for m in ycal["months"] if m["total"]] != \
+                    [(11, 1, 1), (12, 2, 1)]:
+                return 1, "calendar year json"
+            ysvg = calendar_year(str(yv), 2026)["output_text"]
+            if ysvg != calendar_year(str(yv), 2026)["output_text"] or \
+                    "<script" in ysvg or "a.md" in ysvg or \
+                    "<title>" in ysvg or \
+                    ysvg.count('class="calendar-year-month"') != 12 or \
+                    ysvg.count('class="calendar-year-count"') != 2 or \
+                    'r="3.0"' not in ysvg or 'r="4.0"' not in ysvg or \
+                    'fill="#0072B2"' not in ysvg or \
+                    'aria-label="年間カレンダー 2026"' not in ysvg:
+                return 1, "calendar year svg"
+            if calendar_year(str(yv), 2026, fmt="html")["error"] != \
+                    "invalid_option" or \
+                    calendar_year(str(yv), 3000)["error"] != "bad_year":
+                return 1, "calendar year refusals"
+            yempty = calendar_year(str(yv), 2030, fmt="json")
+            if yempty.get("error") or yempty["total"] != 0 or \
+                    yempty["days"] != []:
+                return 1, "calendar year empty"
+            ysite_out = Path(ycd) / "ysite"
+            ev = export_vault(str(yv), str(ysite_out), date_pages=True,
+                              calendar=True)
+            yidx = (ysite_out / "dates" / "index.html").read_bytes()
+            if ev.get("error") or b"<h2>2026</h2>" not in yidx or \
+                    b'href="2026-12.html#d-03"' not in yidx or \
+                    b'href="2026-11.html#d-30"' not in yidx:
+                return 1, "export year grid"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -26154,7 +26213,26 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
             if folded in folded_seen:
                 return _error_dict("export-site", "output_collision")
             folded_seen[folded] = path
-        index_lines = ["<h1>%s</h1>" % _html_escape(date_word), "<ul>"]
+        index_lines = ["<h1>%s</h1>" % _html_escape(date_word)]
+        if calendar:
+            # 0.43.0: the year grids ride above the month list, one per
+            # year that carries dated notes (the newest year first);
+            # every counted day links at that day's heading of its
+            # month page
+            year_counts = {}
+            for (yy, mm, dd) in date_notes:
+                year_counts.setdefault(yy, {})[(mm, dd)] = \
+                    len(date_notes[(yy, mm, dd)])
+            for yy in sorted(year_counts, reverse=True):
+                y_counts = year_counts[yy]
+                y_links = {(mm, dd): "%04d-%02d.html#d-%02d" % (yy, mm, dd)
+                           for (mm, dd) in y_counts}
+                y_start, y_weeks = _calendar_year_span(yy, "mon")
+                index_lines.append("<h2>%d</h2>" % yy)
+                index_lines.append(_calendar_year_svg(yy, y_start, y_weeks,
+                                                      y_counts, lang, "mon",
+                                                      links=y_links))
+        index_lines.append("<ul>")
         for (y, m) in page_months:
             month = "%04d-%02d" % (y, m)
             # the entry count of the month page: the dated notes plus
@@ -26323,8 +26401,9 @@ def export_vault(vault, out_dir, *, roots=None, hops=1, direction="both",
 CALENDAR_FORMATS = ("svg", "md", "html", "json")
 CALENDAR_WEEK_STARTS = ("mon", "sun")
 CALENDAR_LANGS = ("ja", "en", "auto")
-CALENDAR_ERROR_WORDS = ("bad_month", "input_not_found", "not_a_directory",
-                        "output_exists", "invalid_option")
+CALENDAR_ERROR_WORDS = ("bad_month", "bad_year", "input_not_found",
+                        "not_a_directory", "output_exists",
+                        "invalid_option")
 # the weekday header names, Monday first (the sun week start rotates the
 # Sunday to the head); `auto` and an unknown word ride the ja names
 CALENDAR_WEEKDAY_NAMES = {
@@ -26712,6 +26791,256 @@ def calendar_month(vault, month, *, week_start="mon", fmt="svg",
     if tasks:
         result["tasks_total"] = sum(cell["tasks"]
                                     for cell in task_counts.values())
+    if out_path is not None:
+        Path(out_path).write_bytes(text.encode("utf-8"))
+        result["path"] = str(out_path)
+    return result
+
+
+# ------------------- 0.43.0: the yearly calendar of the dated notes
+#
+# `calendar_year(vault, year, ...)` counts the dated notes of one year
+# (the same date rule the date pages use, through `_note_date`) and
+# draws the year grid: the columns are the weeks (the week of January
+# 1 through the week of December 31, under the week start), the rows
+# are the seven weekdays, and every day of the year carries one circle
+# whose size carries the count. The grid depends on nothing but the
+# year and the notes: no clock, no today, no note names, no bodies.
+
+CALENDAR_YEAR_FORMATS = ("svg", "md", "json")
+CALENDAR_YEAR_MIN = 1900
+CALENDAR_YEAR_MAX = 2999
+# the count levels of the year grid: (the lower bound of the count, the
+# radius of the circle); a day of zero notes rides the small dot below
+CALENDAR_YEAR_LEVELS = ((1, 3), (2, 4), (4, 5), (7, 6))
+CALENDAR_YEAR_EMPTY_R = 1.0      # the radius of the dot of an empty day
+CALENDAR_YEAR_COUNT_COLOR = "#0072B2"
+CALENDAR_YEAR_CELL = 16.0        # the side of one day cell
+CALENDAR_YEAR_MARGIN = 8.0       # the free border of the svg canvas
+CALENDAR_YEAR_TITLE_H = 20.0     # the height of the year title row
+CALENDAR_YEAR_MONTH_H = 14.0     # the height of the month-name row
+CALENDAR_YEAR_WEEKDAY_W = 24.0   # the width of the weekday rail
+CALENDAR_YEAR_ARIA_WORDS = {"ja": "年間カレンダー", "en": "Yearly calendar"}
+CALENDAR_YEAR_TOTAL_WORDS = {"ja": "合計", "en": "Total"}
+CALENDAR_MONTH_NAMES = {
+    "ja": ("1月", "2月", "3月", "4月", "5月", "6月",
+           "7月", "8月", "9月", "10月", "11月", "12月"),
+    "en": ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
+           "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"),
+}
+# the weekday rail rows of the year grid: the every-other rows from the
+# head (the sun-start grid names its closing Saturday at the row 6 too)
+CALENDAR_YEAR_RAIL_ROWS = {"mon": (0, 2, 4), "sun": (0, 2, 4, 6)}
+
+_CALENDAR_YEAR_RE = re.compile(r"[0-9]{4}")
+
+
+def _calendar_year_span(year, week_start):
+    """The first day of the first week (the week start on or before
+    January 1) and the number of the week columns (the weeks that hold
+    January 1 through December 31)."""
+    first = datetime.date(year, 1, 1)
+    last = datetime.date(year, 12, 31)
+    if week_start == "sun":
+        back = (first.weekday() + 1) % 7
+        ahead = 6 - (last.weekday() + 1) % 7
+    else:
+        back = first.weekday()
+        ahead = 6 - last.weekday()
+    start = first - datetime.timedelta(days=back)
+    weeks = ((last + datetime.timedelta(days=ahead)) - start).days // 7 + 1
+    return start, weeks
+
+
+def _calendar_year_radius(count):
+    """The radius of one day's circle: the days of zero notes ride the
+    small dot, the counted days ride the first level that fits (the
+    size carries the count, never the shade)."""
+    radius = CALENDAR_YEAR_EMPTY_R
+    for low, size in CALENDAR_YEAR_LEVELS:
+        if count >= low:
+            radius = size
+    return radius
+
+
+def _calendar_year_svg(year, start, weeks, counts, lang, week_start,
+                       links=None):
+    """The deterministic inline SVG of one year grid (no trailing
+    newline).
+
+    ``start`` is the first day of the first week and ``weeks`` the
+    number of the week columns (the `_calendar_year_span` pair);
+    ``counts`` maps ``(month, day)`` to its note count and ``links``
+    optionally maps ``(month, day)`` to the href its circle wraps (the
+    dates index embeds the linked form). The cells outside the year
+    stay empty. Every text rides `currentColor`; the count leans on
+    the size of the circle, never on the shade: a day of zero notes
+    carries the small dot of `currentColor`, a day with notes carries
+    the one blue, and the radius rides `CALENDAR_YEAR_LEVELS`."""
+    left = CALENDAR_YEAR_MARGIN + CALENDAR_YEAR_WEEKDAY_W
+    top = CALENDAR_YEAR_MARGIN + CALENDAR_YEAR_TITLE_H \
+        + CALENDAR_YEAR_MONTH_H
+    canvas_w = left + CALENDAR_YEAR_CELL * weeks + CALENDAR_YEAR_MARGIN
+    canvas_h = top + CALENDAR_YEAR_CELL * 7 + CALENDAR_YEAR_MARGIN
+    lang_key = _calendar_lang_key(lang)
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(canvas_w), _m1(canvas_h), _m1(canvas_w), _m1(canvas_h),
+              _html_escape("%s %d" % (CALENDAR_YEAR_ARIA_WORDS[lang_key],
+                                      year), with_quote=True))]
+    out.append('<text class="calendar-year-title" x="%s" y="%s" '
+               'text-anchor="middle" fill="currentColor" font-size="14">'
+               '%d</text>'
+               % (_m1(canvas_w / 2.0),
+                  _m1(CALENDAR_YEAR_MARGIN + CALENDAR_YEAR_TITLE_H / 2.0
+                      + 5.0), year))
+    months_y = CALENDAR_YEAR_MARGIN + CALENDAR_YEAR_TITLE_H \
+        + CALENDAR_YEAR_MONTH_H / 2.0 + 4.0
+    month_names = CALENDAR_MONTH_NAMES[lang_key]
+    for mon in range(1, 13):
+        col = (datetime.date(year, mon, 1) - start).days // 7
+        out.append('<text class="calendar-year-month" x="%s" y="%s" '
+                   'text-anchor="middle" fill="currentColor" '
+                   'font-size="10">%s</text>'
+                   % (_m1(left + col * CALENDAR_YEAR_CELL
+                          + CALENDAR_YEAR_CELL / 2.0), _m1(months_y),
+                      _html_escape(month_names[mon - 1])))
+    names = _calendar_weekday_names(lang, week_start)
+    for row in CALENDAR_YEAR_RAIL_ROWS[week_start]:
+        out.append('<text class="calendar-year-weekday" x="%s" y="%s" '
+                   'text-anchor="end" fill="currentColor" '
+                   'font-size="10">%s</text>'
+                   % (_m1(CALENDAR_YEAR_MARGIN + CALENDAR_YEAR_WEEKDAY_W
+                          - 4.0),
+                      _m1(top + row * CALENDAR_YEAR_CELL
+                          + CALENDAR_YEAR_CELL / 2.0 + 4.0),
+                      _html_escape(names[row])))
+    first_pos = (datetime.date(year, 1, 1) - start).days
+    last_pos = (datetime.date(year, 12, 31) - start).days
+    for pos in range(first_pos, last_pos + 1):
+        day = start + datetime.timedelta(days=pos)
+        count = counts.get((day.month, day.day), 0)
+        circle = ['<circle class="%s" cx="%s" cy="%s" r="%s" fill="%s"/>'
+                  % ("calendar-year-count" if count
+                     else "calendar-year-dot",
+                     _m1(left + (pos // 7) * CALENDAR_YEAR_CELL
+                         + CALENDAR_YEAR_CELL / 2.0),
+                     _m1(top + (pos % 7) * CALENDAR_YEAR_CELL
+                         + CALENDAR_YEAR_CELL / 2.0),
+                     _m1(_calendar_year_radius(count)),
+                     CALENDAR_YEAR_COUNT_COLOR if count
+                     else "currentColor")]
+        if links is not None and (day.month, day.day) in links:
+            out.append('<a class="calendar-link" href="%s">'
+                       % _html_escape(links[(day.month, day.day)],
+                                      with_quote=True))
+            out.extend(circle)
+            out.append("</a>")
+        else:
+            out.extend(circle)
+    out.append("</svg>")
+    return "\n".join(out)
+
+
+def _calendar_year_md(year, months, lang):
+    """The year counts as one markdown table (no trailing newline):
+    one row per month (the month, the note count, the number of the
+    days that carry notes) and the year total row; the words ride the
+    `--lang` (the `auto` rides the ja words)."""
+    lang_key = _calendar_lang_key(lang)
+    heads = {"ja": ("月", "ノート数", "日付のある日の数"),
+             "en": ("Month", "Notes", "Days with notes")}
+    out = ["| " + " | ".join(heads[lang_key]) + " |",
+           "| " + " | ".join(["---"] * 3) + " |"]
+    for entry in months:
+        out.append("| %04d-%02d | %d | %d |"
+                   % (year, entry["month"], entry["total"],
+                      entry["days"]))
+    out.append("| %s | %d | %d |"
+               % (CALENDAR_YEAR_TOTAL_WORDS[lang_key],
+                  sum(entry["total"] for entry in months),
+                  sum(entry["days"] for entry in months)))
+    return "\n".join(out)
+
+
+def calendar_year(vault, year, *, week_start="mon", fmt="svg",
+                  out_path=None, lang="auto", aliases=False,
+                  include_hidden_dirs=False):
+    """Count the dated notes of one year and draw the year grid.
+
+    The date of a note follows the same rule the date pages use (the
+    frontmatter `date` first, else a `YYYY-MM-DD` file stem; a date
+    that is not a real calendar day is no date). The return carries
+    the year, the week start, the per-day counts (`days`, one
+    `{"date": "YYYY-MM-DD", "count": N}` item per day with notes, the
+    zero days stay out), the per-month totals (`months`, one
+    `{"month": M, "total": N, "days": D}` item per month of the year),
+    the year total and the week columns, and the rendered text in
+    `output_text`; with `out_path`, the text is written to that new
+    file (an existing file is never overwritten) and nothing prints.
+    The names and the bodies of the notes ride no output. The grid
+    draws even for a year without dated notes (the empty grid, the
+    total 0). The year takes the `svg`, `md` and `json` formats; the
+    `html` format and the task overlay ride the month alone
+    (`invalid_option` here)."""
+    if week_start not in CALENDAR_WEEK_STARTS or \
+            fmt not in CALENDAR_YEAR_FORMATS or lang not in CALENDAR_LANGS:
+        return _error_dict("calendar", "invalid_option")
+    if not isinstance(year, int) or isinstance(year, bool) or \
+            year < CALENDAR_YEAR_MIN or year > CALENDAR_YEAR_MAX:
+        return _error_dict("calendar", "bad_year")
+    root = Path(vault)
+    if not root.exists():
+        return _error_dict("calendar", "input_not_found")
+    if not root.is_dir():
+        return _error_dict("calendar", "not_a_directory")
+    if out_path is not None and Path(out_path).exists():
+        return _error_dict("calendar", "output_exists")
+    loaded = _load_vault(root, include_hidden_dirs=include_hidden_dirs)
+    counts = {}
+    for note in loaded["notes"]:
+        day = _note_date(note["rel"], note["frontmatter"])
+        if day is None or day[0] != year:
+            continue
+        counts[(day[1], day[2])] = counts.get((day[1], day[2]), 0) + 1
+    start, weeks = _calendar_year_span(year, week_start)
+    months = []
+    for mon in range(1, 13):
+        months.append({"month": mon,
+                       "total": sum(c for (m, _d), c in counts.items()
+                                    if m == mon),
+                       "days": sum(1 for (m, _d) in counts if m == mon)})
+    days_out = [{"date": "%04d-%02d-%02d" % (year, m, d), "count": c}
+                for (m, d), c in sorted(counts.items())]
+    total = sum(counts.values())
+    if fmt == "svg":
+        text = _calendar_year_svg(year, start, weeks, counts, lang,
+                                  week_start) + "\n"
+    elif fmt == "md":
+        text = _calendar_year_md(year, months, lang) + "\n"
+    else:
+        text = _dump_json({
+            "year": year,
+            "week_start": week_start,
+            "weeks": weeks,
+            "months": months,
+            "days": days_out,
+            "total": total,
+        }).decode("utf-8")
+    result = {
+        "notes_version": NOTES_VERSION,
+        "command": "calendar",
+        "year": year,
+        "week_start": week_start,
+        "format": fmt,
+        "days": days_out,
+        "months": months,
+        "total": total,
+        "weeks": weeks,
+        "output_text": text,
+        "exit_code": 0,
+    }
     if out_path is not None:
         Path(out_path).write_bytes(text.encode("utf-8"))
         result["path"] = str(out_path)
@@ -27856,13 +28185,17 @@ def _run_export_site_command(rest, fmt):
 def _run_calendar_command(rest, fmt_global):
     """Parse and run the `calendar` command.
 
-    The `--format` value names the content format (`svg`/`md`/`html`/
-    `json`, the default `svg`); the global `--json` flag rides the json
-    content when `--format` stays out. With `-o`/`--out`, the content
-    writes to that new file and nothing prints; without it, the content
-    prints. Every refusal rides the exit code 2 and writes no file."""
+    The `--month YYYY-MM` and `--year YYYY` values are exclusive (one
+    of them rides alone; both, or neither, is a refusal). The `--format`
+    value names the content format (`svg`/`md`/`html`/`json` for the
+    month, `svg`/`md`/`json` for the year, the default `svg`); the
+    global `--json` flag rides the json content when `--format` stays
+    out. With `-o`/`--out`, the content writes to that new file and
+    nothing prints; without it, the content prints. Every refusal rides
+    the exit code 2 and writes no file."""
     vault_path = None
     month = None
+    year_text = None
     week_start = "mon"
     fmt = None
     out_path = None
@@ -27875,6 +28208,9 @@ def _run_calendar_command(rest, fmt_global):
         a = rest[i]
         if a == "--month":
             month = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 2
+        elif a == "--year":
+            year_text = rest[i + 1] if i + 1 < len(rest) else ""
             i += 2
         elif a in ("-o", "--out"):
             out_path = rest[i + 1] if i + 1 < len(rest) else ""
@@ -27902,18 +28238,35 @@ def _run_calendar_command(rest, fmt_global):
         else:
             vault_path = a
             i += 1
-    if vault_path is None or month is None or \
-            "" in (month, out_path, week_start, fmt, lang):
+    if vault_path is None or (year_text is None) == (month is None) or \
+            "" in (month, year_text, out_path, week_start, fmt, lang):
         data = _error_dict("calendar", "invalid_option")
         _write_out(_dump_json(data) if fmt_global == "json" else
                    b"sieve-notes: error: invalid_option\n")
         return 2
     fmt_val = fmt or ("json" if fmt_global == "json" else "svg")
-    data = calendar_month(vault_path, month, week_start=week_start,
-                          fmt=fmt_val, out_path=out_path, lang=lang,
-                          aliases=aliases,
-                          include_hidden_dirs=include_hidden,
-                          tasks=tasks)
+    if year_text is not None:
+        # the year value rides first (bad_year); the month-only options
+        # refuse after it (invalid_option: the task overlay and the
+        # html format ride the month alone)
+        if _CALENDAR_YEAR_RE.fullmatch(year_text) and \
+                CALENDAR_YEAR_MIN <= int(year_text) <= CALENDAR_YEAR_MAX:
+            if tasks:
+                data = _error_dict("calendar", "invalid_option")
+            else:
+                data = calendar_year(vault_path, int(year_text),
+                                     week_start=week_start, fmt=fmt_val,
+                                     out_path=out_path, lang=lang,
+                                     aliases=aliases,
+                                     include_hidden_dirs=include_hidden)
+        else:
+            data = _error_dict("calendar", "bad_year")
+    else:
+        data = calendar_month(vault_path, month, week_start=week_start,
+                              fmt=fmt_val, out_path=out_path, lang=lang,
+                              aliases=aliases,
+                              include_hidden_dirs=include_hidden,
+                              tasks=tasks)
     if data.get("error"):
         if fmt_val == "json":
             _write_out(_dump_json(data))

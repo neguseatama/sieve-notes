@@ -633,8 +633,9 @@ class VocabularyTest(unittest.TestCase):
         self.assertEqual(CALENDAR_FORMATS, ("svg", "md", "html", "json"))
         self.assertEqual(CALENDAR_WEEK_STARTS, ("mon", "sun"))
         self.assertEqual(CALENDAR_LANGS, ("ja", "en", "auto"))
+        # 0.43.0: the year grid gains bad_year beside the month words
         self.assertEqual(CALENDAR_ERROR_WORDS,
-                         ("bad_month", "input_not_found",
+                         ("bad_month", "bad_year", "input_not_found",
                           "not_a_directory", "output_exists",
                           "invalid_option"))
 
