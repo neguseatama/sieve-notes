@@ -1,4 +1,4 @@
-# Sieve Notes v0.44.0
+# Sieve Notes v0.45.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -467,6 +467,12 @@ mermaid の円グラフは chart 側の描き方に乗ります。閉じたガ�
 文字にも乗ります）、`tasks --format kanban` は vault のタスクを同じ
 板のコードの文字に並べ直します（列はタスクの記号に乗り、カードの
 `ticket` にノートのパスと行が乗り、板はノートの囲みに乗って戻ります）。
+閉じたサンキーの記法は流れを帯の太さで描きます（`元,先,量` の CSV の
+3 欄の行が流れを運び、ノードの色は出現順の固定の 8 色に乗り、帯は元の
+ノードの色と値の `<title>` を受けます）、`tasks --format sankey` は
+vault のタスクを同じ流れのコードの文字に並べ直します（ノートと状態ごとに
+`ノート,状態,件数` の 1 行、0 件の状態は出ません。流れはノートの囲みに
+乗って戻ります）。
 chart の囲みは
 自分の記法で棒・折れ線・円を描き（1-2-5 の目盛り・固定の 8 色・凡例）、
 同じ入力は常に同じバイトに描かれ、囲みのコード自身は変わりません。
@@ -580,6 +586,14 @@ kanban
   doing[作業中]
     b1[実装]@{ assigned: '岩崎', ticket: 'T-1' }
   done[完了]
+```
+
+```mermaid
+sankey-beta
+A,B,10
+A,C,5
+B,D,10
+C,D,5
 ```
 
 ```chart
@@ -841,7 +855,7 @@ orphan => lonely
 - `sieve-notes diagnose PATH [--checks markdown|attachments|duplicates]
   [--require-key NAME ...] [--strict] [--no-names] [--aliases]
   [--format text|json]` — vault の所見（7 つの基本の語に、`--checks markdown` で `heading_jump` と `fence_no_language`、`--require-key` で `missing_front_key`、`--checks attachments` で `unreferenced_attachment`、`--checks duplicates` で `duplicate_note_content` を足します。チェックの値はカンマで連ねられます）。
-- `sieve-notes tasks PATH [--due-month YYYY-MM] [--format text|json|kanban] [--lang ja|en]` — vault のタスク項目（既定は件数のみ。タスクの本文は出ません。`--due-month` は月の期限の件数を足します。期限はタスクの行の最初の `📅 YYYY-MM-DD` か `due:: YYYY-MM-DD` です）。`--format kanban` はタスクを板のコードの文字として書きます（列はタスクの記号に乗り、空の列は出ません。カードの `ticket` にノートのパスと行が乗り、板は先頭の 200 枚まで乗ります。`docs/diagrams.md`）。
+- `sieve-notes tasks PATH [--due-month YYYY-MM] [--format text|json|kanban|sankey] [--lang ja|en]` — vault のタスク項目（既定は件数のみ。タスクの本文は出ません。`--due-month` は月の期限の件数を足します。期限はタスクの行の最初の `📅 YYYY-MM-DD` か `due:: YYYY-MM-DD` です）。`--format kanban` はタスクを板のコードの文字として書きます（列はタスクの記号に乗り、空の列は出ません。カードの `ticket` にノートのパスと行が乗り、板は先頭の 200 枚まで乗ります）。`--format sankey` はタスクを流れのコードの文字として書きます（ノートと状態ごとに `ノート,状態,件数` の 1 行。状態は `未着手`・`完了`・`その他` の順で、0 件の状態は出ません。走査は先頭の 60 ノートまで乗ります。`docs/diagrams.md`）。
 - `sieve-notes export-html PATH NOTE --out DIR [--on-exists error|overwrite|alias]
   [--lang CODE] [--include-frontmatter] [--aliases] [--format text|json]` — ノート 1 つにつき自己完結した HTML ファイルを 1 つ書きます（スクリプトなし、外部参照なし、時刻なし。元の `.md` ファイルは変わりません）。
 - `sieve-notes export-site VAULT OUT_DIR [--root REL ...] [--hops N]

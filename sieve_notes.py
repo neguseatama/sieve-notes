@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.44.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.45.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -145,7 +145,10 @@ Command-line tool and library for Markdown note vaults.
                                       marks, the card text rides the task text and
                                       the note path and the line ride the `ticket`
                                       of every card; `--lang ja|en` picks the
-                                      column names).
+                                      column names). `--format sankey` writes the
+                                      tasks as the flow code text (one
+                                      `note,state,count` row per note and task
+                                      state; `--lang ja|en` picks the state names).
 - `export-html PATH NOTE --out DIR`: writes one self-contained HTML file per
                                       note call (a fixed minimal style, no
                                       scripts, no external resources, no
@@ -215,7 +218,7 @@ from fractions import Fraction
 from math import ceil, cos, floor, isqrt, radians, sin
 from pathlib import Path
 
-__version__ = "0.44.0"
+__version__ = "0.45.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -3464,7 +3467,7 @@ def _self_check():
                     (MERMAID_FINDING_KINDS, 2),
                     (DIAGRAM_INPUT_WORDS, 8),
                     (MERMAID_LANGS, 2),
-                    (MERMAID_DIAGRAM_TYPE_WORDS, 8)):
+                    (MERMAID_DIAGRAM_TYPE_WORDS, 7)):
                 if len(words) != expected or len(set(words)) != expected:
                     return 1, f"vocabulary {words[0]}"
             for word_key, words in MERMAID_WORDS.items():
@@ -4025,7 +4028,7 @@ def _self_check():
                     (MINDMAP_NOTICE_WORDS, 3),
                     (TIMELINE_ERROR_WORDS, 5),
                     (TIMELINE_NOTICE_WORDS, 2),
-                    (MERMAID_DIAGRAM_TYPE_WORDS, 8),
+                    (MERMAID_DIAGRAM_TYPE_WORDS, 7),
                     (MATH_EQUATION_ENVS, 13),
                     (MATH_REFUSED_ENVS, 6)):
                 if len(words) != expected or len(set(words)) != expected:
@@ -4860,6 +4863,92 @@ def _self_check():
             (empty / "r.md").write_text("# R\n", encoding="utf-8")
             if tasks_kanban_cards(str(empty)).get("error") != "kanban_none":
                 return 1, "kanban tasks none"
+        # ---- 0.45.0: the sankey diagrams (the closed words, the walk
+        # and the columns of the flow)
+        for words, expected in (
+                (SANKEY_ERROR_WORDS, 7),
+                (SANKEY_NOTICE_WORDS, 1),
+                (SANKEY_TASK_STATES, 3)):
+            if len(words) != expected or len(set(words)) != expected:
+                return 1, f"vocabulary {words[0]}"
+        sk_code = ('sankey-beta\nA,B,10\nA,C,5\nB,D,10\nC,D,5\n')
+        sk = render_mermaid(sk_code)
+        if sk["errors"] or sk["notices"] or \
+                sk["nodes"] != 4 or sk["links"] != 4:
+            return 1, "sankey design counts"
+        ssvg = sk["svg"]
+        if ssvg != render_mermaid(sk_code)["svg"] or \
+                "<script" in ssvg or 'id="' in ssvg:
+            return 1, "sankey deterministic"
+        if not ssvg.startswith('<svg xmlns="http://www.w3.org/2000/svg" '
+                               'viewBox="0.0 0.0 460.0 164.0" '
+                               'width="460.0" height="164.0"') or \
+                ssvg.count('class="sankey-link"') != 4 or \
+                ssvg.count('class="sankey-node"') != 4 or \
+                ssvg.count('class="sankey-name"') != 4 or \
+                ssvg.count("<title>") != 4 or \
+                'stroke-opacity="0.4"' not in ssvg or \
+                'stroke="#0072B2"' not in ssvg or \
+                'aria-label="サンキー図"' not in ssvg or \
+                'aria-label="Sankey diagram"' not in \
+                render_mermaid(sk_code, lang="en")["svg"]:
+            return 1, "sankey design shapes"
+        if "M28.0 56.0 C122.0 56.0 122.0 56.0 216.0 56.0" not in ssvg or \
+                'stroke-width="80.0"' not in ssvg or \
+                'stroke-width="40.0"' not in ssvg:
+            return 1, "sankey bands"
+        for broken_code, word in (
+                ("sankey-beta\n", "sankey_none"),
+                ("sankey-beta\nA,B\n", "bad_row"),
+                ("sankey-beta\nA,B,-1\n", "bad_value"),
+                ("sankey-beta\nA,B,x\n", "bad_value"),
+                ("sankey-beta\nA,A,1\n", "self_link"),
+                ("sankey-beta\nA,B,1\nB,A,1\n", "cycle"),
+                ("sankey-beta\nA,B,1\nA,B,1\n", "duplicate_link"),
+                ("sankey-beta\n%s,B,1\n" % ("名" * 101), "too_large")):
+            failed = render_mermaid(broken_code)
+            if failed["svg"] is not None or \
+                    failed["errors"][0]["word"] != word:
+                return 1, f"sankey {word}"
+        noted = render_mermaid('sankey-beta\n%%{init: {}}%%\nA,B,1\n')
+        if noted["errors"] or noted["links"] != 1 or \
+                [(n["kind"], n["line"])
+                 for n in noted["notices"]] != [("unsupported_syntax", 2)]:
+            return 1, "sankey notices"
+        quoted = render_mermaid('sankey-beta\n"a,b",c,3\n')
+        if quoted["errors"] or quoted["nodes"] != 2:
+            return 1, "sankey quoted name"
+        with tempfile.TemporaryDirectory() as skb:
+            sv = Path(skb) / "sv"
+            sv.mkdir()
+            (sv / "p.md").write_text(
+                "# P\n- [ ] 設計 #todo 📅 2026-12-30\n"
+                "- [x] 実装 ✅ 2026-12-20\n"
+                "- [ ] 検収 due:: 2026-12-31\n"
+                "- [-] 中止\n- [/] 進行中\n"
+                "- [x] 提出 📅 2026-12-30\n"
+                "- [ ] 無効 📅 2026-02-30\n", encoding="utf-8")
+            (sv / "q.md").write_text(
+                "---\ndate: 2026-12-30\n---\n\n# Q\n", encoding="utf-8")
+            srows = tasks_sankey_rows(str(sv))
+            if srows.get("error") or srows["truncated"] or \
+                    srows["rows"] != [("p.md", "open", 3),
+                                      ("p.md", "done", 2),
+                                      ("p.md", "other", 2)]:
+                return 1, "sankey tasks rows"
+            stext = _tasks_sankey_text(srows["rows"])
+            if stext != ("sankey-beta\np.md,未着手,3\n"
+                         "p.md,完了,2\np.md,その他,2\n"):
+                return 1, "sankey tasks text"
+            sback = render_mermaid(stext)
+            if sback["errors"] or sback["notices"] or \
+                    sback["nodes"] != 4 or sback["links"] != 3:
+                return 1, "sankey round trip"
+            sempty = Path(skb) / "se"
+            sempty.mkdir()
+            (sempty / "r.md").write_text("# R\n", encoding="utf-8")
+            if tasks_sankey_rows(str(sempty)).get("error") != "sankey_none":
+                return 1, "sankey tasks none"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -6675,7 +6764,7 @@ MERMAID_LINK_STYLES = ("solid", "dotted", "thick")
 # 0.34.0, the journeys and the quadrant charts since 0.39.0, and the
 # git history diagrams since 0.42.0)
 MERMAID_DIAGRAM_TYPE_WORDS = (
-    "zenuml", "sankey", "xychart", "requirementDiagram",
+    "zenuml", "xychart", "requirementDiagram",
     "block-beta", "flowchart-v2", "C4Context", "C4Container",
 )
 MERMAID_ERROR_WORDS = ("missing_header", "bad_direction", "unclosed_label",
@@ -6718,6 +6807,8 @@ MERMAID_WORDS = {
     "aria-git": {"ja": "Git の履歴図", "en": "Git history diagram"},
     # 0.44.0: the kanban board subset
     "aria-kanban": {"ja": "かんばん", "en": "Kanban board"},
+    # 0.45.0: the sankey subset
+    "aria-sankey": {"ja": "サンキー図", "en": "Sankey diagram"},
     "note": {"ja": "%d 行は描いていません", "en": "%d line(s) are not drawn"},
 }
 MERMAID_LANGS = ("ja", "en")
@@ -7169,7 +7260,8 @@ def _mermaid_parse(text):
             if m is None:
                 head = line.split(None, 1)[0]
                 if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
-                        ("classDiagram", "journey", "quadrantChart", "gitGraph", "kanban"):
+                        ("classDiagram", "journey", "quadrantChart", "gitGraph", "kanban",
+                         "sankey-beta", "sankey"):
                     st.error("unsupported_diagram_type", idx)
                 else:
                     st.error("missing_header", idx)
@@ -7204,7 +7296,9 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     since 0.36.0 the class diagrams (`classDiagram`) do, since
     0.39.0 the user journeys (`journey`) and the quadrant charts
     (`quadrantChart`) do, since 0.42.0 the git history diagrams
-    (`gitGraph`) do, and since 0.44.0 the kanban boards (`kanban`) do.
+    (`gitGraph`) do, since 0.44.0 the kanban boards (`kanban`) do,
+    and since 0.45.0 the sankey diagrams (`sankey-beta`, the `sankey`
+    word rides the same subset) do.
 
     Returns {"svg", "notices", "errors", "nodes", "edges"} for the
     flowcharts and the state diagrams, {"svg", "notices", "errors",
@@ -7220,8 +7314,9 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     the user journeys and {"svg", "notices", "errors", "points",
     "quadrants"} for the quadrant charts and {"svg", "notices",
     "errors", "commits", "branches", "merges", "tags"} for the git
-    history diagrams and {"svg", "notices", "errors", "columns",
-    "cards"} for the kanban boards: the
+    history diagrams, {"svg", "notices", "errors", "columns",
+    "cards"} for the kanban boards and {"svg", "notices", "errors",
+    "nodes", "links"} for the sankey diagrams: the
     `svg` is None when an error word
     stopped the render, `notices` and `errors` carry the closed words
     with the 1-based line inside the code, and the counts ride the keys
@@ -7233,8 +7328,8 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     `id`; the class diagrams carry one marker per relation kind in the
     first-use order, so the `markers` key counts them for the
     per-document numbering; the journeys, the quadrant charts, the git
-    history diagrams and the kanban boards carry no marker, so their
-    SVG keeps no `id`)."""
+    history diagrams, the kanban boards and the sankey diagrams carry
+    no marker, so their SVG keeps no `id`)."""
     if lang not in MERMAID_LANGS:
         raise ValueError("unknown language")
     word, word_line, word_notices = _mermaid_first_word(text)
@@ -7335,6 +7430,14 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
                   "cards": st.cards}
         if not st.errors:
             result["svg"] = _kanban_svg(st, lang)
+        return result
+    if word in ("sankey-beta", "sankey"):
+        st = _sankey_parse(text)
+        result = {"svg": None, "notices": st.notices,
+                  "errors": st.errors, "nodes": len(st.nodes),
+                  "links": len(st.links)}
+        if not st.errors:
+            result["svg"] = _sankey_svg(st, lang)
         return result
     if word not in ("flowchart", "graph"):
         reason = ("unsupported_diagram_type"
@@ -8627,7 +8730,8 @@ def _state_parse(text):
             head = line.split(None, 1)[0]
             if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
                     ("pie", "stateDiagram", "stateDiagram-v2",
-                     "classDiagram", "journey", "quadrantChart", "gitGraph", "kanban"):
+                     "classDiagram", "journey", "quadrantChart", "gitGraph", "kanban",
+                         "sankey-beta", "sankey"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -9138,7 +9242,8 @@ def _gantt_parse(text):
             head = line.split(None, 1)[0]
             if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
                     ("pie", "stateDiagram", "stateDiagram-v2", "erDiagram",
-                     "classDiagram", "journey", "quadrantChart", "gitGraph", "kanban"):
+                     "classDiagram", "journey", "quadrantChart", "gitGraph", "kanban",
+                         "sankey-beta", "sankey"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -9564,7 +9669,8 @@ def _er_parse(text):
             head = line.split(None, 1)[0]
             if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
                     ("pie", "stateDiagram", "stateDiagram-v2", "gantt",
-                     "classDiagram", "journey", "quadrantChart", "gitGraph", "kanban"):
+                     "classDiagram", "journey", "quadrantChart", "gitGraph", "kanban",
+                         "sankey-beta", "sankey"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -9985,7 +10091,8 @@ def _sequence_parse(text):
                     ("flowchart", "graph", "pie", "stateDiagram",
                      "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
                      "timeline", "sequenceDiagram", "classDiagram",
-                     "journey", "quadrantChart", "gitGraph", "kanban"):
+                     "journey", "quadrantChart", "gitGraph", "kanban",
+                         "sankey-beta", "sankey"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -10252,7 +10359,8 @@ def _mindmap_parse(text):
                     ("flowchart", "graph", "pie", "stateDiagram",
                      "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
                      "timeline", "sequenceDiagram", "classDiagram",
-                     "journey", "quadrantChart", "gitGraph", "kanban"):
+                     "journey", "quadrantChart", "gitGraph", "kanban",
+                         "sankey-beta", "sankey"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -10389,7 +10497,8 @@ def _timeline_parse(text):
                     ("flowchart", "graph", "pie", "stateDiagram",
                      "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
                      "timeline", "sequenceDiagram", "classDiagram",
-                     "journey", "quadrantChart", "gitGraph", "kanban"):
+                     "journey", "quadrantChart", "gitGraph", "kanban",
+                         "sankey-beta", "sankey"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -10941,7 +11050,8 @@ def _class_parse(text):
                     ("flowchart", "graph", "pie", "stateDiagram",
                      "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
                      "timeline", "sequenceDiagram", "classDiagram",
-                     "journey", "quadrantChart", "gitGraph", "kanban"):
+                     "journey", "quadrantChart", "gitGraph", "kanban",
+                         "sankey-beta", "sankey"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -11423,7 +11533,8 @@ def _journey_parse(text):
                     ("flowchart", "graph", "pie", "stateDiagram",
                      "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
                      "timeline", "sequenceDiagram", "classDiagram",
-                     "journey", "quadrantChart", "gitGraph", "kanban"):
+                     "journey", "quadrantChart", "gitGraph", "kanban",
+                         "sankey-beta", "sankey"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -11723,7 +11834,8 @@ def _quadrant_parse(text):
                     ("flowchart", "graph", "pie", "stateDiagram",
                      "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
                      "timeline", "sequenceDiagram", "classDiagram",
-                     "journey", "quadrantChart", "gitGraph", "kanban"):
+                     "journey", "quadrantChart", "gitGraph", "kanban",
+                         "sankey-beta", "sankey"):
                 st.error("unsupported_diagram_type", idx)
             else:
                 st.error("missing_header", idx)
@@ -12120,7 +12232,7 @@ def _git_parse(text):
                         ("flowchart", "graph", "pie", "stateDiagram",
                          "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
                          "timeline", "sequenceDiagram", "classDiagram",
-                         "quadrantChart", "journey", "kanban"):
+                         "quadrantChart", "journey", "kanban", "sankey-beta", "sankey"):
                     st.error("unsupported_diagram_type", idx)
                 else:
                     st.error("missing_header", idx)
@@ -13215,8 +13327,8 @@ def _run_diagram_command(rest, fmt):
     input is wrong (the file, the block, the output path) — since
     0.36.0 the class diagram errors ride the 2 as well, since
     0.39.0 the user journeys and the quadrant charts do too, since
-    0.42.0 the git history diagrams do too, and since 0.44.0 the
-    kanban boards do too."""
+    0.42.0 the git history diagrams do too, since 0.44.0 the kanban
+    boards do too, and since 0.45.0 the sankey diagrams do too."""
     source = None
     block = 1
     out_path = None
@@ -13358,6 +13470,11 @@ def _run_diagram_command(rest, fmt):
             # counts
             data["columns"] = result["columns"]
             data["cards"] = result["cards"]
+        elif "links" in result:
+            # 0.45.0: the sankey diagram carries the node and the flow
+            # counts
+            data["nodes"] = result["nodes"]
+            data["links"] = result["links"]
         elif "participants" in result:
             # 0.34.0: the sequence diagram carries the participant and
             # the message counts
@@ -13410,11 +13527,13 @@ def _run_diagram_command(rest, fmt):
         # 0.36.0: the class diagram errors ride the 2 of the closed
         # words; 0.39.0: the journeys and the quadrant charts do too;
         # 0.42.0: the git history diagrams do too; 0.44.0: the kanban
-        # boards do too; the other diagrams keep the 1
+        # boards do too; 0.45.0: the sankey diagrams do too; the other
+        # diagrams keep the 1
         return 2 if ("classes" in result or "actors" in result
                      or "quadrants" in result
                      or "commits" in result
-                     or "columns" in result) else 1
+                     or "columns" in result
+                     or "links" in result) else 1
     if result["notices"]:
         return 1
     return 0
@@ -19847,7 +19966,7 @@ def _run_tasks_command(rest, fmt):
         cleaned.append(a)
         i += 1
     if due_missing or lang_missing or not cleaned or \
-            fmt not in ("text", "json", "kanban") or \
+            fmt not in ("text", "json", "kanban", "sankey") or \
             lang not in MERMAID_LANGS:
         _write_out(_dump_json(_error_dict("tasks", "invalid_option")))
         return 2
@@ -19863,6 +19982,18 @@ def _run_tasks_command(rest, fmt):
             sys.stderr.write("sieve-notes: notice: kanban_truncated\n")
         _write_out(_tasks_kanban_text(board, lang).encode("utf-8"))
         return 1 if board["truncated"] else 0
+    if fmt == "sankey":
+        # 0.45.0: the tasks ride the flow code text (one note,state,
+        # count row per note and state; the CLI only)
+        rows = tasks_sankey_rows(cleaned[0],
+                                 include_hidden_dirs=include_hidden)
+        if rows.get("error"):
+            _write_out(_dump_json(rows))
+            return rows["exit_code"]
+        if rows["truncated"]:
+            sys.stderr.write("sieve-notes: notice: sankey_truncated\n")
+        _write_out(_tasks_sankey_text(rows["rows"], lang).encode("utf-8"))
+        return 1 if rows["truncated"] else 0
     data = tasks_vault(cleaned[0], include_hidden_dirs=include_hidden,
                        no_names=no_names, due_month=due_month)
     if data.get("error"):
@@ -27363,7 +27494,8 @@ def _kanban_parse(text):
                         ("flowchart", "graph", "pie", "stateDiagram",
                          "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
                          "timeline", "sequenceDiagram", "classDiagram",
-                         "journey", "quadrantChart", "gitGraph", "kanban"):
+                         "journey", "quadrantChart", "gitGraph", "kanban",
+                         "sankey-beta", "sankey"):
                     st.error("unsupported_diagram_type", idx)
                 else:
                     st.error("missing_header", idx)
@@ -27639,6 +27771,427 @@ def _tasks_kanban_text(board, lang="ja"):
             lines.append("    %s[%s]@{ ticket: '%s' }"
                          % (card["id"], card["text"],
                             "%s:%d" % (card["note"], card["line"])))
+    return "\n".join(lines) + "\n"
+
+
+# ----------------------- 0.45.0: the sankey diagrams (`sankey-beta`)
+# as SVGs
+#
+# One more closed subset of the ` ```mermaid ` fence rides the same
+# engine rules as the other subsets: the `sankey-beta` header (the
+# `sankey` word rides the same subset) draws the flows of one diagram
+# as the bands whose width carries the value.  The rows read the CSV
+# three-field form `source,target,value` (the quoted field carries the
+# commas, the doubled quote rides back as one quote).  The `tasks
+# --format sankey` command writes the tasks of a vault back as the
+# same flow code text, so the flow rides the fence of a note again.
+# The diagram keeps the fixed width table, `currentColor` for the
+# names, the fixed eight colors for the nodes, the closed words and
+# the one-decimal coordinates, and the SVG carries no script, no
+# `foreignObject`, no external reference, no timestamp, no randomness
+# and no `id`.
+
+SANKEY_ERROR_WORDS = ("sankey_none", "bad_row", "bad_value", "self_link",
+                      "cycle", "duplicate_link", "too_large")
+SANKEY_NOTICE_WORDS = ("unsupported_syntax",)
+SANKEY_LIMIT_NODES = 60       # the nodes of one diagram
+SANKEY_LIMIT_LINKS = 200      # the flows of one diagram
+SANKEY_LIMIT_TEXT = 100       # one node name
+SANKEY_LIMIT_VALUE = 1_000_000_000    # one value at most (10^9)
+SANKEY_MAX_DECIMALS = 3       # the decimals of one value at most
+SANKEY_MARGIN = 16.0          # the outer margin of the figure
+SANKEY_NODE_W = 12.0          # the width of one node
+SANKEY_COLUMN_STEP = 200.0    # the room between two columns, left edges
+SANKEY_NODE_GAP = 12.0        # the room between two nodes of a column
+SANKEY_NAME_PAD_X = 8.0       # the room between the node and its name
+SANKEY_SCALE_TOP = 120.0      # the tallest column rides this height
+SANKEY_STROKE_OPACITY = "0.4"
+SANKEY_COLORS = CHART_COLORS          # the fixed eight (the gray rides last)
+SANKEY_TASK_STATES = ("open", "done", "other")
+SANKEY_STATE_NAMES = {
+    "ja": {"open": "未着手", "done": "完了", "other": "その他"},
+    "en": {"open": "To Do", "done": "Done", "other": "Other"},
+}
+SANKEY_VALUE_RE = re.compile(r"[0-9]+(\.[0-9]{1,3})?")
+
+
+class _SankeyParse:
+    __slots__ = ("order", "nodes", "links", "notices", "errors",
+                 "header_line")
+
+    def __init__(self):
+        self.order = []         # the node names in the first-seen order
+        self.nodes = {}         # name -> {"in": Fraction, "out": Fraction}
+        self.links = []         # {"src", "dst", "value", "line"}
+        self.notices = []
+        self.errors = []
+        self.header_line = 1
+
+    def notice(self, kind, line):
+        self.notices.append({"kind": kind, "line": line})
+
+    def error(self, word, line):
+        self.errors.append({"word": word, "line": line})
+
+
+def _sankey_split_fields(text):
+    """One CSV line as (fields, quoted), or None when the quotes do
+    not close or text rides past a closing quote.
+
+    A field written in quotes carries the commas and rides back as
+    its inner text (the doubled quote rides back as one quote); every
+    field loses the edge blanks.  The flag rides beside the field
+    (the value reader strips the edge blanks of the quoted forms
+    too)."""
+    fields = []
+    quoted = []
+    i, n = 0, len(text)
+    while True:
+        if i < n and text[i] == '"':
+            buf = []
+            i += 1
+            while True:
+                if i >= n:
+                    return None          # the quotes do not close
+                if text[i] == '"':
+                    if i + 1 < n and text[i + 1] == '"':
+                        buf.append('"')
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                buf.append(text[i])
+                i += 1
+            while i < n and text[i] in " \t":
+                i += 1
+            fields.append("".join(buf))
+            quoted.append(True)
+            if i >= n:
+                break
+            if text[i] != ",":
+                return None              # text past the closing quote
+            i += 1
+            continue
+        j = text.find(",", i)
+        if j == -1:
+            fields.append(text[i:].strip())
+            quoted.append(False)
+            break
+        fields.append(text[i:j].strip())
+        quoted.append(False)
+        i = j + 1
+    return fields, quoted
+
+
+def _sankey_parse(text):
+    """Parse one sankey diagram code text under the closed subset.
+
+    Returns the state: the node names in the first-seen order, the in
+    and out sums of every node, the links in the written order and the
+    closed words.  The fatal error stops the walk; the notices ride.
+    The column of one node rides the longest path of the incoming
+    flows (a node without incoming flows rides the column 0), the
+    value of one node rides `max(in, out)`, and a row that closes a
+    cycle rides the fatal `cycle`."""
+    st = _SankeyParse()
+    seen_links = set()
+    in_settings = False
+    lines = _normalize_text(text).split("\n")
+    started = False
+    for idx, raw in enumerate(lines, 1):
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("%%"):
+            if stripped.startswith("%%{"):
+                st.notice("unsupported_syntax", idx)
+            continue
+        if not started:
+            head = stripped.split(None, 1)[0]
+            if head not in ("sankey-beta", "sankey"):
+                if head in MERMAID_DIAGRAM_TYPE_WORDS or head in \
+                        ("flowchart", "graph", "pie", "stateDiagram",
+                         "stateDiagram-v2", "gantt", "erDiagram", "mindmap",
+                         "timeline", "sequenceDiagram", "classDiagram",
+                         "journey", "quadrantChart", "gitGraph", "kanban"):
+                    st.error("unsupported_diagram_type", idx)
+                else:
+                    st.error("missing_header", idx)
+                return st
+            started = True
+            st.header_line = idx
+            if stripped not in ("sankey-beta", "sankey"):
+                st.notice("unsupported_syntax", idx)
+            continue
+        # the settings block of the `---` fence rides one notice at
+        # its opening fence and the rows inside stay out (the closing
+        # fence stays out too)
+        if in_settings:
+            if stripped == "---":
+                in_settings = False
+            continue
+        if stripped == "---":
+            st.notice("unsupported_syntax", idx)
+            in_settings = True
+            continue
+        split = _sankey_split_fields(stripped)
+        if split is None:
+            st.error("bad_row", idx)
+            return st
+        fields, quoted = split
+        if len(fields) != 3:
+            st.error("bad_row", idx)
+            return st
+        src, dst = fields[0].strip(), fields[1].strip()
+        value_text = fields[2].strip()
+        if not src or not dst:
+            st.error("bad_row", idx)
+            return st
+        if not SANKEY_VALUE_RE.fullmatch(value_text):
+            st.error("bad_value", idx)
+            return st
+        value = Fraction(value_text)
+        if value <= 0 or value > SANKEY_LIMIT_VALUE:
+            st.error("bad_value", idx)
+            return st
+        if src == dst:
+            st.error("self_link", idx)
+            return st
+        if (src, dst) in seen_links:
+            st.error("duplicate_link", idx)
+            return st
+        for name in (src, dst):
+            if len(name) > SANKEY_LIMIT_TEXT:
+                st.error("too_large", idx)
+                return st
+        if src not in st.nodes:
+            if len(st.order) >= SANKEY_LIMIT_NODES:
+                st.error("too_large", idx)
+                return st
+            st.nodes[src] = {"in": Fraction(0), "out": Fraction(0)}
+            st.order.append(src)
+        if dst not in st.nodes:
+            if len(st.order) >= SANKEY_LIMIT_NODES:
+                st.error("too_large", idx)
+                return st
+            st.nodes[dst] = {"in": Fraction(0), "out": Fraction(0)}
+            st.order.append(dst)
+        if len(st.links) >= SANKEY_LIMIT_LINKS:
+            st.error("too_large", idx)
+            return st
+        # the row closes a cycle when the target already reaches the
+        # source through the flows written so far
+        adj = {}
+        for link in st.links:
+            adj.setdefault(link["src"], []).append(link["dst"])
+        reach = {dst}
+        frontier = [dst]
+        while frontier:
+            for nxt in adj.get(frontier.pop(), ()):
+                if nxt not in reach:
+                    reach.add(nxt)
+                    frontier.append(nxt)
+        if src in reach:
+            st.error("cycle", idx)
+            return st
+        seen_links.add((src, dst))
+        st.links.append({"src": src, "dst": dst, "value": value,
+                         "text": value_text, "line": idx})
+        st.nodes[src]["out"] += value
+        st.nodes[dst]["in"] += value
+    if not started:
+        st.error("missing_header", 1)
+        return st
+    if not st.links:
+        st.error("sankey_none", st.header_line)
+    return st
+
+
+def _sankey_columns(st):
+    """The column of every node: the longest path of the incoming
+    flows (a node without incoming flows rides the column 0)."""
+    columns = {}
+    for name in st.order:
+        columns[name] = 0
+    for _pass in range(len(st.order)):
+        changed = False
+        for link in st.links:
+            want = columns[link["src"]] + 1
+            if want > columns[link["dst"]]:
+                columns[link["dst"]] = want
+                changed = True
+        if not changed:
+            break
+    return columns
+
+
+def _sankey_svg(st, lang):
+    """The deterministic SVG of one parsed sankey diagram.
+
+    The columns ride the longest incoming path; the nodes of one
+    column stack top down in the first-seen order (the top edge rides
+    y 16).  The scale carries the tallest column (`k = 120 / the
+    largest node-value sum of one column`), the node height rides
+    `max(in, out) x k`, and the band width rides the value x k.  The
+    bands stack on each node in the written order (the outgoing bands
+    over the out sum, the incoming bands over the in sum) and carry
+    the color of their source node.  The drawing order is the bands,
+    the nodes and the names."""
+    # the exact arithmetic rides the fractions; the one-decimal output
+    # is the only rounding (the house rule)
+    margin = Fraction(int(SANKEY_MARGIN))
+    node_w = Fraction(int(SANKEY_NODE_W))
+    step = Fraction(int(SANKEY_COLUMN_STEP))
+    gap = Fraction(int(SANKEY_NODE_GAP))
+    name_pad = Fraction(int(SANKEY_NAME_PAD_X))
+    columns = _sankey_columns(st)
+    column_count = max(columns.values()) + 1 if st.order else 1
+    # the column sums of the node values, then the scale
+    column_sum = {}
+    for name in st.order:
+        node_value = max(st.nodes[name]["in"], st.nodes[name]["out"])
+        c = columns[name]
+        column_sum[c] = column_sum.get(c, Fraction(0)) + node_value
+    k = Fraction(int(SANKEY_SCALE_TOP)) / max(column_sum.values())
+    # the node geometry: the first-seen order stacks inside the column
+    node_x = {}
+    node_y = {}
+    node_h = {}
+    per_column = {}
+    for name in st.order:
+        per_column.setdefault(columns[name], []).append(name)
+    for c, names in per_column.items():
+        x = margin + c * step
+        y = margin
+        for name in names:
+            node_x[name] = x
+            node_y[name] = y
+            node_h[name] = max(st.nodes[name]["in"],
+                               st.nodes[name]["out"]) * k
+            y += node_h[name] + gap
+    column_h = {}
+    for c, names in per_column.items():
+        height = gap * (len(names) - 1)
+        for name in names:
+            height += node_h[name]
+        column_h[c] = height
+    # the band offsets: the outgoing and the incoming bands stack in
+    # the written order over their node
+    out_offset = {name: Fraction(0) for name in st.order}
+    in_offset = {name: Fraction(0) for name in st.order}
+    bands = []
+    for link in st.links:
+        src, dst = link["src"], link["dst"]
+        value = link["value"]
+        width = value * k
+        y1 = node_y[src] + out_offset[src] + width / 2
+        y2 = node_y[dst] + in_offset[dst] + width / 2
+        out_offset[src] += width
+        in_offset[dst] += width
+        bands.append((src, dst, y1, y2, width, link["text"]))
+    colors = {name: SANKEY_COLORS[i] if i < 8 else SANKEY_COLORS[-1]
+              for i, name in enumerate(st.order)}
+    last_names = per_column[column_count - 1]
+    max_name_w = max(_mermaid_text_width([n]) for n in last_names)
+    canvas_w = (margin + (column_count - 1) * step + node_w + name_pad
+                + max_name_w + margin)
+    canvas_h = margin + max(column_h.values()) + margin
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(canvas_w), _m1(canvas_h), _m1(canvas_w), _m1(canvas_h),
+              _html_escape(MERMAID_WORDS["aria-sankey"][lang],
+                           with_quote=True))]
+    for src, dst, y1, y2, width, value_text in bands:
+        x1 = node_x[src] + node_w
+        x2 = node_x[dst]
+        mid = (x1 + x2) / 2
+        color = colors[src]
+        out.append('<path class="sankey-link" d="M%s %s C%s %s %s %s '
+                   '%s %s" fill="none" stroke="%s" stroke-opacity="%s" '
+                   'stroke-width="%s">'
+                   % (_m1(x1), _m1(y1), _m1(mid), _m1(y1), _m1(mid),
+                      _m1(y2), _m1(x2), _m1(y2), color,
+                      SANKEY_STROKE_OPACITY, _m1(width)))
+        out.append('<title>%s → %s: %s</title>'
+                   % (_html_escape(src), _html_escape(dst),
+                      _html_escape(value_text)))
+        out.append("</path>")
+    for name in st.order:
+        out.append('<rect class="sankey-node" x="%s" y="%s" width="%s" '
+                   'height="%s" fill="%s"/>'
+                   % (_m1(node_x[name]), _m1(node_y[name]), _m1(node_w),
+                      _m1(node_h[name]), colors[name]))
+    for name in st.order:
+        cy = node_y[name] + node_h[name] / 2
+        out.append('<text class="sankey-name" x="%s" y="%s" '
+                   'text-anchor="start" fill="currentColor" '
+                   'font-size="14">%s</text>'
+                   % (_m1(node_x[name] + node_w + name_pad), _m1(cy + 5),
+                      _html_escape(name)))
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def _sankey_task_rows_of(note):
+    """(state, count) per note: the same scan the `tasks` counts ride
+    (`open`/`done`/`other`), the counts only."""
+    counts = {"open": 0, "done": 0, "other": 0}
+    for _line_no, kind in _task_items_of(note):
+        counts[kind] += 1
+    return counts
+
+
+def tasks_sankey_rows(path, *, include_hidden_dirs=False,
+                      max_file_bytes=DEFAULT_MAX_FILE_BYTES,
+                      max_files=DEFAULT_MAX_FILES):
+    """The flow rows of a vault in the output order.
+
+    Returns {"rows", "truncated"} or an error dict: one
+    (note path, state, count) row per note and task state with a count
+    above zero, the notes in the path order and the states in the
+    `open`, `done`, `other` order.  The scan rides the first 60 notes
+    of the path order and `truncated` reports the cap.  The vault is
+    only read."""
+    root = Path(path)
+    if not root.exists():
+        return _error_dict("tasks", "input_not_found")
+    if not root.is_dir():
+        return _error_dict("tasks", "not_a_directory")
+    loaded = _load_vault(path, include_hidden_dirs=include_hidden_dirs,
+                         max_file_bytes=max_file_bytes,
+                         max_files=max_files)
+    notes = sorted(loaded["notes"], key=lambda n: n["rel"])
+    truncated = len(notes) > SANKEY_LIMIT_NODES
+    if truncated:
+        notes = notes[:SANKEY_LIMIT_NODES]
+    rows = []
+    total = 0
+    for note in notes:
+        counts = _sankey_task_rows_of(note)
+        for state in SANKEY_TASK_STATES:
+            if counts[state]:
+                rows.append((note["rel"], state, counts[state]))
+                total += counts[state]
+    if not total:
+        return _error_dict("tasks", "sankey_none")
+    return {"rows": rows, "truncated": truncated}
+
+
+def _tasks_sankey_text(rows, lang="ja"):
+    """The flow code text of the tasks (one `note,state,count` row per
+    line; the note name that reads as a state name rides the `./`
+    prefix, so the note and the state stay two nodes)."""
+    names = SANKEY_STATE_NAMES[lang]
+    state_names = set(names.values())
+    lines = ["sankey-beta"]
+    for rel, state, count in rows:
+        name = rel
+        if name in state_names:
+            name = "./" + name
+        if "," in name or '"' in name:
+            name = '"%s"' % name.replace('"', '""')
+        lines.append("%s,%s,%d" % (name, names[state], count))
     return "\n".join(lines) + "\n"
 
 
@@ -30779,7 +31332,7 @@ def main(argv=None) -> int:
     if cmd not in ("graph", "plan", "apply", "undo", "props-apply",
                    "view-export", "calendar") and \
             fmt not in ("text", "json") and \
-            not (cmd == "tasks" and fmt == "kanban"):
+            not (cmd == "tasks" and fmt in ("kanban", "sankey")):
         data = _error_dict(cmd, "invalid_option")
         _emit(data, "json", None)
         return 2

@@ -1,3 +1,12 @@
+## [0.45.0] - 2026-12-30
+
+### Added
+
+- The ` ```mermaid ` fence draws the sankey diagrams (`sankey-beta`, the `sankey` word rides the same subset): the CSV three-field rows carry the `元,先,量` flows (the quoted field carries the commas and the doubled quote rides back as one quote), the column of one node rides the longest path of its incoming flows, the node value rides the larger of its in and out sums, and the scale carries the tallest column, so the node heights and the band widths ride the value.
+- The nodes ride the fixed eight colors in the first-seen order (the ninth node and past ride the gray `#999999`), every band carries the color of its source node at the stroke opacity 0.4 with the `<title>` of `元 → 先: 量`, and the names ride right of their nodes in `currentColor`, so nothing leans on the color alone.
+- The closed words ride the command walk: the errors (`sankey_none`, `bad_row`, `bad_value`, `self_link`, `cycle`, `duplicate_link`, `too_large` past the limits of 60 nodes, 200 flows, 100 characters and one value of at most 10⁹ with three decimals) ride the exit code 2, and the `%%{ directive` lines and the `---` settings fence ride out with the `unsupported_syntax` notice while the rest draws. The word lists ride the module as `SANKEY_ERROR_WORDS`, `SANKEY_NOTICE_WORDS`, `SANKEY_TASK_STATES`, `SANKEY_STATE_NAMES` and `SANKEY_COLORS`, and `diagnose --checks mermaid` and the three exports carry the diagram through the same engine.
+- The `tasks` command gains `--format sankey`: the tasks of a vault ride back as the same flow code text (one `note,state,count` row per note and task state in the `未着手`/`完了`/`その他` order with the zero counts out, the note name that reads as a state name rides the `./` prefix, and the scan rides the first 60 notes with the `sankey_truncated` notice on the standard error), so the flow rides the fence of a note again; a vault without tasks refuses with `sankey_none`. The sankey rides the docs: the sankey section of `docs/diagrams.md`, the word lists of `docs/vocabulary.md`, and the flow example of both READMEs.
+
 ## [0.44.0] - 2026-12-29
 
 ### Added

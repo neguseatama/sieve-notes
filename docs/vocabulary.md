@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.44.0 are limited to the
+The words that appear in the output of Sieve Notes 0.45.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -1157,3 +1157,61 @@ board code text; see `docs/diagrams.md`.
 - The public function `tasks_kanban_cards(path, ...)` returns the
   ordered cards (`columns`, `cards`, `truncated`) or an error dict;
   the text builder stays private.
+
+## Sankey diagram words (0.45.0, closed sets)
+
+The ` ```mermaid ` sankey diagrams (`sankey-beta`, the `sankey` word
+rides the same subset) draw under a closed subset; see
+`docs/diagrams.md`.
+
+- The sankey error words (exactly seven, `SANKEY_ERROR_WORDS`, no
+  SVG, the exit code 2): `sankey_none`, `bad_row`, `bad_value`,
+  `self_link`, `cycle`, `duplicate_link`, `too_large`.
+- The sankey notice words (exactly one, `SANKEY_NOTICE_WORDS`, the
+  rest draws): `unsupported_syntax`.
+- The sankey limits (`SANKEY_LIMIT_NODES`, `SANKEY_LIMIT_LINKS`,
+  `SANKEY_LIMIT_TEXT`, `SANKEY_LIMIT_VALUE`, `SANKEY_MAX_DECIMALS`):
+  60 nodes, 200 flows, a node name of up to 100 characters, one value
+  of at most 10⁹ with at most three decimals (the value reads a number
+  above zero).
+- The node colors ride the fixed eight in the first-seen order
+  (`SANKEY_COLORS`) and the ninth node and past ride the gray
+  `#999999`; the band carries the color of its source node at the
+  stroke opacity 0.4, and the `<title>` of every band reads
+  `元 → 先: 量`, so nothing leans on the color alone.
+- The word that left the mermaid type list when the subset started to
+  draw: `sankey` (the list carries exactly seven words now).
+- The `diagram` command answers the `nodes` and `links` counts of a
+  sankey diagram, the error words ride the exit code 2 (the notices
+  keep the exit code 1), and `diagnose --checks mermaid` reports the
+  subset through the same closed kinds.
+- The fixed human words (Japanese and English, `--lang ja|en`): the
+  `aria-label` of the SVG (`サンキー図` / `Sankey diagram`).
+- The fixed classes of the SVG: `sankey-link`, `sankey-node` and
+  `sankey-name`; the SVG carries no marker or `id`, the names ride
+  `currentColor` and every coordinate carries one decimal (the exact
+  arithmetic rides the fractions; the one-decimal output is the only
+  rounding).
+- The return values of `render_mermaid`: the sankey diagram carries
+  the keys `svg`, `notices`, `errors`, `nodes` and `links`.
+
+## Task flow words (0.45.0, closed sets)
+
+The `tasks --format sankey` command writes the tasks of a vault as the
+flow code text; see `docs/diagrams.md`.
+
+- The task states (exactly three, `SANKEY_TASK_STATES`, the row order,
+  the zero counts stay out): `open`, `done`, `other`. The state names
+  ride `SANKEY_STATE_NAMES` (`--lang ja|en`): Japanese
+  `未着手`/`完了`/`その他`, English `To Do`/`Done`/`Other`.
+- One row reads `ノートの相対パス,状態の名前,件数` per note and state
+  (the notes ride the path order); the note name that reads as a state
+  name rides the `./` prefix, and the name that carries a comma (or a
+  quote) rides in quotes with the doubled quote.
+- The flow error word (the exit code 2): `sankey_none` (the vault
+  carries no task at all). The scan of more than 60 notes rides the
+  first 60 of the path order and the notice `sankey_truncated` rides
+  the standard error (the exit code 1).
+- The public function `tasks_sankey_rows(path, ...)` returns the
+  ordered rows (`rows`, `truncated`) or an error dict; the text
+  builder stays private.
