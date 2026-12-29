@@ -1,6 +1,6 @@
 # Link resolution rules
 
-The rules by which Sieve Notes 0.43.0 resolves links. The official
+The rules by which Sieve Notes 0.44.0 resolves links. The official
 documentation listed in `docs/formats.md` is the basis for these rules. Where
 the documentation is silent, the rule written here is the default.
 

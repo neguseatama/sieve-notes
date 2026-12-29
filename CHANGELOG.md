@@ -1,3 +1,12 @@
+## [0.44.0] - 2026-12-29
+
+### Added
+
+- The ` ```mermaid ` fence draws the kanban boards (`kanban`): the two-level indentation carries the columns and the cards (the first column line fixes the column depth, a deeper line is the card of the newest column), the card may carry the `@{ … }` meta tail (the `assigned`, `ticket` and `priority` keys in any order, any of them left out), the priority takes the stripe of its fixed color at the left edge of the card while the priority word rides the meta line (the values join with ` / ` on the last line of the card), and every column frame takes the height of the tallest column.
+- The `tasks` command gains `--format kanban`: the tasks of a vault ride back as the same board code text (the columns ride the task marks — `todo`/`doing`/`done`/`cancelled`/`other`, the empty columns stay out —, the card ids ride the output order (`t1`, `t2`, ...), the `ticket` of every card carries the note path and the line, and the card text rides the first 100 characters and the ellipsis when it ran over), so the board rides the fence of a note again; the board of more than 200 tasks carries the first 200 with the `kanban_truncated` notice on the standard error, and a vault without tasks refuses with `kanban_none`.
+- The closed words of the board ride the command walk: the errors (`kanban_none`, `bad_column`, `bad_card`, `bad_meta`, `duplicate_id`, `too_large` past the limits of 12 columns, 200 cards and 100 characters) ride the exit code 2, and the `%%{ directive` lines, the `ticketBaseUrl:` lines, a key outside the closed three and the header tail ride out with the `unsupported_syntax` notice while the rest draws. The word lists ride the module as `KANBAN_ERROR_WORDS`, `KANBAN_NOTICE_WORDS`, `KANBAN_PRIORITIES`, `KANBAN_PRIORITY_COLORS`, `KANBAN_META_KEYS` and `KANBAN_COLUMN_NAMES`, and `diagnose --checks mermaid` and the three exports carry the board through the same engine.
+- The kanban rides the docs: the kanban section of `docs/diagrams.md`, the word lists of `docs/vocabulary.md`, and the board example of both READMEs.
+
 ## [0.43.0] - 2026-12-28
 
 ### Added
