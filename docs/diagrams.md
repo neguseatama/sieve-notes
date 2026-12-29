@@ -1,6 +1,6 @@
 # Diagrams: the mermaid and chart fences as SVGs
 
-Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.44.0
+Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.45.0
 reads closed subsets of both and renders them as deterministic inline
 SVGs: the same input always produces the same bytes, the drawing colors
 ride the fixed eight-color cycle and `currentColor` (the stroke, the
@@ -52,8 +52,9 @@ charts, `entities`/`relations` for the ER diagrams,
 `participants`/`messages` for the sequence diagrams, `nodes`/`depth`
 for the mind maps, `sections`/`periods`/`events` for the
 timelines, `sections`/`tasks`/`actors` for the user journeys and
-`points`/`quadrants` for the quadrant charts and `columns`/`cards`
-for the kanban boards), and `--lang ja|en`
+`points`/`quadrants` for the quadrant charts, `columns`/`cards`
+for the kanban boards and `nodes`/`links` for the sankey diagrams),
+and `--lang ja|en`
 picks the fixed words of the
 `aria-label`.
 
@@ -913,6 +914,73 @@ kanban
   done[完了]
 ```
 
+## The sankey diagrams
+
+A ` ```mermaid ` fence whose header line reads `sankey-beta` (the
+`sankey` word rides the same subset) draws the flows of one diagram as
+the bands whose width carries the value. The rows read the CSV
+three-field form `元,先,量` (the empty lines ride nowhere; the name
+that carries a comma rides in quotes and the doubled quote rides back
+as one quote; every field loses the edge blanks). The value reads a
+number above zero with at most three decimals and at most 10⁹.
+
+The column of one node rides the longest path of its incoming flows
+(the nodes without incoming flows ride the column 0), and the value of
+one node rides the larger of its incoming sum and its outgoing sum.
+The scale carries the tallest column (`k = 120 ÷ the largest node-value
+sum of one column`), so the node height rides the value × k and the
+band width rides the value × k. The nodes of one column stack top down
+in the first-seen order (the top edge rides y 16, the room between the
+nodes is 12), the node rides the width 12 rectangle of its color (the
+fixed eight in the first-seen order, the ninth node and past ride the
+gray `#999999`), and the name rides right of the node (`x+12+8`, at
+the center +5) in `currentColor`, so nothing leans on the color alone.
+The band rides from the right edge of its source to the left edge of
+its target through the cubic curve whose control points carry the x
+midpoint and the end y of each side; the width of the band carries the
+value, the color carries the source node, the stroke rides the opacity
+0.4, and the `<title>` of every band reads `元 → 先: 量`. The bands
+touch their nodes at the positions stacked in the written order (the
+outgoing bands over the out sum, the incoming bands over the in sum).
+The drawing order is the bands, the nodes and the names; the names ride
+`currentColor` and every coordinate carries one decimal.
+
+| Form | Carries |
+| --- | --- |
+| `sankey-beta` / `sankey` | the header |
+| `元,先,量` | one flow (the CSV three-field row) |
+| `"名前"` | the quoted field (the commas ride inside; the doubled quote rides back as one quote) |
+| `%%{ directive`, the `---` settings fence | the notice skips the row (the `---` fence rides one notice at its opening line) and the rest draws |
+
+| Limit | Value |
+| --- | --- |
+| Nodes | 60 |
+| Flows | 200 |
+| One node name | 100 characters |
+| One value | above 0, at most three decimals, at most 10⁹ |
+
+| Error word (no SVG) | When |
+| --- | --- |
+| `sankey_none` | the diagram carries no flow at all |
+| `bad_row` | a row the three-field form cannot carry (the quotes that do not close ride it too) |
+| `bad_value` | a value that is no number, at or below zero, or past the limits |
+| `self_link` | a flow whose source and target are the same node |
+| `cycle` | a flow that closes a loop of the flows written so far |
+| `duplicate_link` | the same `元,先` pair written twice |
+| `too_large` | a count or a name past the limits |
+
+| Notice word (the line skips, the rest draws) | When |
+| --- | --- |
+| `unsupported_syntax` | the `%%{ directive` lines and the `---` settings fence |
+
+```mermaid
+sankey-beta
+A,B,10
+A,C,5
+B,D,10
+C,D,5
+```
+
 ## The words the render reports
 
 A form outside the subset carries a closed word with the 1-based line
@@ -922,7 +990,8 @@ render continues. The error word table of the flowchart section above
 carries two more words for the mermaid pie (`bad_slice`, `bad_value`);
 the state diagram, the pie, the gantt, the ER, the sequence, the mind
 map, the timeline, the class diagram, the user journey, the quadrant
-chart, the git history and the kanban sections name their own.
+chart, the git history, the kanban and the sankey sections name their
+own.
 
 The line numbers stay inside the code; `find_mermaid_blocks` and
 `find_chart_blocks` carry the note line of every fence (`start`), so
@@ -958,8 +1027,8 @@ one `mermaid_syntax_error` finding per error word and one
 `mermaid_unsupported` finding per notice, each with the note and the
 note line of the code line — the state diagrams, the pie charts, the
 sequence diagrams, the mind maps, the timelines, the class diagrams,
-the user journeys, the quadrant charts, the git history diagrams and
-the kanban boards ride the same check. `diagnose --checks chart` observes every chart fence:
+the user journeys, the quadrant charts, the git history diagrams, the
+kanban boards and the sankey diagrams ride the same check. `diagnose --checks chart` observes every chart fence:
 one `chart_syntax_error` per error word and one `chart_unsupported` per
 notice. The counts and the rows ride the report only when the check
 runs; the other checks and the plain output stay what they are.
@@ -976,8 +1045,9 @@ ER diagram, `participants`/`messages` for a sequence diagram,
 timeline, `classes`/`relations` for a class diagram with the
 `markers` count of its relation kinds, `sections`/`tasks`/`actors`
 for a user journey, `points`/`quadrants` for a quadrant chart,
-`commits`/`branches`/`merges`/`tags` for a git history diagram and
-`columns`/`cards` for a kanban board).
+`commits`/`branches`/`merges`/`tags` for a git history diagram,
+`columns`/`cards` for a kanban board and `nodes`/`links` for a sankey
+diagram).
 `render_chart(text, lang="ja")` renders one chart code text and returns
 `svg`, `notices`, `errors`, `series` and `points`.
 `find_mermaid_blocks(note_text)` and `find_chart_blocks(note_text)`

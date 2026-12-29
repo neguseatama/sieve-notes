@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.44.0: the `graph` command narrows and colors
+"""Tests for Sieve Notes 0.45.0: the `graph` command narrows and colors
 the link graph (the `--focus`/`--depth` neighborhood that follows the
 links in both directions inside the filtered set, the `--search`/`--where`
 note filters of the `find` grammar with the `graph_empty` and

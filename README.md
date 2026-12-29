@@ -1,4 +1,4 @@
-# Sieve Notes v0.44.0
+# Sieve Notes v0.45.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -581,7 +581,14 @@ its word rides the meta line, so nothing leans on the color alone),
 and `tasks --format kanban` writes the tasks of a vault back as the
 same board code text (the columns ride the task marks, the note path
 and the line ride the `ticket` of every card, and the board rides the
-fence of a note again). The chart fence draws the bar, the line and the pie charts
+fence of a note again). The closed sankey subset draws the flows of
+one diagram as the bands whose width carries the value (the CSV
+three-field rows carry the `元,先,量` forms, the node colors ride the
+fixed eight in the first-seen order, and every band carries the color
+of its source node with the `<title>` of its value), and
+`tasks --format sankey` writes the tasks of a vault as the same flow
+code text (one `note,state,count` row per note and task state, so the
+flow rides the fence of a note again). The chart fence draws the bar, the line and the pie charts
 in its own notation (the 1-2-5 ticks, the fixed eight colors, the
 legend); the same input always renders to the same bytes, and the
 fence itself never changes. `diagram note.md` shows one block on the
@@ -695,6 +702,14 @@ kanban
   doing[作業中]
     b1[実装]@{ assigned: '岩崎', ticket: 'T-1' }
   done[完了]
+```
+
+```mermaid
+sankey-beta
+A,B,10
+A,C,5
+B,D,10
+C,D,5
 ```
 
 ```chart
@@ -1003,14 +1018,18 @@ orphan => lonely
   `duplicate_note_content` with `--checks duplicates`; several check
   values can be comma-joined).
 - `sieve-notes tasks PATH [--due-month YYYY-MM]
-  [--format text|json|kanban] [--lang ja|en]` — the task items of a
-  vault (counts only by default; the task text is never emitted;
+  [--format text|json|kanban|sankey] [--lang ja|en]` — the task items
+  of a vault (counts only by default; the task text is never emitted;
   `--due-month` adds the month's due counts, the due of one task line
   reading the first `📅 YYYY-MM-DD` or `due:: YYYY-MM-DD` of the
   line). `--format kanban` writes the tasks as the board code text
   (the columns ride the task marks, the empty columns stay out, the
   `ticket` of every card carries the note path and the line, and the
-  board carries the first 200 cards; `docs/diagrams.md`).
+  board carries the first 200 cards). `--format sankey` writes the
+  tasks as the flow code text (one `note,state,count` row per note and
+  task state, the states in the `未着手`/`完了`/`その他` order with
+  the zero counts out, and the scan rides the first 60 notes;
+  `docs/diagrams.md`).
 - `sieve-notes export-html PATH NOTE --out DIR [--on-exists error|overwrite|alias]
   [--lang CODE] [--include-frontmatter] [--aliases] [--format text|json]` — one
   self-contained HTML file per note call (no scripts, no external
