@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.45.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.46.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -218,7 +218,7 @@ from fractions import Fraction
 from math import ceil, cos, floor, isqrt, radians, sin
 from pathlib import Path
 
-__version__ = "0.45.0"
+__version__ = "0.46.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -7298,7 +7298,8 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     (`quadrantChart`) do, since 0.42.0 the git history diagrams
     (`gitGraph`) do, since 0.44.0 the kanban boards (`kanban`) do,
     and since 0.45.0 the sankey diagrams (`sankey-beta`, the `sankey`
-    word rides the same subset) do.
+    word rides the same subset) do, and since 0.46.0 the XY charts
+    (`xychart-beta`, the bar and the line over one axis) do.
 
     Returns {"svg", "notices", "errors", "nodes", "edges"} for the
     flowcharts and the state diagrams, {"svg", "notices", "errors",
@@ -7315,8 +7316,9 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     "quadrants"} for the quadrant charts and {"svg", "notices",
     "errors", "commits", "branches", "merges", "tags"} for the git
     history diagrams, {"svg", "notices", "errors", "columns",
-    "cards"} for the kanban boards and {"svg", "notices", "errors",
-    "nodes", "links"} for the sankey diagrams: the
+    "cards"} for the kanban boards, {"svg", "notices", "errors",
+    "nodes", "links"} for the sankey diagrams and {"svg", "notices",
+    "errors", "labels", "series"} for the XY charts: the
     `svg` is None when an error word
     stopped the render, `notices` and `errors` carry the closed words
     with the 1-based line inside the code, and the counts ride the keys
@@ -7329,7 +7331,8 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     first-use order, so the `markers` key counts them for the
     per-document numbering; the journeys, the quadrant charts, the git
     history diagrams, the kanban boards and the sankey diagrams carry
-    no marker, so their SVG keeps no `id`)."""
+    no marker, so their SVG keeps no `id`; the XY charts carry none
+    either)."""
     if lang not in MERMAID_LANGS:
         raise ValueError("unknown language")
     word, word_line, word_notices = _mermaid_first_word(text)
@@ -7438,6 +7441,15 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
                   "links": len(st.links)}
         if not st.errors:
             result["svg"] = _sankey_svg(st, lang)
+        return result
+    if word == "xychart-beta":
+        st = _xychart_parse(text)
+        result = {"svg": None, "notices": st.notices,
+                  "errors": st.errors, "labels": 0, "series": 0}
+        if not st.errors:
+            result["labels"] = len(st.labels)
+            result["series"] = len(st.series)
+            result["svg"] = _xychart_svg(st, lang)
         return result
     if word not in ("flowchart", "graph"):
         reason = ("unsupported_diagram_type"
@@ -7936,6 +7948,10 @@ CHART_WORDS = {
     "aria-bar": {"ja": "棒グラフ", "en": "bar chart"},
     "aria-line": {"ja": "折れ線グラフ", "en": "line chart"},
     "aria-pie": {"ja": "円グラフ", "en": "pie chart"},
+    # 0.46.0: the XY chart subsets (the title follows when the code
+    # carries one; the legend names of the unnamed series)
+    "aria-xy": {"ja": "棒と折れ線のグラフ", "en": "bar and line chart"},
+    "series-name": {"ja": "系列 %d", "en": "Series %d"},
 }
 
 _CHART_NUMBER_RE = re.compile(r"-?[0-9]+(?:\.[0-9]+)?")
@@ -8370,16 +8386,27 @@ def _chart_legend_rows(series, plot_w):
     return rows
 
 
-def _chart_xy_svg(st, lang):
+def _chart_xy_svg(st, lang, *, fixed_axis=None, legend_mode=None):
     """The deterministic SVG of one bar or line chart (the fixed width
     table, the fixed classes, the color cycle of eight, the one-decimal
     coordinates, `currentColor` on the axes, the grid, the texts and
-    the pie borders)."""
+    the pie borders).
+
+    The XY charts ride the same renderer with two optional values: the
+    `fixed_axis` carries the precomputed tick plan of the range the
+    code pinned (the bottom, the top, the step, the decimals and the
+    tick pairs), and the `legend_mode` `below` places the legend of a
+    multi-series chart under the label row (the plot edges stay where
+    they were; the canvas grows by the legend rows)."""
     series = st.series if st.series else [("", st.values, 0)]
     multi = len(series) >= 2
-    axis_bottom, axis_top, step, decimals = _chart_axes(
-        [nums for _n, nums, _l in series])
-    ticks = _chart_ticks(axis_bottom, axis_top, step, decimals)
+    if fixed_axis is None:
+        axis_bottom, axis_top, step, decimals = _chart_axes(
+            [nums for _n, nums, _l in series])
+        ticks = _chart_ticks(axis_bottom, axis_top, step, decimals)
+    else:
+        (axis_bottom, axis_top, step, decimals,
+         ticks) = fixed_axis
     left = max(_mermaid_text_width([t]) for _v, t in ticks) + 8.0
     label_w = max((_mermaid_text_width([label]) for label in st.labels),
                   default=0)
@@ -8387,8 +8414,11 @@ def _chart_xy_svg(st, lang):
     plot_w = item_w * len(st.labels)
     margin = MERMAID_CANVAS_MARGIN
     plot_left = margin + left
-    legend_rows = (_chart_legend_rows(series, plot_w)
-                   if st.kind == "line" and multi else [])
+    if legend_mode is None:
+        legend_rows = (_chart_legend_rows(series, plot_w)
+                       if st.kind == "line" and multi else [])
+    else:
+        legend_rows = _chart_legend_rows(series, plot_w) if multi else []
     legend_extent = 0.0
     for row in legend_rows:
         x, i, name = row[-1]
@@ -8406,12 +8436,24 @@ def _chart_xy_svg(st, lang):
         unit_top = y
         y += CHART_ROW
     legend_top = y
-    y += CHART_ROW * len(legend_rows)
+    if legend_mode is None:
+        y += CHART_ROW * len(legend_rows)
     plot_top = y
     plot_bottom = plot_top + CHART_PLOT_HEIGHT
-    zero_abs = plot_top + _chart_y(0.0, axis_top, axis_bottom)
+    if fixed_axis is None:
+        zero_abs = plot_top + _chart_y(0.0, axis_top, axis_bottom)
+    else:
+        # 0.46.0: the bars grow from zero when the pinned range holds
+        # it, else from the nearer end (the base never leaves the plot)
+        base = min(max(0.0, axis_bottom), axis_top)
+        zero_abs = plot_top + _chart_y(base, axis_top, axis_bottom)
     label_top = plot_bottom
-    canvas_h = label_top + CHART_ROW + margin
+    if legend_mode is None:
+        canvas_h = label_top + CHART_ROW + margin
+    else:
+        legend_top = label_top + CHART_ROW
+        canvas_h = label_top + CHART_ROW + CHART_ROW * len(legend_rows) \
+            + margin
     parts = []
     for value, _text in ticks:
         ty = plot_top + _chart_y(value, axis_top, axis_bottom)
@@ -8447,7 +8489,7 @@ def _chart_xy_svg(st, lang):
                     values_text.append(_chart_text(_chart_number(v),
                                                    bx + bar_w / 2.0,
                                                    top_y - 5.0, "chart-value"))
-    else:
+    elif st.kind == "line":
         for j, (_name, nums, _line) in enumerate(series):
             color = _chart_color(j)
             points = []
@@ -8466,6 +8508,43 @@ def _chart_xy_svg(st, lang):
                 for (cx, cy), v in zip(points, nums):
                     values_text.append(_chart_text(_chart_number(v), cx,
                                                    cy - 6.0, "chart-value"))
+    else:
+        # 0.46.0: the XY overlap — the bars ride the single slots (the
+        # width of the one-series bar, so the same data keeps the same
+        # bar the one-series chart draws), the lines ride over them at
+        # the slot centers, and the colors and the point shapes count
+        # through the bars and the lines together
+        bar_w = item_w * 0.6
+        for j, (_name, nums, _line) in enumerate(series):
+            if st.kinds[j] != "bar":
+                continue
+            color = _chart_color(j)
+            for i, v in enumerate(nums):
+                yv = plot_top + _chart_y(float(v), axis_top, axis_bottom)
+                top_y = min(yv, zero_abs)
+                height = abs(yv - zero_abs)
+                bx = plot_left + i * item_w + (item_w - bar_w) / 2.0
+                if height > 0:
+                    parts.append('<rect class="chart-bar" x="%s" y="%s" '
+                                 'width="%s" height="%s" fill="%s"/>'
+                                 % (_m1(bx), _m1(top_y), _m1(bar_w),
+                                    _m1(height), color))
+        for j, (_name, nums, _line) in enumerate(series):
+            if st.kinds[j] != "line":
+                continue
+            color = _chart_color(j)
+            points = []
+            for i, v in enumerate(nums):
+                points.append((plot_left + i * item_w + item_w / 2.0,
+                               plot_top + _chart_y(float(v), axis_top,
+                                                   axis_bottom)))
+            parts.append('<polyline class="chart-line" fill="none" '
+                         'stroke="%s" points="%s"/>'
+                         % (color, " ".join("%s,%s" % (_m1(x), _m1(y))
+                                            for x, y in points)))
+            shape = CHART_POINT_SHAPES[j % len(CHART_POINT_SHAPES)]
+            for cx, cy in points:
+                parts.append(_chart_point_marker(shape, cx, cy, color))
     parts.extend(values_text)
     for value, text in ticks:
         ty = plot_top + _chart_y(value, axis_top, axis_bottom)
@@ -13328,7 +13407,8 @@ def _run_diagram_command(rest, fmt):
     0.36.0 the class diagram errors ride the 2 as well, since
     0.39.0 the user journeys and the quadrant charts do too, since
     0.42.0 the git history diagrams do too, since 0.44.0 the kanban
-    boards do too, and since 0.45.0 the sankey diagrams do too."""
+    boards do too, since 0.45.0 the sankey diagrams do too, and
+    since 0.46.0 the XY charts do too."""
     source = None
     block = 1
     out_path = None
@@ -13475,6 +13555,12 @@ def _run_diagram_command(rest, fmt):
             # counts
             data["nodes"] = result["nodes"]
             data["links"] = result["links"]
+        elif "labels" in result:
+            # 0.46.0: the XY chart carries the label and the series
+            # counts (the branch rides before the series branch of the
+            # chart and the pie, which carry points instead)
+            data["labels"] = result["labels"]
+            data["series"] = result["series"]
         elif "participants" in result:
             # 0.34.0: the sequence diagram carries the participant and
             # the message counts
@@ -13527,13 +13613,14 @@ def _run_diagram_command(rest, fmt):
         # 0.36.0: the class diagram errors ride the 2 of the closed
         # words; 0.39.0: the journeys and the quadrant charts do too;
         # 0.42.0: the git history diagrams do too; 0.44.0: the kanban
-        # boards do too; 0.45.0: the sankey diagrams do too; the other
-        # diagrams keep the 1
+        # boards do too; 0.45.0: the sankey diagrams do too; 0.46.0:
+        # the XY charts do too; the other diagrams keep the 1
         return 2 if ("classes" in result or "actors" in result
                      or "quadrants" in result
                      or "commits" in result
                      or "columns" in result
-                     or "links" in result) else 1
+                     or "links" in result
+                     or "labels" in result) else 1
     if result["notices"]:
         return 1
     return 0
@@ -19972,28 +20059,31 @@ def _run_tasks_command(rest, fmt):
         return 2
     if fmt == "kanban":
         # 0.44.0: the tasks ride the board code text (the CLI only; the
-        # JSON form keeps the counts walk of the previous releases)
-        board = tasks_kanban_cards(cleaned[0],
-                                   include_hidden_dirs=include_hidden)
-        if board.get("error"):
-            _write_out(_dump_json(board))
-            return board["exit_code"]
-        if board["truncated"]:
+        # JSON form keeps the counts walk of the previous releases);
+        # 0.46.0: the text rides the tasks_kanban_text function (the
+        # same bytes the callers take)
+        out = tasks_kanban_text(cleaned[0], lang=lang,
+                                include_hidden_dirs=include_hidden)
+        if out.get("error"):
+            _write_out(_dump_json(out))
+            return out["exit_code"]
+        if out["truncated"]:
             sys.stderr.write("sieve-notes: notice: kanban_truncated\n")
-        _write_out(_tasks_kanban_text(board, lang).encode("utf-8"))
-        return 1 if board["truncated"] else 0
+        _write_out(out["text"].encode("utf-8"))
+        return 1 if out["truncated"] else 0
     if fmt == "sankey":
         # 0.45.0: the tasks ride the flow code text (one note,state,
-        # count row per note and state; the CLI only)
-        rows = tasks_sankey_rows(cleaned[0],
-                                 include_hidden_dirs=include_hidden)
-        if rows.get("error"):
-            _write_out(_dump_json(rows))
-            return rows["exit_code"]
-        if rows["truncated"]:
+        # count row per note and state; the CLI only); 0.46.0: the text
+        # rides the tasks_sankey_text function
+        out = tasks_sankey_text(cleaned[0], lang=lang,
+                                include_hidden_dirs=include_hidden)
+        if out.get("error"):
+            _write_out(_dump_json(out))
+            return out["exit_code"]
+        if out["truncated"]:
             sys.stderr.write("sieve-notes: notice: sankey_truncated\n")
-        _write_out(_tasks_sankey_text(rows["rows"], lang).encode("utf-8"))
-        return 1 if rows["truncated"] else 0
+        _write_out(out["text"].encode("utf-8"))
+        return 1 if out["truncated"] else 0
     data = tasks_vault(cleaned[0], include_hidden_dirs=include_hidden,
                        no_names=no_names, due_month=due_month)
     if data.get("error"):
@@ -28193,6 +28283,388 @@ def _tasks_sankey_text(rows, lang="ja"):
             name = '"%s"' % name.replace('"', '""')
         lines.append("%s,%s,%d" % (name, names[state], count))
     return "\n".join(lines) + "\n"
+
+
+# ------------------- 0.46.0: the tasks text of the board and the flow
+# (the public functions the callers ride)
+#
+# The `tasks --format kanban|sankey` texts leave the CLI's private walk:
+# two public functions answer the same string the standard output
+# carries (the `text` key) with the `truncated` flag of the scan, and
+# the error dicts of the rows (the `kanban_none` and the `sankey_none`
+# words included) ride through untouched.  The CLI writes through them,
+# so the output keeps the bytes of the previous releases.
+
+def tasks_kanban_text(path, *, lang="ja", include_hidden_dirs=False,
+                      max_file_bytes=DEFAULT_MAX_FILE_BYTES,
+                      max_files=DEFAULT_MAX_FILES):
+    """The board code text of a vault's tasks.
+
+    Returns {"text", "truncated"} or an error dict (the same dicts
+    `tasks_kanban_cards` answers, `kanban_none` included): the `text`
+    is the exact string the `tasks --format kanban` standard output
+    carries, and `truncated` reports the card cap of the scan.  `lang`
+    is `ja` or `en` and picks the column names.  The vault is only
+    read."""
+    if lang not in MERMAID_LANGS:
+        raise ValueError("unknown language")
+    board = tasks_kanban_cards(path, include_hidden_dirs=include_hidden_dirs,
+                               max_file_bytes=max_file_bytes,
+                               max_files=max_files)
+    if board.get("error"):
+        return board
+    return {"text": _tasks_kanban_text(board, lang),
+            "truncated": board["truncated"]}
+
+
+def tasks_sankey_text(path, *, lang="ja", include_hidden_dirs=False,
+                      max_file_bytes=DEFAULT_MAX_FILE_BYTES,
+                      max_files=DEFAULT_MAX_FILES):
+    """The flow code text of a vault's tasks.
+
+    Returns {"text", "truncated"} or an error dict (the same dicts
+    `tasks_sankey_rows` answers, `sankey_none` included): the `text`
+    is the exact string the `tasks --format sankey` standard output
+    carries, and `truncated` reports the note cap of the scan.  `lang`
+    is `ja` or `en` and picks the state names.  The vault is only
+    read."""
+    if lang not in MERMAID_LANGS:
+        raise ValueError("unknown language")
+    rows = tasks_sankey_rows(path, include_hidden_dirs=include_hidden_dirs,
+                             max_file_bytes=max_file_bytes,
+                             max_files=max_files)
+    if rows.get("error"):
+        return rows
+    return {"text": _tasks_sankey_text(rows["rows"], lang),
+            "truncated": rows["truncated"]}
+
+
+# ----------------------- 0.46.0: the XY charts (`xychart-beta`) as SVGs
+#
+# One more closed subset of the ` ```mermaid ` fence rides the same
+# engine rules as the other subsets: the `xychart-beta` header draws
+# the bar and the line series of one XY chart over one axis (the bar
+# first, the line over it, the colors and the point shapes of the fixed
+# eight and the six counting through the bars and the lines together).
+# The `title` line, the `x-axis` label list and the `y-axis` name and
+# range follow the writing Mermaid's documents carry; the range pins
+# the axis and the chart renderer rides unchanged for the charts with
+# no range.  The legend of a chart with two series and past rides the
+# chart's own legend walk (the names 系列 1… ride the unnamed series),
+# under the label row when the drawing is the XY's own (the fixed
+# range or the overlap), so the plot edges stay where the chart puts
+# them.  The drawing keeps the fixed width table, `currentColor` for
+# the axes, the grid and the texts, the closed words and the
+# one-decimal coordinates, and the SVG carries no script, no
+# `foreignObject`, no external reference, no timestamp, no randomness
+# and no `id`.  See docs/diagrams.md.
+
+XYCHART_ERROR_WORDS = ("missing_x_axis", "missing_series", "bad_line",
+                       "bad_number", "length_mismatch", "bad_range",
+                       "value_out_of_range", "too_large")
+XYCHART_NOTICE_WORDS = ("unsupported_syntax",)
+XYCHART_LIMIT_VALUE = 1_000_000_000    # one value or range end at most (10^9)
+XYCHART_MAX_DECIMALS = 3       # the decimals of one number at most
+XYCHART_VALUE_RE = re.compile(r"-?[0-9]+(?:\.[0-9]{1,3})?")
+_XYCHART_HEADER_WORD = "xychart-beta"
+
+
+class _XYChartParse:
+    """The mutable state of one XY chart parse."""
+
+    __slots__ = ("title", "unit", "axis", "labels", "series", "seen",
+                 "header_line", "notices", "errors", "noticed")
+
+    def __init__(self):
+        self.title = ""
+        self.unit = ""            # the y-axis name
+        self.axis = None          # the (low, high) Fractions or None
+        self.labels = None        # the label texts of the x-axis
+        self.series = []          # the (kind, Fractions, line) triples
+        self.seen = set()         # the title, the x-axis and the y-axis
+        self.header_line = 1
+        self.notices = []         # {"kind", "line"}
+        self.errors = []          # the first fatal error only
+        self.noticed = set()
+
+    def notice(self, kind, line):
+        if (kind, line) not in self.noticed:
+            self.noticed.add((kind, line))
+            self.notices.append({"kind": kind, "line": line})
+
+    def error(self, word, line):
+        if not self.errors:
+            self.errors.append({"word": word, "line": line})
+
+
+def _xychart_label_list(body, st, idx):
+    """The label texts of one `x-axis` body (the chart fence's own list
+    walk: the quotes ride the items, the commas that no quote carries
+    split them).  False on the fatal error."""
+    items, err = _chart_split_items(body)
+    if err is not None:
+        st.error("bad_line", idx)
+        return False
+    labels = [text for _form, text in items]
+    if len(labels) > CHART_LIMIT_LABELS:
+        st.error("too_large", idx)
+        return False
+    for text in labels:
+        if len(text) > CHART_LIMIT_TEXT:
+            st.error("too_large", idx)
+            return False
+    st.labels = labels
+    return True
+
+
+def _xychart_range(work, st, idx):
+    """The `最小 --> 最大` range of one `y-axis` line (both ends ride
+    the number rule of the values).  False on the fatal error."""
+    left, _sep, right = work.partition("-->")
+    left = left.strip()
+    right = right.strip()
+    if not left or not right:
+        st.error("bad_range", idx)
+        return False
+    if not XYCHART_VALUE_RE.fullmatch(left) or \
+            not XYCHART_VALUE_RE.fullmatch(right):
+        st.error("bad_number", idx)
+        return False
+    low = Fraction(left)
+    high = Fraction(right)
+    if abs(low) > XYCHART_LIMIT_VALUE or abs(high) > XYCHART_LIMIT_VALUE:
+        st.error("bad_number", idx)
+        return False
+    if low >= high:
+        st.error("bad_range", idx)
+        return False
+    st.axis = (low, high)
+    return True
+
+
+def _xychart_parse(text):
+    """Parse one `xychart-beta` code text under the closed notation.
+
+    Returns the state: the title, the y-axis name and the fixed range,
+    the labels, the (kind, values, line) triples of the bar and the
+    line, the header line, the notices and the first fatal error.  The
+    header line reads `xychart-beta` (a tail after the word, a numeric
+    `x-axis`, a name the code wrote over a list, an unknown line and a
+    directive ride the `unsupported_syntax` notice and stay out of the
+    drawing; the rest draws).  The walk stops at the first fatal error;
+    a duplicate `title`, `x-axis` or `y-axis` line wins over the
+    earlier one and rides its notice.  The checks that need the whole
+    block run after the walk in this order: `missing_x_axis`,
+    `missing_series`, `length_mismatch`, `value_out_of_range`."""
+    st = _XYChartParse()
+    lines = _normalize_text(text).split("\n")
+    started = False
+    for idx, raw in enumerate(lines, 1):
+        line = raw.strip()
+        if not line or line.startswith("%%"):
+            if line.startswith("%%{"):
+                st.notice("unsupported_syntax", idx)
+            continue
+        parts = line.split(None, 1)
+        head = parts[0]
+        rest = parts[1].strip() if len(parts) > 1 else ""
+        if not started:
+            if head != _XYCHART_HEADER_WORD:
+                st.error("missing_header", idx)
+                return st
+            if rest:
+                st.notice("unsupported_syntax", idx)
+            st.header_line = idx
+            started = True
+            continue
+        if head == "xychart-beta":
+            # the header word twice: the tail of the chart rides the
+            # notice and stays out
+            st.notice("unsupported_syntax", idx)
+            continue
+        if head in ("title", "x-axis", "y-axis"):
+            if head in st.seen:
+                st.notice("unsupported_syntax", idx)
+            st.seen.add(head)
+        if head == "title":
+            if not rest.startswith('"'):
+                st.error("bad_line", idx)
+                return st
+            title_text, err = _chart_scalar_text(rest)
+            if err is not None:
+                st.error("bad_line", idx)
+                return st
+            if len(title_text) > CHART_LIMIT_TEXT:
+                st.error("too_large", idx)
+                return st
+            st.title = title_text
+            continue
+        if head == "x-axis":
+            if rest.startswith("["):
+                if not rest.endswith("]"):
+                    st.error("bad_line", idx)
+                    return st
+                if not _xychart_label_list(rest[1:-1], st, idx):
+                    return st
+            elif rest.startswith('"'):
+                end = rest.find('"', 1)
+                if end == -1:
+                    st.error("bad_line", idx)
+                    return st
+                st.notice("unsupported_syntax", idx)
+                tail = rest[end + 1:].strip()
+                if tail.startswith("["):
+                    if not tail.endswith("]"):
+                        st.error("bad_line", idx)
+                        return st
+                    if not _xychart_label_list(tail[1:-1], st, idx):
+                        return st
+            else:
+                # the numeric `x-axis 0 --> 10` and the shapes outside
+                # the closed list form: the notice names the line and
+                # the line stays out (the label list stays missing and
+                # the whole-block check names it)
+                st.notice("unsupported_syntax", idx)
+            continue
+        if head == "y-axis":
+            name = None
+            work = rest
+            if work.startswith('"'):
+                end = work.find('"', 1)
+                if end == -1:
+                    st.error("bad_line", idx)
+                    return st
+                name = work[1:end]
+                if len(name) > CHART_LIMIT_TEXT:
+                    st.error("too_large", idx)
+                    return st
+                work = work[end + 1:].strip()
+            if work:
+                if "-->" not in work:
+                    st.error("bad_line", idx)
+                    return st
+                if not _xychart_range(work, st, idx):
+                    return st
+            if name is not None:
+                st.unit = name
+            continue
+        if head in ("bar", "line"):
+            if not rest.startswith("[") or not rest.endswith("]"):
+                st.error("bad_line", idx)
+                return st
+            items, err = _chart_split_items(rest[1:-1])
+            if err is not None:
+                st.error("bad_line", idx)
+                return st
+            numbers = []
+            for form, item in items:
+                if form != "r" or not XYCHART_VALUE_RE.fullmatch(item):
+                    st.error("bad_number", idx)
+                    return st
+                value = Fraction(item)
+                if abs(value) > XYCHART_LIMIT_VALUE:
+                    st.error("bad_number", idx)
+                    return st
+                numbers.append(value)
+            st.series.append((head, numbers, idx))
+            if len(st.series) > CHART_LIMIT_SERIES:
+                st.error("too_large", idx)
+                return st
+            continue
+        st.notice("unsupported_syntax", idx)
+    if st.errors:
+        return st
+    if st.labels is None:
+        st.error("missing_x_axis", st.header_line)
+        return st
+    if not st.series:
+        st.error("missing_series", st.header_line)
+        return st
+    for _kind, nums, line in st.series:
+        if len(nums) != len(st.labels):
+            st.error("length_mismatch", line)
+            return st
+    if st.axis is not None:
+        low, high = st.axis
+        for _kind, nums, line in st.series:
+            for value in nums:
+                if value < low or value > high:
+                    st.error("value_out_of_range", line)
+                    return st
+    return st
+
+
+def _xychart_decimals(value):
+    """The decimals the exact decimal form of one value needs (the
+    closed input carries three at most)."""
+    den = Fraction(value).denominator
+    twos = 0
+    while den % 2 == 0:
+        den //= 2
+        twos += 1
+    fives = 0
+    while den % 5 == 0:
+        den //= 5
+        fives += 1
+    return max(twos, fives) if den == 1 else XYCHART_MAX_DECIMALS
+
+
+class _ChartView:
+    """The read-only view the chart renderer reads off one XY chart
+    state (the fields the renderer touches, nothing more)."""
+
+    __slots__ = ("kind", "title", "unit", "labels", "series", "values",
+                 "kinds")
+
+    def __init__(self, kind, title, unit, labels, series, kinds):
+        self.kind = kind
+        self.title = title
+        self.unit = unit
+        self.labels = labels
+        self.series = series
+        self.values = None
+        self.kinds = kinds
+
+
+def _xychart_fixed_ticks(low, high):
+    """The tick plan of one pinned range: the step rides the chart's
+    own rule (the smallest 1, 2 or 5 times a power of ten that covers
+    one fifth of the span), the ticks run from the low end and the high
+    end closes the walk when the step does not land on it, and the tick
+    texts carry the decimals the step and the two ends need.  Returns
+    the (bottom, top, step, decimals, ticks) plan of the renderer."""
+    bottom = float(low)
+    top = float(high)
+    step, step_decimals = _chart_tick_step((top - bottom) / 5.0)
+    decimals = max(step_decimals, _xychart_decimals(low),
+                   _xychart_decimals(high))
+    ticks = []
+    last = int(floor((top - bottom) / step - 1e-9))
+    for i in range(last + 1):
+        value = round(bottom + i * step, 12)
+        ticks.append((value, "%.*f" % (decimals, value)))
+    if round(bottom + last * step, 12) < top - 1e-9:
+        ticks.append((top, "%.*f" % (decimals, top)))
+    return bottom, top, step, decimals, ticks
+
+
+def _xychart_svg(st, lang):
+    """The SVG of one xychart-beta code text (the chart renderer rides
+    unchanged for the one-kind charts with no pinned range — the same
+    bytes the ` ```chart ` fence answers — and with the fixed tick plan
+    and the legend under the labels for the XY's own drawings)."""
+    kinds = [kind for kind, _nums, _line in st.series]
+    kind = "xy" if "bar" in kinds and "line" in kinds else kinds[0]
+    names = CHART_WORDS["series-name"]
+    series = [(names[lang] % (j + 1) if len(st.series) >= 2 else "",
+               nums, line)
+              for j, (_k, nums, line) in enumerate(st.series)]
+    view = _ChartView(kind, st.title, st.unit, st.labels, series, kinds)
+    if st.axis is None and kind != "xy":
+        return _chart_xy_svg(view, lang)
+    fixed = _xychart_fixed_ticks(*st.axis) if st.axis is not None else None
+    return _chart_xy_svg(view, lang, fixed_axis=fixed,
+                         legend_mode="below")
 
 
 # ---- 0.17.0: the EPUB export (export_epub)

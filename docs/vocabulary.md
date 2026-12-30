@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.45.0 are limited to the
+The words that appear in the output of Sieve Notes 0.46.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -1215,3 +1215,60 @@ flow code text; see `docs/diagrams.md`.
 - The public function `tasks_sankey_rows(path, ...)` returns the
   ordered rows (`rows`, `truncated`) or an error dict; the text
   builder stays private.
+
+## XY chart words (0.46.0, closed sets)
+
+The ` ```mermaid ` XY charts (`xychart-beta`) draw under a closed
+subset; see `docs/diagrams.md`.
+
+- The XY chart error words (exactly eight, `XYCHART_ERROR_WORDS`, no
+  SVG, the exit code 2): `missing_x_axis`, `missing_series`,
+  `bad_line`, `bad_number`, `length_mismatch`, `bad_range`,
+  `value_out_of_range`, `too_large`.
+- The XY chart notice words (exactly one, `XYCHART_NOTICE_WORDS`, the
+  rest draws): `unsupported_syntax`.
+- The XY chart value rule rides `XYCHART_LIMIT_VALUE` and
+  `XYCHART_MAX_DECIMALS`: one value or one range end carries at most
+  three decimals and its absolute value stays at 10⁹ or below (the
+  label, series and text limits ride the chart fence's own
+  `CHART_LIMIT_LABELS`, `CHART_LIMIT_SERIES` and `CHART_LIMIT_TEXT`).
+- The colors and the point shapes ride the chart fence's own
+  `CHART_COLORS` and `CHART_POINT_SHAPES` counting through the bars
+  and the lines together (the fixed eight and the fixed six; the
+  second series carries the second of each).
+- The fixed human words (Japanese and English, `--lang ja|en`): the
+  `aria-label` of the SVG (`棒グラフ` / `bar chart` for the bars only,
+  `折れ線グラフ` / `line chart` for the lines only,
+  `棒と折れ線のグラフ` / `bar and line chart` for the two together;
+  the title follows when the code carries one) and the legend names of
+  the unnamed series (`系列 %d` / `Series %d`).
+- The fixed classes of the SVG ride the chart fence's own classes
+  (`chart-grid`, `chart-axis`, `chart-bar`, `chart-line`,
+  `chart-point`, `chart-value`, `chart-label`, `chart-legend`,
+  `chart-title`); the SVG carries no marker or `id`, the texts ride
+  `currentColor` and every coordinate carries one decimal (the exact
+  arithmetic rides the fractions; the one-decimal output is the only
+  rounding).
+- The return values of `render_mermaid`: the XY chart carries the
+  keys `svg`, `notices`, `errors`, `labels` and `series`.
+- The `diagram` command answers the `labels` and `series` counts of an
+  XY chart, the error words ride the exit code 2 (the notices keep the
+  exit code 1), and `diagnose --checks mermaid` reports the subset
+  through the same closed kinds. The bare `xychart` word stays outside
+  the drawn subsets (the header check names it
+  `unsupported_diagram_type`), and the drawn header is
+  `xychart-beta`.
+
+## Task text functions (0.46.0, closed sets)
+
+The tasks texts leave the CLI's private walk; see `docs/diagrams.md`.
+
+- The public functions `tasks_kanban_text` and `tasks_sankey_text`
+  (the arguments `path`, `lang="ja"`, `include_hidden_dirs=False`,
+  `max_file_bytes=5000000`, `max_files=20000`) return
+  {"text", "truncated"} or an error dict: the `text` is the exact
+  string the `tasks --format kanban|sankey` standard output carries,
+  and the error dicts (`kanban_none`, `sankey_none` included) ride
+  through untouched.
+- The CLI writes through the two functions, so the output keeps the
+  bytes of the previous releases.

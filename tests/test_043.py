@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.45.0: the yearly calendar of the dated
+"""Tests for Sieve Notes 0.46.0: the yearly calendar of the dated
 notes. The `calendar` command gains `--year YYYY` (1900 through 2999,
 exclusive with `--month`): the dated notes of one year draw as one grid
 in svg, md and json (the columns are the weeks, the rows are the seven

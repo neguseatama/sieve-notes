@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.45.0: the ` ```mermaid ` fence draws the
+"""Tests for Sieve Notes 0.46.0: the ` ```mermaid ` fence draws the
 sankey diagrams (`sankey-beta`, the `sankey` word rides the same
 subset). The CSV three-field rows carry the `元,先,量` flows (the
 quoted field carries the commas, the doubled quote rides back as one
