@@ -682,7 +682,9 @@ class XyWheelTest(TempVaultTest):
             env["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
             # the children speak UTF-8 on every OS (a Windows pipe rides
             # the legacy codepage otherwise) and the reads never refuse
-            # a byte: the outputs feed messages and skips
+            # a byte: the outputs feed messages and skips. The isolated
+            # probes ignore every PYTHON* variable, so their UTF-8 mode
+            # rides the command line instead (-X utf8)
             env["PYTHONIOENCODING"] = "utf-8"
             env["PYTHONUTF8"] = "1"
             proc = subprocess.run(
@@ -728,7 +730,7 @@ class XyWheelTest(TempVaultTest):
                     "print(out['text'].splitlines()[0])\n"
                     % (repr(str(vault)), repr(str(vault))))
                 run = subprocess.run(
-                    [str(py), "-I", "-c", probe],
+                    [str(py), "-I", "-X", "utf8", "-c", probe],
                     capture_output=True, encoding="utf-8",
                     errors="replace", env=env)
                 self.assertEqual(run.returncode, 0, run.stderr)
@@ -740,8 +742,8 @@ class XyWheelTest(TempVaultTest):
                 src = vault / "xy.md"
                 src.write_text(XY_FENCE, encoding="utf-8")
                 cli = subprocess.run(
-                    [str(py), "-I", "-m", "sieve_notes", "diagram",
-                     str(src), "--json"],
+                    [str(py), "-I", "-X", "utf8", "-m", "sieve_notes",
+                     "diagram", str(src), "--json"],
                     capture_output=True, encoding="utf-8",
                     errors="replace", env=env)
                 self.assertEqual(cli.returncode, 0, cli.stderr)
