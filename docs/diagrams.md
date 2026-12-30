@@ -1,6 +1,6 @@
 # Diagrams: the mermaid and chart fences as SVGs
 
-Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.45.0
+Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.46.0
 reads closed subsets of both and renders them as deterministic inline
 SVGs: the same input always produces the same bytes, the drawing colors
 ride the fixed eight-color cycle and `currentColor` (the stroke, the
@@ -53,7 +53,8 @@ charts, `entities`/`relations` for the ER diagrams,
 for the mind maps, `sections`/`periods`/`events` for the
 timelines, `sections`/`tasks`/`actors` for the user journeys and
 `points`/`quadrants` for the quadrant charts, `columns`/`cards`
-for the kanban boards and `nodes`/`links` for the sankey diagrams),
+for the kanban boards, `nodes`/`links` for the sankey diagrams and
+`labels`/`series` for the XY charts),
 and `--lang ja|en`
 picks the fixed words of the
 `aria-label`.
@@ -981,6 +982,89 @@ B,D,10
 C,D,5
 ```
 
+## The XY charts
+
+A ` ```mermaid ` fence whose header line reads `xychart-beta` draws
+the bar and the line series of one chart over one axis. The chart
+carries the `title` line (a quoted text, optional), the `x-axis` line
+(the label list; the labels may ride in quotes, and a name the code
+writes before the list rides out with the notice), the `y-axis` line
+(the quoted name and the `最小 --> 最大` range, each part optional)
+and the `bar` and `line` lines (the value lists, each zero and past,
+one to six together). The values ride the number rule of the sankey
+values without the positive-only part: a number carries at most three
+decimals and its absolute value stays at 10⁹ or below.
+
+A chart that carries one kind (the bars only or the lines only) with
+no pinned range rides the ` ```chart ` fence's own renderer, so the
+same data answers the same bytes the ` ```chart ` fence answers (the
+`aria-label` included; the `y-axis` name rides the `unit`, the `title`
+rides the `title`). A pinned range fixes the axis: the plot keeps the
+height 200 and the value `v` rides `y = y_bottom − (v − 最小) ÷ (最大
+− 最小) × 200`, and the tick step rides the chart's own rule applied
+to the span (the smallest 1, 2 or 5 times a power of ten that covers
+one fifth of the span; the low end opens the tick walk and the high
+end closes it when the step does not land on it, and the tick texts
+carry the decimals the step and the two ends need). The bars grow from
+zero when the range holds it, else from the nearer end, so the base
+never leaves the plot. The values outside the range refuse.
+
+The bar and the line draw over one axis: the bars first (the width and
+the slot of the one-series bar, so the same data keeps the same bar),
+the lines over them at the bar centers. The fixed eight colors and the
+six point shapes count through the bars and the lines together (the
+second series carries the second color and the second shape), so
+nothing leans on the color alone. The legend of a chart with two
+series and past rides the chart's own legend walk (the entries wrap at
+the plot width), the unnamed series ride the names 系列 1, 系列 2, ...
+/ `Series 1`, `Series 2`, ... following `--lang`, and the legend rides
+under the label row when the drawing is the XY's own (the pinned range
+or the overlap), so the plot edges stay where the chart without the
+legend puts them. The SVG carries no marker or `id`, the axes, the
+grid and the texts ride `currentColor`, and every coordinate carries
+one decimal.
+
+| Form | Carries |
+| --- | --- |
+| `xychart-beta` | the header (a tail after the word rides the notice) |
+| `title "文字"` | the title (optional) |
+| `x-axis [ラベル, …]` | the label list (required; the labels may ride in quotes) |
+| `x-axis "名前" [ラベル, …]` | the label list with the name dropped (the notice names the line) |
+| `y-axis "名前" 最小 --> 最大` | the axis name and range (each part optional; the name only, the range only and neither all ride) |
+| `bar [数, …]` / `line [数, …]` | one series (each zero and past, one to six together) |
+| `%%{ directive`, the other lines | the notice skips the line and the rest draws |
+
+| Limit | Value |
+| --- | --- |
+| Labels | 24 |
+| Series | 6 (the bars and the lines together) |
+| One text | 60 characters (a label, the title and the axis name) |
+| One number | at most three decimals, the absolute value at 10⁹ or below |
+
+| Error word (no SVG) | When |
+| --- | --- |
+| `missing_x_axis` | the code carries no `x-axis` list |
+| `missing_series` | the code carries no `bar` and no `line` |
+| `bad_line` | a line the closed forms cannot carry |
+| `bad_number` | a number outside the number rule |
+| `length_mismatch` | a series whose value count does not match the label count |
+| `bad_range` | a range whose ends cross or whose form does not read |
+| `value_out_of_range` | a value outside the pinned range |
+| `too_large` | a count or a text past the limits |
+
+| Notice word (the line skips, the rest draws) | When |
+| --- | --- |
+| `unsupported_syntax` | the header tail, the numeric `x-axis`, the `%%{ directive` lines, the name the code wrote over the label list, the duplicate `title`/`x-axis`/`y-axis` line (the later line wins) and the lines outside the closed forms |
+
+```mermaid
+xychart-beta
+  title "売上"
+  x-axis [1月, 2月, 3月]
+  y-axis "件" 0 --> 10
+  bar [3, 5, 2]
+  line [1, 2, 4]
+```
+
 ## The words the render reports
 
 A form outside the subset carries a closed word with the 1-based line
@@ -990,7 +1074,8 @@ render continues. The error word table of the flowchart section above
 carries two more words for the mermaid pie (`bad_slice`, `bad_value`);
 the state diagram, the pie, the gantt, the ER, the sequence, the mind
 map, the timeline, the class diagram, the user journey, the quadrant
-chart, the git history, the kanban and the sankey sections name their
+chart, the git history, the kanban, the sankey and the XY chart
+sections name their
 own.
 
 The line numbers stay inside the code; `find_mermaid_blocks` and

@@ -226,7 +226,7 @@ class T39_01_JourneyNotation(unittest.TestCase):
         # 0.42.0: the git history diagram draws now, so the type
         # word leaves the list the same way
         self.assertNotIn("gitGraph", MERMAID_DIAGRAM_TYPE_WORDS)
-        # 0.45.0: the sankey diagrams draw now, so the type word
+        # 0.46.0: the sankey diagrams draw now, so the type word
         # leaves the list the same way
         self.assertNotIn("sankey", MERMAID_DIAGRAM_TYPE_WORDS)
         self.assertEqual(len(MERMAID_DIAGRAM_TYPE_WORDS), 7)

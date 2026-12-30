@@ -1,4 +1,4 @@
-# Sieve Notes v0.45.0
+# Sieve Notes v0.46.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -588,7 +588,14 @@ fixed eight in the first-seen order, and every band carries the color
 of its source node with the `<title>` of its value), and
 `tasks --format sankey` writes the tasks of a vault as the same flow
 code text (one `note,state,count` row per note and task state, so the
-flow rides the fence of a note again). The chart fence draws the bar, the line and the pie charts
+flow rides the fence of a note again). The closed XY chart subset
+draws the bar and the line series of one chart over one axis (the
+`title` line, the `x-axis` label list and the `y-axis` name and range
+follow the writing Mermaid's documents carry, a chart with no pinned
+range rides the chart fence's own renderer and the same data answers
+the same bytes, a pinned range fixes the axis, and the bars and the
+lines draw over one axis with the fixed eight colors and the six
+point shapes counting through the series together). The chart fence draws the bar, the line and the pie charts
 in its own notation (the 1-2-5 ticks, the fixed eight colors, the
 legend); the same input always renders to the same bytes, and the
 fence itself never changes. `diagram note.md` shows one block on the
@@ -710,6 +717,15 @@ A,B,10
 A,C,5
 B,D,10
 C,D,5
+```
+
+```mermaid
+xychart-beta
+  title "売上"
+  x-axis [1月, 2月, 3月]
+  y-axis "件" 0 --> 10
+  bar [3, 5, 2]
+  line [1, 2, 4]
 ```
 
 ```chart
@@ -1029,7 +1045,9 @@ orphan => lonely
   tasks as the flow code text (one `note,state,count` row per note and
   task state, the states in the `未着手`/`完了`/`その他` order with
   the zero counts out, and the scan rides the first 60 notes;
-  `docs/diagrams.md`).
+  `docs/diagrams.md`). The texts ride the module's own
+  `tasks_kanban_text` and `tasks_sankey_text` functions, so the
+  callers take the exact strings the standard output carries.
 - `sieve-notes export-html PATH NOTE --out DIR [--on-exists error|overwrite|alias]
   [--lang CODE] [--include-frontmatter] [--aliases] [--format text|json]` — one
   self-contained HTML file per note call (no scripts, no external
