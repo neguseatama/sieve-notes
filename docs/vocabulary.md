@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.47.0 are limited to the
+The words that appear in the output of Sieve Notes 0.48.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -1263,6 +1263,19 @@ subset; see `docs/diagrams.md`.
 
 The tasks texts leave the CLI's private walk; see `docs/diagrams.md`.
 
+- The public functions `tasks_gantt_text` and `tasks_timeline_text`
+  (0.48.0, the same arguments and the same {"text", "truncated"} or
+  error-dict shape the two above ride) answer the due tasks of a vault
+  as the gantt and the timeline code texts (one section per note in
+  the gantt, one period per date in the timeline; the due rides the
+  `📅`/`due::` forms naming a real calendar day, the states riding
+  `[ ]`, `[/]` and `[x]`); the caps ride the renderers' own constants
+  (`GANTT_LIMIT_TASKS`, `GANTT_LIMIT_SECTIONS`, `GANTT_LIMIT_DAYS`,
+  `TIMELINE_LIMIT_EVENTS`, `TIMELINE_LIMIT_PERIODS`), the cut naming
+  itself through `truncated`, and a vault without due tasks answers
+  `gantt_none` / `timeline_none` (both joining the closed error words
+  of their own diagram families, `GANTT_ERROR_WORDS` and
+  `TIMELINE_ERROR_WORDS`).
 - The public functions `tasks_kanban_text` and `tasks_sankey_text`
   (the arguments `path`, `lang="ja"`, `include_hidden_dirs=False`,
   `max_file_bytes=5000000`, `max_files=20000`) return

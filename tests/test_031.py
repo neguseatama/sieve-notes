@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.47.0: the ` ```mermaid ` fence draws the gantt
+"""Tests for Sieve Notes 0.48.0: the ` ```mermaid ` fence draws the gantt
 charts and the ER diagrams as deterministic inline SVGs (the fixed day
 widths and ticks, the section colors of the bars, the layered entity
 boxes and the crow's foot ends), the `diagram` command answers the
@@ -1382,7 +1382,7 @@ class T31_09_Surface(unittest.TestCase):
                 (GANTT_TAGS, 3),
                 (GANTT_UNSUPPORTED_TAGS, 2),
                 (GANTT_DIRECTIVE_HEADS, 9),
-                (GANTT_ERROR_WORDS, 9),
+                (GANTT_ERROR_WORDS, 10),
                 (GANTT_NOTICE_WORDS, 3),
                 (ER_DIRECTIONS, 5),
                 (ER_KEY_WORDS, 3),

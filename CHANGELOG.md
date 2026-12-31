@@ -1,3 +1,13 @@
+## [0.48.0] - 2026-12-31
+
+### Added
+
+- `tasks --format gantt` writes the due tasks of a vault as the gantt code text: one section per note (the notes ascending by path, the tasks in the date order with the line breaking the tie), the task states riding the `active` and `done` words, the ids `t1`, `t2`, ... in the output order, and the one-day length on every bar.
+- `tasks --format timeline` writes the same due tasks as the timeline code text: one period per date (the dates ascending, inside a date the note path and the line), the events carrying the state mark (`[ ]`, `[/]`, `[x]`), and the continuation lines aligned under their date.
+- The due rides the closed forms the calendar counts ride (`📅 YYYY-MM-DD` or `due:: YYYY-MM-DD` naming a real calendar day), with the `[ ]`, `[/]` and `[x]` tasks drawing and the `[-]` tasks, the completion-`✅`-only ones and the tasks without a due staying out; the label carries the line's own words with the date forms off, the colons and the semicolons riding as spaces, cut at 40 characters plus one ellipsis and answering the dash when nothing is left.
+- The public functions `tasks_gantt_text` and `tasks_timeline_text` answer the same bytes the standard output carries (the `text` key with the `truncated` flag of the walk), and the caps ride the renderers' own constants (100 tasks, 20 sections, 2000 days in the gantt; 10 events of one date and 50 dates in the timeline) — the rows past them stay out and the cut names itself through `truncated` and the CLI's own notices (`gantt_truncated` / `timeline_truncated`).
+- A vault without due tasks answers the new closed words `gantt_none` / `timeline_none` (joining `GANTT_ERROR_WORDS` and `TIMELINE_ERROR_WORDS`, the same place the `kanban_none` and the `sankey_none` words ride), and the two texts ride the docs: the tasks shapes of `docs/vocabulary.md` and the tasks paragraph of both READMEs.
+
 ## [0.47.0] - 2026-12-31
 
 ### Added
