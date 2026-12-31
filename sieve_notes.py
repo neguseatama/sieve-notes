@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.46.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.47.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -218,7 +218,7 @@ from fractions import Fraction
 from math import ceil, cos, floor, isqrt, radians, sin
 from pathlib import Path
 
-__version__ = "0.46.0"
+__version__ = "0.47.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -3467,7 +3467,7 @@ def _self_check():
                     (MERMAID_FINDING_KINDS, 2),
                     (DIAGRAM_INPUT_WORDS, 8),
                     (MERMAID_LANGS, 2),
-                    (MERMAID_DIAGRAM_TYPE_WORDS, 7)):
+                    (MERMAID_DIAGRAM_TYPE_WORDS, 6)):
                 if len(words) != expected or len(set(words)) != expected:
                     return 1, f"vocabulary {words[0]}"
             for word_key, words in MERMAID_WORDS.items():
@@ -4028,7 +4028,7 @@ def _self_check():
                     (MINDMAP_NOTICE_WORDS, 3),
                     (TIMELINE_ERROR_WORDS, 5),
                     (TIMELINE_NOTICE_WORDS, 2),
-                    (MERMAID_DIAGRAM_TYPE_WORDS, 7),
+                    (MERMAID_DIAGRAM_TYPE_WORDS, 6),
                     (MATH_EQUATION_ENVS, 13),
                     (MATH_REFUSED_ENVS, 6)):
                 if len(words) != expected or len(set(words)) != expected:
@@ -4949,6 +4949,59 @@ def _self_check():
             (sempty / "r.md").write_text("# R\n", encoding="utf-8")
             if tasks_sankey_rows(str(sempty)).get("error") != "sankey_none":
                 return 1, "sankey tasks none"
+        # ---- 0.47.0: the packet and the block diagrams (the closed
+        # words, the fields and the grid)
+        for words, expected in (
+                (PACKET_ERROR_WORDS, 4),
+                (PACKET_NOTICE_WORDS, 2),
+                (BLOCK_ERROR_WORDS, 5),
+                (BLOCK_NOTICE_WORDS, 1)):
+            if len(words) != expected or len(set(words)) != expected:
+                return 1, f"vocabulary {words[0]}"
+        pk_code = ('packet-beta\n'
+                   '  title 通信の形式\n'
+                   '  0-15: "送信元ポート"\n'
+                   '  16-31: "宛先ポート"\n'
+                   '  32-63: "シーケンス番号"\n')
+        pk = render_mermaid(pk_code)
+        if pk["errors"] or pk["notices"] or pk["fields"] != 3 or \
+                pk["rows"] != 2:
+            return 1, "packet design counts"
+        psvg = pk["svg"]
+        if psvg != render_mermaid(pk_code)["svg"] or \
+                "<script" in psvg or 'id="' in psvg:
+            return 1, "packet deterministic"
+        if not psvg.startswith('<svg xmlns="http://www.w3.org/2000/svg" '
+                               'viewBox="0.0 0.0 572.0 120.0" '
+                               'width="572.0" height="120.0"') or \
+                psvg.count('class="packet-field"') != 3 or \
+                psvg.count('class="packet-bit"') != 2 or \
+                psvg.count('class="packet-label"') != 3 or \
+                'aria-label="パケット図 通信の形式"' not in psvg or \
+                'aria-label="Packet diagram 通信の形式"' not in \
+                render_mermaid(pk_code, lang="en")["svg"]:
+            return 1, "packet design shapes"
+        bl_code = ('block-beta\n'
+                   '  columns 3\n'
+                   '  a["入力"] b["処理"] c["出力"]\n'
+                   '  d["保存"]:3\n')
+        bl = render_mermaid(bl_code)
+        if bl["errors"] or bl["notices"] or bl["blocks"] != 4 or \
+                bl["rows"] != 2:
+            return 1, "block design counts"
+        bsvg = bl["svg"]
+        if bsvg != render_mermaid(bl_code)["svg"] or \
+                "<script" in bsvg or 'id="' in bsvg:
+            return 1, "block deterministic"
+        if not bsvg.startswith('<svg xmlns="http://www.w3.org/2000/svg" '
+                               'viewBox="0.0 0.0 244.0 136.0" '
+                               'width="244.0" height="136.0"') or \
+                bsvg.count('class="block-box"') != 4 or \
+                bsvg.count('class="block-text"') != 4 or \
+                'aria-label="ブロック図"' not in bsvg or \
+                'aria-label="Block diagram"' not in \
+                render_mermaid(bl_code, lang="en")["svg"]:
+            return 1, "block design shapes"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -6765,7 +6818,7 @@ MERMAID_LINK_STYLES = ("solid", "dotted", "thick")
 # git history diagrams since 0.42.0)
 MERMAID_DIAGRAM_TYPE_WORDS = (
     "zenuml", "xychart", "requirementDiagram",
-    "block-beta", "flowchart-v2", "C4Context", "C4Container",
+    "flowchart-v2", "C4Context", "C4Container",
 )
 MERMAID_ERROR_WORDS = ("missing_header", "bad_direction", "unclosed_label",
                        "bad_edge", "bad_node", "too_large",
@@ -6809,6 +6862,10 @@ MERMAID_WORDS = {
     "aria-kanban": {"ja": "かんばん", "en": "Kanban board"},
     # 0.45.0: the sankey subset
     "aria-sankey": {"ja": "サンキー図", "en": "Sankey diagram"},
+    # 0.47.0: the packet and the block subsets (the packet title
+    # follows when the code carries one)
+    "aria-packet": {"ja": "パケット図", "en": "Packet diagram"},
+    "aria-block": {"ja": "ブロック図", "en": "Block diagram"},
     "note": {"ja": "%d 行は描いていません", "en": "%d line(s) are not drawn"},
 }
 MERMAID_LANGS = ("ja", "en")
@@ -7299,7 +7356,10 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     (`gitGraph`) do, since 0.44.0 the kanban boards (`kanban`) do,
     and since 0.45.0 the sankey diagrams (`sankey-beta`, the `sankey`
     word rides the same subset) do, and since 0.46.0 the XY charts
-    (`xychart-beta`, the bar and the line over one axis) do.
+    (`xychart-beta`, the bar and the line over one axis) do, and since
+    0.47.0 the packet diagrams (`packet-beta`, the bit fields of one
+    packet layout) and the block diagrams (`block-beta`, the blocks of
+    one grid) do.
 
     Returns {"svg", "notices", "errors", "nodes", "edges"} for the
     flowcharts and the state diagrams, {"svg", "notices", "errors",
@@ -7317,8 +7377,11 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     "errors", "commits", "branches", "merges", "tags"} for the git
     history diagrams, {"svg", "notices", "errors", "columns",
     "cards"} for the kanban boards, {"svg", "notices", "errors",
-    "nodes", "links"} for the sankey diagrams and {"svg", "notices",
-    "errors", "labels", "series"} for the XY charts: the
+    "nodes", "links"} for the sankey diagrams, {"svg", "notices",
+    "errors", "labels", "series"} for the XY charts, {"svg",
+    "notices", "errors", "fields", "rows"} for the packet diagrams and
+    {"svg", "notices", "errors", "blocks", "rows"} for the block
+    diagrams: the
     `svg` is None when an error word
     stopped the render, `notices` and `errors` carry the closed words
     with the 1-based line inside the code, and the counts ride the keys
@@ -7332,7 +7395,7 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     per-document numbering; the journeys, the quadrant charts, the git
     history diagrams, the kanban boards and the sankey diagrams carry
     no marker, so their SVG keeps no `id`; the XY charts carry none
-    either)."""
+    either, and the packet and the block diagrams do too)."""
     if lang not in MERMAID_LANGS:
         raise ValueError("unknown language")
     word, word_line, word_notices = _mermaid_first_word(text)
@@ -7450,6 +7513,22 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
             result["labels"] = len(st.labels)
             result["series"] = len(st.series)
             result["svg"] = _xychart_svg(st, lang)
+        return result
+    if word == "packet-beta":
+        st = _packet_parse(text)
+        result = {"svg": None, "notices": st.notices,
+                  "errors": st.errors, "fields": len(st.fields),
+                  "rows": st.rows}
+        if not st.errors:
+            result["svg"] = _packet_svg(st, lang)
+        return result
+    if word == "block-beta":
+        st = _block_parse(text)
+        result = {"svg": None, "notices": st.notices,
+                  "errors": st.errors, "blocks": st.blocks,
+                  "rows": st.rows}
+        if not st.errors:
+            result["svg"] = _block_svg(st, lang)
         return result
     if word not in ("flowchart", "graph"):
         reason = ("unsupported_diagram_type"
@@ -13407,8 +13486,9 @@ def _run_diagram_command(rest, fmt):
     0.36.0 the class diagram errors ride the 2 as well, since
     0.39.0 the user journeys and the quadrant charts do too, since
     0.42.0 the git history diagrams do too, since 0.44.0 the kanban
-    boards do too, since 0.45.0 the sankey diagrams do too, and
-    since 0.46.0 the XY charts do too."""
+    boards do too, since 0.45.0 the sankey diagrams do too,
+    since 0.46.0 the XY charts do too, and since 0.47.0 the packet
+    and the block diagrams do too."""
     source = None
     block = 1
     out_path = None
@@ -13561,6 +13641,16 @@ def _run_diagram_command(rest, fmt):
             # chart and the pie, which carry points instead)
             data["labels"] = result["labels"]
             data["series"] = result["series"]
+        elif "fields" in result:
+            # 0.47.0: the packet diagram carries the field and the row
+            # counts
+            data["fields"] = result["fields"]
+            data["rows"] = result["rows"]
+        elif "blocks" in result:
+            # 0.47.0: the block diagram carries the block and the row
+            # counts
+            data["blocks"] = result["blocks"]
+            data["rows"] = result["rows"]
         elif "participants" in result:
             # 0.34.0: the sequence diagram carries the participant and
             # the message counts
@@ -13614,13 +13704,16 @@ def _run_diagram_command(rest, fmt):
         # words; 0.39.0: the journeys and the quadrant charts do too;
         # 0.42.0: the git history diagrams do too; 0.44.0: the kanban
         # boards do too; 0.45.0: the sankey diagrams do too; 0.46.0:
-        # the XY charts do too; the other diagrams keep the 1
+        # the XY charts do too; 0.47.0: the packet and the block
+        # diagrams do too; the other diagrams keep the 1
         return 2 if ("classes" in result or "actors" in result
                      or "quadrants" in result
                      or "commits" in result
                      or "columns" in result
                      or "links" in result
-                     or "labels" in result) else 1
+                     or "labels" in result
+                     or "fields" in result
+                     or "blocks" in result) else 1
     if result["notices"]:
         return 1
     return 0
@@ -28665,6 +28758,467 @@ def _xychart_svg(st, lang):
     fixed = _xychart_fixed_ticks(*st.axis) if st.axis is not None else None
     return _chart_xy_svg(view, lang, fixed_axis=fixed,
                          legend_mode="below")
+
+
+# ----------------------- 0.47.0: the packet diagrams (`packet-beta`)
+# and the block diagrams (`block-beta`) as SVGs
+#
+# Two more closed subsets of the ` ```mermaid ` fence ride the same
+# engine rules as the other diagrams: the `packet-beta` header draws
+# the bit fields of one packet layout (the rows carry 32 bits each, a
+# field that crosses a row boundary splits into the row fragments and
+# the label rides the first fragment only) and the `block-beta` header
+# places the blocks of one grid (the blocks run left to right, a block
+# that does not fit the remaining columns moves to the head of the
+# next row, and the `space` word reserves the room of its span).  Both
+# keep the fixed width table, `currentColor`, the closed words and the
+# one-decimal coordinates, and neither SVG carries a script, a
+# `foreignObject`, an external reference, a timestamp, randomness or
+# an `id`.
+
+PACKET_ERROR_WORDS = ("missing_field", "bad_field", "not_contiguous",
+                      "too_large")
+PACKET_NOTICE_WORDS = ("label_wide", "unsupported_syntax")
+PACKET_LIMIT_FIELDS = 100   # the fields of one diagram
+PACKET_LIMIT_BITS = 2048    # the bits of one diagram at most
+PACKET_LIMIT_TEXT = 60      # one label or the title
+PACKET_ROW_BITS = 32        # the bits of one row
+PACKET_BIT_W = 16           # the pixel width of one bit
+PACKET_ROW_H = 44           # the height of one row
+PACKET_MARGIN = 16          # the outer margin of the figure
+PACKET_GUTTER_PAD = 12      # the room between the numbers and the fields
+PACKET_LABEL_PAD = 8        # the label room inside a field, one side
+
+BLOCK_ERROR_WORDS = ("missing_block", "bad_block", "bad_columns",
+                     "bad_span", "too_large")
+BLOCK_NOTICE_WORDS = ("unsupported_syntax",)
+BLOCK_LIMIT_BLOCKS = 100    # the blocks of one diagram
+BLOCK_LIMIT_COLUMNS = 12    # the columns of one grid
+BLOCK_LIMIT_TEXT = 60       # one label
+BLOCK_MIN_UNIT = 48         # the unit width at its smallest
+BLOCK_UNIT_PAD = 32         # the room of one unit around its widest line
+BLOCK_MARGIN = 16           # the outer margin of the figure
+BLOCK_GAP = 16              # the room between two columns and two rows
+
+_PACKET_FIELD_RE = re.compile(r"(\d+)\s*-\s*(\d+)\s*:\s*\"(.*)\"")
+_PACKET_BIT_RE = re.compile(r"(\d+)\s*:\s*\"(.*)\"")
+_PACKET_FIELD_LIKE_RE = re.compile(r"\d+(\s*-\s*\d+)?")
+_BLOCK_SPACER_RE = re.compile(r"space(?::(\d+))?")
+_BLOCK_TOKEN_RE = re.compile(
+    r"[A-Za-z_][A-Za-z0-9_-]*"
+    r"(?:\[\"([^\"]*)\"\])?"
+    r"(?::(\d+))?")
+
+
+class _PacketParse:
+    __slots__ = ("title", "fields", "notices", "errors", "header_line",
+                 "rows")
+
+    def __init__(self):
+        self.title = None      # the title text, or None
+        self.fields = []       # {"start", "end", "label", "line"} in order
+        self.notices = []
+        self.errors = []
+        self.header_line = 1
+        self.rows = 0
+
+    def notice(self, kind, line):
+        self.notices.append({"kind": kind, "line": line})
+
+    def error(self, word, line):
+        self.errors.append({"word": word, "line": line})
+
+
+def _packet_field(stripped):
+    """(start, end, label) of one field line, or None.
+
+    The range form `start-end: "label"` and the one-bit form
+    `bit: "label"` both ride; an end before its start refuses."""
+    m = _PACKET_FIELD_RE.fullmatch(stripped)
+    if m is not None:
+        start, end, label = int(m.group(1)), int(m.group(2)), m.group(3)
+    else:
+        m = _PACKET_BIT_RE.fullmatch(stripped)
+        if m is None:
+            return None
+        start, end, label = int(m.group(1)), int(m.group(1)), m.group(2)
+    if end < start:
+        return None
+    return start, end, label
+
+
+def _packet_parse(text):
+    """Parse one packet diagram code text under the closed subset.
+
+    Returns the state: the title, the fields in the written order, the
+    row count, the notices and the first fatal error.  The fields run
+    from bit 0 without a gap or an overlap; a field that breaks the
+    chain rides the fatal `not_contiguous` on the line of the last
+    field the chain still held on, and a first field that does not
+    start at bit 0 rides it on its own line.  A line that starts like
+    a bit range but does not carry the field form rides the fatal
+    `bad_field`, a line outside the closed forms rides the
+    `unsupported_syntax` notice and the rest draws."""
+    st = _PacketParse()
+    started = False
+    expected = 0
+    for idx, raw in enumerate(_normalize_text(text).split("\n"), 1):
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("%%"):
+            if stripped.startswith("%%{"):
+                st.notice("unsupported_syntax", idx)
+            continue
+        if not started:
+            head = stripped.split(None, 1)[0]
+            if head != "packet-beta":
+                st.error("missing_header", idx)
+                return st
+            started = True
+            st.header_line = idx
+            if stripped != "packet-beta":
+                st.notice("unsupported_syntax", idx)
+            continue
+        head = stripped.split(None, 1)[0]
+        if head == "title":
+            rest = stripped.split(None, 1)
+            rest = rest[1].strip() if len(rest) > 1 else ""
+            if not rest:
+                st.notice("unsupported_syntax", idx)
+                continue
+            if len(rest) > PACKET_LIMIT_TEXT:
+                st.error("too_large", idx)
+                return st
+            if st.title is not None:
+                st.notice("unsupported_syntax", idx)
+                continue
+            st.title = rest
+            continue
+        if _PACKET_FIELD_LIKE_RE.match(stripped) is None:
+            st.notice("unsupported_syntax", idx)
+            continue
+        field = _packet_field(stripped)
+        if field is None:
+            st.error("bad_field", idx)
+            return st
+        start, end, label = field
+        if len(label) > PACKET_LIMIT_TEXT:
+            st.error("too_large", idx)
+            return st
+        if end + 1 > PACKET_LIMIT_BITS:
+            st.error("too_large", idx)
+            return st
+        if len(st.fields) >= PACKET_LIMIT_FIELDS:
+            st.error("too_large", idx)
+            return st
+        if not st.fields:
+            if start != 0:
+                st.error("not_contiguous", idx)
+                return st
+        elif start != expected:
+            st.error("not_contiguous", st.fields[-1]["line"])
+            return st
+        bits = end - start + 1
+        first_bits = min(bits, PACKET_ROW_BITS - start % PACKET_ROW_BITS)
+        if label and _mermaid_text_width([label]) > \
+                first_bits * PACKET_BIT_W - PACKET_LABEL_PAD:
+            st.notice("label_wide", idx)
+        expected = end + 1
+        st.fields.append({"start": start, "end": end, "label": label,
+                          "line": idx})
+    if not started:
+        st.error("missing_header", 1)
+        return st
+    if not st.fields:
+        st.error("missing_field", st.header_line)
+        return st
+    total = st.fields[-1]["end"] + 1
+    st.rows = (total + PACKET_ROW_BITS - 1) // PACKET_ROW_BITS
+    return st
+
+
+def _packet_svg(st, lang):
+    """The deterministic SVG of one parsed packet diagram.
+
+    The rows carry 32 bits each (the width 16 per bit, the height 44,
+    the rows touching); the bit number of every row head rides the
+    column at the left (the room of the column rides the widest
+    number), a field that crosses a row boundary splits into the row
+    fragments, and the label rides the first fragment only, centered.
+    The frames, the numbers and the text ride `currentColor`."""
+    margin = PACKET_MARGIN
+    bit_w = PACKET_BIT_W
+    row_h = PACKET_ROW_H
+    row_bits = PACKET_ROW_BITS
+    numbers = [str(row * row_bits) for row in range(st.rows)]
+    gutter = _mermaid_text_width(numbers) + PACKET_GUTTER_PAD
+    canvas_w = margin + gutter + row_bits * bit_w + margin
+    canvas_h = margin + st.rows * row_h + margin
+    label = MERMAID_WORDS["aria-packet"][lang]
+    if st.title:
+        label = label + " " + st.title
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(canvas_w), _m1(canvas_h), _m1(canvas_w), _m1(canvas_h),
+              _html_escape(label, with_quote=True))]
+    labels = []
+    for field in st.fields:
+        bit = field["start"]
+        end = field["end"]
+        first = True
+        while bit <= end:
+            row = bit // row_bits
+            chunk = min(end - bit + 1, row_bits - bit % row_bits)
+            x = margin + gutter + (bit % row_bits) * bit_w
+            y = margin + row * row_h
+            width = chunk * bit_w
+            out.append('<rect class="packet-field" x="%s" y="%s" '
+                       'width="%s" height="%s" fill="none" '
+                       'stroke="currentColor"/>'
+                       % (_m1(x), _m1(y), _m1(width), _m1(row_h)))
+            if first and field["label"]:
+                labels.append((x + width / 2.0, y + 27, field["label"]))
+            first = False
+            bit += chunk
+    for row, number in enumerate(numbers):
+        out.append('<text class="packet-bit" x="%s" y="%s" '
+                   'fill="currentColor" font-size="14">%s</text>'
+                   % (_m1(margin), _m1(margin + row * row_h + 27),
+                      _html_escape(number)))
+    for cx, cy, text in labels:
+        out.append('<text class="packet-label" x="%s" y="%s" '
+                   'text-anchor="middle" fill="currentColor" '
+                   'font-size="14">%s</text>'
+                   % (_m1(cx), _m1(cy), _html_escape(text)))
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+class _BlockParse:
+    __slots__ = ("columns", "entries", "notices", "errors", "header_line",
+                 "blocks", "rows", "seen_ids")
+
+    def __init__(self):
+        self.columns = None    # the column count, or None
+        self.entries = []      # {"id", "label", "span", "line", "row",
+                               #  "col"} in the written order; the id
+                               #  of a spacer stays None
+        self.notices = []
+        self.errors = []
+        self.header_line = 1
+        self.blocks = 0
+        self.rows = 0
+        self.seen_ids = set()  # the ids the diagram carries already
+
+    def notice(self, kind, line):
+        self.notices.append({"kind": kind, "line": line})
+
+    def error(self, word, line):
+        self.errors.append({"word": word, "line": line})
+
+
+def _block_label_lines(label):
+    """The label lines of one block (`<br>` splits, like the flowchart
+    labels); an unlabeled block carries one empty line."""
+    if not label:
+        return [""]
+    return _MERMAID_BR_RE.split(label)
+
+
+def _block_seen_id(st, ident, idx):
+    """The duplicate id check of one block (the ids share one
+    namespace with the earlier blocks)."""
+    if ident in st.seen_ids:
+        st.error("bad_block", idx)
+        return False
+    st.seen_ids.add(ident)
+    return True
+
+
+def _block_parse(text):
+    """Parse one block diagram code text under the closed subset.
+
+    Returns the state: the column count, the entries in the written
+    order (the blocks and the spacers, each with the grid row and the
+    grid column of its placement), the block count, the row count, the
+    notices and the first fatal error.  The tokens of one line run
+    left to right; a block that does not fit the remaining columns
+    moves to the head of the next row, and a `space` reserves the room
+    of its span without drawing.  A line whose tokens all carry the
+    closed forms is a block line; a line that carries an arrow, a
+    nesting head or a shape outside the rectangles rides the
+    `unsupported_syntax` notice and the rest draws, and a line that
+    still looks like blocks but carries a token the table cannot
+    carry rides the fatal `bad_block`."""
+    st = _BlockParse()
+    started = False
+    for idx, raw in enumerate(_normalize_text(text).split("\n"), 1):
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("%%"):
+            if stripped.startswith("%%{"):
+                st.notice("unsupported_syntax", idx)
+            continue
+        if not started:
+            head = stripped.split(None, 1)[0]
+            if head != "block-beta":
+                st.error("missing_header", idx)
+                return st
+            started = True
+            st.header_line = idx
+            if stripped != "block-beta":
+                st.notice("unsupported_syntax", idx)
+            continue
+        head = stripped.split(None, 1)[0]
+        if head == "columns":
+            if st.columns is not None or st.entries:
+                st.error("bad_columns", idx)
+                return st
+            rest = stripped[len("columns"):].strip()
+            if not rest.isdigit() or not 1 <= int(rest) \
+                    <= BLOCK_LIMIT_COLUMNS:
+                st.error("bad_columns", idx)
+                return st
+            st.columns = int(rest)
+            continue
+        if head == "block" or head.startswith("block:"):
+            st.notice("unsupported_syntax", idx)
+            continue
+        # the arrows, the nesting and the shapes ride the notice; the
+        # quoted label spans mask away first, so a label that carries
+        # one of their characters keeps reading as a block line
+        bare = _BLOCK_QUOTE_RE.sub('""', stripped)
+        if ("--" in bare or "-.-" in bare or "==" in bare
+                or _BLOCK_SHAPE_RE.search(bare) is not None):
+            st.notice("unsupported_syntax", idx)
+            continue
+        entries = []
+        for token in stripped.split():
+            m = _BLOCK_SPACER_RE.fullmatch(token)
+            if m is not None:
+                span = int(m.group(1) or 1)
+                if span < 1 or (st.columns is not None
+                                and span > st.columns):
+                    st.error("bad_span", idx)
+                    return st
+                entries.append({"id": None, "label": None, "span": span})
+                continue
+            m = _BLOCK_TOKEN_RE.fullmatch(token)
+            if m is None:
+                break
+            label = m.group(1)
+            span = int(m.group(2) or 1)
+            if span < 1 or (st.columns is not None
+                            and span > st.columns):
+                st.error("bad_span", idx)
+                return st
+            if label is not None and len(label) > BLOCK_LIMIT_TEXT:
+                st.error("too_large", idx)
+                return st
+            ident = token.split("[", 1)[0].split(":", 1)[0]
+            if ident in st.seen_ids:
+                st.error("bad_block", idx)
+                return st
+            st.seen_ids.add(ident)
+            if st.blocks >= BLOCK_LIMIT_BLOCKS:
+                st.error("too_large", idx)
+                return st
+            st.blocks += 1
+            entries.append({"id": ident, "label": label, "span": span})
+        else:
+            st.entries.extend(entries)
+            continue
+        st.error("bad_block", idx)
+        return st
+    if not started:
+        st.error("missing_header", 1)
+        return st
+    if not st.blocks:
+        st.error("missing_block", st.header_line)
+        return st
+    row = 0
+    col = 0
+    for entry in st.entries:
+        span = entry["span"]
+        if st.columns is not None and col + span > st.columns:
+            row += 1
+            col = 0
+        entry["row"] = row
+        entry["col"] = col
+        col += span
+    st.rows = row + 1
+    return st
+
+
+_BLOCK_SHAPE_RE = re.compile(r"[(){}]")
+_BLOCK_QUOTE_RE = re.compile(r"\"[^\"]*\"")
+
+
+def _block_svg(st, lang):
+    """The deterministic SVG of one parsed block diagram.
+
+    The unit width carries the widest line of every block over its
+    span (at least 48), the blocks of one row take the row height (the
+    label lines of the row's tallest block), a block runs the width of
+    its span over the unit and the rooms it spans, and the spacers
+    draw nothing.  The frames and the text ride `currentColor`, and
+    the label of a block sits centered."""
+    margin = BLOCK_MARGIN
+    gap = BLOCK_GAP
+    unit = BLOCK_MIN_UNIT
+    for entry in st.entries:
+        if entry["id"] is None:
+            continue
+        width = _mermaid_text_width(_block_label_lines(entry["label"]))
+        unit = max(unit, (width + BLOCK_UNIT_PAD + entry["span"] - 1)
+                   // entry["span"])
+    row_h = {}
+    for entry in st.entries:
+        if entry["id"] is None:
+            continue
+        lines = _block_label_lines(entry["label"])
+        height = max(len(lines), 1) * MERMAID_TEXT_LINE \
+            + 2 * MERMAID_BOX_PAD_Y
+        row_h[entry["row"]] = max(row_h.get(entry["row"], 0), height)
+    row_y = {}
+    y = margin
+    for row in range(st.rows):
+        row_y[row] = y
+        y += row_h.get(row, 0) + gap
+    columns = st.columns
+    if columns is None:
+        columns = sum(entry["span"] for entry in st.entries)
+    canvas_w = margin + columns * unit + (columns - 1) * gap + margin
+    canvas_h = margin + margin + sum(row_h.get(row, 0)
+                                     for row in range(st.rows)) \
+        + (st.rows - 1) * gap
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(canvas_w), _m1(canvas_h), _m1(canvas_w), _m1(canvas_h),
+              _html_escape(MERMAID_WORDS["aria-block"][lang],
+                           with_quote=True))]
+    texts = []
+    for entry in st.entries:
+        if entry["id"] is None:
+            continue
+        x = margin + entry["col"] * (unit + gap)
+        y = row_y[entry["row"]]
+        width = entry["span"] * unit + (entry["span"] - 1) * gap
+        height = row_h[entry["row"]]
+        out.append('<rect class="block-box" x="%s" y="%s" width="%s" '
+                   'height="%s" fill="none" stroke="currentColor"/>'
+                   % (_m1(x), _m1(y), _m1(width), _m1(height)))
+        if entry["label"]:
+            texts.append(_mermaid_text_element(
+                _block_label_lines(entry["label"]), x + width / 2.0,
+                y + height / 2.0, "block-text"))
+    out.extend(texts)
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
 
 
 # ---- 0.17.0: the EPUB export (export_epub)

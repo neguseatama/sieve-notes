@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.46.0 are limited to the
+The words that appear in the output of Sieve Notes 0.47.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -1272,3 +1272,55 @@ The tasks texts leave the CLI's private walk; see `docs/diagrams.md`.
   through untouched.
 - The CLI writes through the two functions, so the output keeps the
   bytes of the previous releases.
+
+## Packet diagram words (0.47.0, closed sets)
+
+The ` ```mermaid ` packet diagrams (`packet-beta`) draw under a closed
+subset; see `docs/diagrams.md`.
+
+- The packet error words (exactly four, `PACKET_ERROR_WORDS`, no SVG,
+  the exit code 2): `missing_field`, `bad_field`, `not_contiguous`,
+  `too_large`.
+- The packet notice words (exactly two, `PACKET_NOTICE_WORDS`, the
+  rest draws): `label_wide`, `unsupported_syntax`.
+- The packet limits ride `PACKET_LIMIT_FIELDS` (100),
+  `PACKET_LIMIT_BITS` (2048) and `PACKET_LIMIT_TEXT` (60, one label or
+  the title); the layout rides `PACKET_ROW_BITS` (32), `PACKET_BIT_W`
+  (16), `PACKET_ROW_H` (44), `PACKET_MARGIN` (16),
+  `PACKET_GUTTER_PAD` (12) and `PACKET_LABEL_PAD` (8).
+- The fixed human words (Japanese and English, `--lang ja|en`): the
+  `aria-label` of the SVG (`パケット図` / `Packet diagram`; the title
+  follows when the code carries one).
+- The fixed classes of the SVG: `packet-field`, `packet-bit` and
+  `packet-label`; the SVG carries no marker or `id`, the frames and
+  the text ride `currentColor` and every coordinate carries one
+  decimal.
+- The return values of `render_mermaid`: the packet diagram carries
+  the keys `svg`, `notices`, `errors`, `fields` and `rows`.
+
+## Block diagram words (0.47.0, closed sets)
+
+The ` ```mermaid ` block diagrams (`block-beta`) draw under a closed
+subset; see `docs/diagrams.md`.
+
+- The block error words (exactly five, `BLOCK_ERROR_WORDS`, no SVG,
+  the exit code 2): `missing_block`, `bad_block`, `bad_columns`,
+  `bad_span`, `too_large`.
+- The block notice words (exactly one, `BLOCK_NOTICE_WORDS`, the rest
+  draws): `unsupported_syntax`.
+- The block limits ride `BLOCK_LIMIT_BLOCKS` (100),
+  `BLOCK_LIMIT_COLUMNS` (12) and `BLOCK_LIMIT_TEXT` (60, one label);
+  the layout rides `BLOCK_MIN_UNIT` (48), `BLOCK_UNIT_PAD` (32),
+  `BLOCK_MARGIN` (16) and `BLOCK_GAP` (16).
+- The fixed human words (Japanese and English, `--lang ja|en`): the
+  `aria-label` of the SVG (`ブロック図` / `Block diagram`).
+- The fixed classes of the SVG: `block-box` and `block-text`; the SVG
+  carries no marker or `id`, the frames and the text ride
+  `currentColor` and every coordinate carries one decimal.
+- The return values of `render_mermaid`: the block diagram carries the
+  keys `svg`, `notices`, `errors`, `blocks` and `rows`.
+- The `block-beta` word rides the drawn subsets from this release (the
+  word left `MERMAID_DIAGRAM_TYPE_WORDS`, so the header check no
+  longer names it `unsupported_diagram_type`), and the `diagram`
+  command answers the `blocks` and `rows` counts of a block diagram
+  the way it answers the packet counts.

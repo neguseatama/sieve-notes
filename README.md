@@ -1,4 +1,4 @@
-# Sieve Notes v0.46.0
+# Sieve Notes v0.47.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -595,7 +595,16 @@ follow the writing Mermaid's documents carry, a chart with no pinned
 range rides the chart fence's own renderer and the same data answers
 the same bytes, a pinned range fixes the axis, and the bars and the
 lines draw over one axis with the fixed eight colors and the six
-point shapes counting through the series together). The chart fence draws the bar, the line and the pie charts
+point shapes counting through the series together). The closed packet
+diagram subset draws the bit fields of one packet layout (the rows
+carry 32 bits each, a field that crosses a row boundary splits into
+the row fragments, the label rides the first fragment only, and the
+bit number of every row head rides the column at the left), and the
+closed block diagram subset places the blocks of one grid (the blocks
+run left to right over the `columns` count, a block that does not fit
+the remaining columns moves to the head of the next row, the
+`space` word reserves the room of its span without drawing, and the
+`<br/>` of a label wraps the text). The chart fence draws the bar, the line and the pie charts
 in its own notation (the 1-2-5 ticks, the fixed eight colors, the
 legend); the same input always renders to the same bytes, and the
 fence itself never changes. `diagram note.md` shows one block on the

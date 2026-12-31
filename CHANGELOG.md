@@ -1,3 +1,12 @@
+## [0.47.0] - 2026-12-31
+
+### Added
+
+- The ` ```mermaid ` fence draws the packet diagrams (`packet-beta`): the `title` line names the `aria-label`, the field lines run `開始-終了: "ラベル"` (or `ビット: "ラベル"` for one bit) and carry the bit fields from bit 0 without a gap or an overlap, one row carries 32 bits (the width 16 per bit, the height 44, the rows touching), a field that crosses a row boundary splits into the row fragments with the label on the first fragment only, and the bit number of every row head rides the column at the left.
+- The ` ```mermaid ` fence draws the block diagrams (`block-beta`): the `columns N` line (optional, 1 to 12) fixes the grid, the blocks run left to right and a block that does not fit the remaining columns moves to the head of the next row, the `space` word reserves the room of its span without drawing, the `<br/>` of a label wraps the text, and the unit width carries the widest line of every block over its span (at least 48).
+- The closed words ride the command walk: the packet errors (`missing_field`, `bad_field`, `not_contiguous`, `too_large` past the limits of 100 fields, 2048 bits and 60 characters) and the block errors (`missing_block`, `bad_block`, `bad_columns`, `bad_span`, `too_large` past the limits of 100 blocks, 12 columns and 60 characters) ride the exit code 2, and the `label_wide` notice (the field still draws) plus the arrow lines, the `block:` nesting, the shapes outside the rectangles and the lines outside the closed forms ride out with the `unsupported_syntax` notice while the rest draws. The word lists ride the module as `PACKET_ERROR_WORDS`, `PACKET_NOTICE_WORDS`, `BLOCK_ERROR_WORDS` and `BLOCK_NOTICE_WORDS`, and `diagnose --checks mermaid` and the three exports carry the two diagrams through the same engine.
+- The two diagrams ride the docs: the packet and the block sections of `docs/diagrams.md`, the word lists of `docs/vocabulary.md`, and the two examples of both READMEs.
+
 ## [0.46.0] - 2026-12-30
 
 ### Added

@@ -55,6 +55,14 @@ jobs:
           cp tests/test_027.py "$RUNNER_TEMP/wheel-props/test_027.py"
           cd "$RUNNER_TEMP/wheel-props"
           "$GITHUB_WORKSPACE/.fresh-venv/bin/python" -m unittest test_027 -v
+      - name: wheel feature check (the packet and the block diagrams run from the installed wheel)
+        run: |
+          mkdir -p "$RUNNER_TEMP/wheel-packet-block/tests/fixtures"
+          cp tests/test_047.py "$RUNNER_TEMP/wheel-packet-block/test_047.py"
+          cp tests/fixtures/mermaid_047.json \
+            "$RUNNER_TEMP/wheel-packet-block/tests/fixtures/"
+          cd "$RUNNER_TEMP/wheel-packet-block"
+          "$GITHUB_WORKSPACE/.fresh-venv/bin/python" -I -m unittest discover -s . -p "test_047.py" -v
       - name: verify version matches artifact filenames (also on rehearsal)
         run: |
           python tools/check_release_version.py \

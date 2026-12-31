@@ -229,7 +229,7 @@ class T39_01_JourneyNotation(unittest.TestCase):
         # 0.46.0: the sankey diagrams draw now, so the type word
         # leaves the list the same way
         self.assertNotIn("sankey", MERMAID_DIAGRAM_TYPE_WORDS)
-        self.assertEqual(len(MERMAID_DIAGRAM_TYPE_WORDS), 7)
+        self.assertEqual(len(MERMAID_DIAGRAM_TYPE_WORDS), 6)
 
     def test_the_errors_stop_the_draw(self):
         for code, word, line in (
