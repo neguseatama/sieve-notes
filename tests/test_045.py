@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.46.0: the ` ```mermaid ` fence draws the
+"""Tests for Sieve Notes 0.47.0: the ` ```mermaid ` fence draws the
 sankey diagrams (`sankey-beta`, the `sankey` word rides the same
 subset). The CSV three-field rows carry the `元,先,量` flows (the
 quoted field carries the commas, the doubled quote rides back as one
@@ -651,7 +651,7 @@ class SankeyVocabularyTest(unittest.TestCase):
         # the word left the mermaid type list when the subset started
         # to draw
         self.assertNotIn("sankey", sieve_notes.MERMAID_DIAGRAM_TYPE_WORDS)
-        self.assertEqual(len(sieve_notes.MERMAID_DIAGRAM_TYPE_WORDS), 7)
+        self.assertEqual(len(sieve_notes.MERMAID_DIAGRAM_TYPE_WORDS), 6)
 
     def test_the_vocabulary_page_carries_the_words(self):
         root = Path(sieve_notes.__file__).resolve().parent

@@ -1,6 +1,6 @@
 # Diagrams: the mermaid and chart fences as SVGs
 
-Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.46.0
+Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.47.0
 reads closed subsets of both and renders them as deterministic inline
 SVGs: the same input always produces the same bytes, the drawing colors
 ride the fixed eight-color cycle and `currentColor` (the stroke, the
@@ -53,8 +53,9 @@ charts, `entities`/`relations` for the ER diagrams,
 for the mind maps, `sections`/`periods`/`events` for the
 timelines, `sections`/`tasks`/`actors` for the user journeys and
 `points`/`quadrants` for the quadrant charts, `columns`/`cards`
-for the kanban boards, `nodes`/`links` for the sankey diagrams and
-`labels`/`series` for the XY charts),
+for the kanban boards, `nodes`/`links` for the sankey diagrams,
+`labels`/`series` for the XY charts, `fields`/`rows` for the packet
+diagrams and `blocks`/`rows` for the block diagrams),
 and `--lang ja|en`
 picks the fixed words of the
 `aria-label`.
@@ -1063,6 +1064,104 @@ xychart-beta
   y-axis "件" 0 --> 10
   bar [3, 5, 2]
   line [1, 2, 4]
+```
+
+## The packet diagrams
+
+A ` ```mermaid ` fence whose header line reads `packet-beta` draws the
+bit fields of one packet layout. The `title` line (optional) names the
+figure in the `aria-label`, and the field lines run
+`開始-終了: "ラベル"` (a range of bits, the ends inclusive) or
+`ビット: "ラベル"` (one bit). The fields run from bit 0 without a gap
+or an overlap, one row carries 32 bits (the width 16 per bit, the
+height 44, the rows touching), a field that crosses a row boundary
+splits into the row fragments, and the label rides the first fragment
+only, centered. The bit number of every row head rides the column at
+the left (the column takes the width of the widest number plus 12),
+and a label wider than its fragment allows rides the `label_wide`
+notice while the field still draws.
+
+| Form | Carries |
+| --- | --- |
+| `packet-beta` | the header (a tail after the word rides the notice) |
+| `title 文字` | the title of the `aria-label` (optional; the first one rides) |
+| `開始-終了: "ラベル"` | one field over the bit range |
+| `ビット: "ラベル"` | one field of one bit |
+| `%%{ directive`, the other lines | the notice skips the line and the rest draws |
+
+| Limit | Value |
+| --- | --- |
+| Fields | 100 |
+| Bits | 2048 |
+| One label or the title | 60 characters |
+
+| Error word (no SVG) | When |
+| --- | --- |
+| `missing_field` | the code carries no field at all |
+| `bad_field` | a line that starts like a bit range but does not carry the field form, or a field whose end runs before its start |
+| `not_contiguous` | a first field that does not start at bit 0, or a field that leaves a gap or overlaps the chain (the word rides the line of the last field the chain still held on) |
+| `too_large` | a count or a text past the limits |
+
+| Notice word (the line skips, the rest draws) | When |
+| --- | --- |
+| `label_wide` | a label wider than its fragment allows (the field draws) |
+| `unsupported_syntax` | the header tail, a line outside the closed forms, the duplicate `title` line (the first one rides) and the `%%{ directive` lines |
+
+```mermaid
+packet-beta
+  title 通信の形式
+  0-15: "送信元ポート"
+  16-31: "宛先ポート"
+  32-63: "シーケンス番号"
+```
+
+## The block diagrams
+
+A ` ```mermaid ` fence whose header line reads `block-beta` places the
+blocks of one grid. The `columns N` line (optional, 1 to 12, before
+the blocks) fixes the column count; without it every block rides one
+row. The blocks of one line run left to right, a block that does not
+fit the remaining columns moves to the head of the next row, and the
+`space` word (or `space:幅`) reserves the room of its span without
+drawing. A block carries `id`, `id["ラベル"]`, `id:幅`,
+`id["ラベル"]:幅`, and the `<br/>` of a label wraps the text. The unit
+width carries the widest line of every block over its span (at least
+48: the widest line plus 32, divided by the span, rounded up), the
+blocks of one row take the row height (the label lines of the row's
+tallest block, so one line sits at 44), and a block runs the width of
+its span over the unit and the rooms it spans.
+
+| Form | Carries |
+| --- | --- |
+| `block-beta` | the header (a tail after the word rides the notice) |
+| `columns N` | the column count (optional, 1 to 12, before the blocks) |
+| `id` / `id["ラベル"]` / `id:幅` / `id["ラベル"]:幅` | one block (the span at least 1 and at most the column count) |
+| `space` / `space:幅` | the room of one span without drawing |
+| the arrow lines, the `block:` nesting, the shapes outside the rectangles, the other lines | the notice skips the line and the rest draws |
+
+| Limit | Value |
+| --- | --- |
+| Blocks | 100 |
+| Columns | 12 |
+| One label | 60 characters |
+
+| Error word (no SVG) | When |
+| --- | --- |
+| `missing_block` | the code carries no block at all |
+| `bad_block` | a token the table cannot carry, or an id that repeats |
+| `bad_columns` | a `columns` line that is not an integer of 1 to 12, one that repeats, or one that rides after a block |
+| `bad_span` | a span below 1 or above the column count |
+| `too_large` | a count or a text past the limits |
+
+| Notice word (the line skips, the rest draws) | When |
+| --- | --- |
+| `unsupported_syntax` | the arrow lines, the `block:` nesting, the shapes outside the rectangles, the header tail, the `%%{ directive` lines and the lines outside the closed forms |
+
+```mermaid
+block-beta
+  columns 3
+  a["入力"] b["処理"] c["出力"]
+  d["保存"]:3
 ```
 
 ## The words the render reports

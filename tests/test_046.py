@@ -498,7 +498,7 @@ class XyWordsTest(unittest.TestCase):
         # header is xychart-beta
         self.assertIn("xychart", MERMAID_DIAGRAM_TYPE_WORDS)
         self.assertNotIn("xychart-beta", MERMAID_DIAGRAM_TYPE_WORDS)
-        self.assertEqual(len(MERMAID_DIAGRAM_TYPE_WORDS), 7)
+        self.assertEqual(len(MERMAID_DIAGRAM_TYPE_WORDS), 6)
         # the limits, the colors and the shapes ride the chart fence's
         # own tables
         self.assertEqual(CHART_COLORS[0], "#0072B2")
