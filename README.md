@@ -1,4 +1,4 @@
-# Sieve Notes v0.47.0
+# Sieve Notes v0.48.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -588,7 +588,13 @@ fixed eight in the first-seen order, and every band carries the color
 of its source node with the `<title>` of its value), and
 `tasks --format sankey` writes the tasks of a vault as the same flow
 code text (one `note,state,count` row per note and task state, so the
-flow rides the fence of a note again). The closed XY chart subset
+flow rides the fence of a note again). `tasks --format gantt` writes
+the due tasks of a vault as the gantt code text (one section per
+note, the tasks in the date order with the one-day bars, the task
+states riding the `active` and `done` words) and `tasks --format
+timeline` writes the same due tasks as the timeline code text (one
+period per date, the events carrying the state mark), so the plan
+rides the fence of a note again. The closed XY chart subset
 draws the bar and the line series of one chart over one axis (the
 `title` line, the `x-axis` label list and the `y-axis` name and range
 follow the writing Mermaid's documents carry, a chart with no pinned
@@ -1043,7 +1049,7 @@ orphan => lonely
   `duplicate_note_content` with `--checks duplicates`; several check
   values can be comma-joined).
 - `sieve-notes tasks PATH [--due-month YYYY-MM]
-  [--format text|json|kanban|sankey] [--lang ja|en]` — the task items
+  [--format text|json|kanban|sankey|gantt|timeline] [--lang ja|en]` — the task items
   of a vault (counts only by default; the task text is never emitted;
   `--due-month` adds the month's due counts, the due of one task line
   reading the first `📅 YYYY-MM-DD` or `due:: YYYY-MM-DD` of the
@@ -1054,8 +1060,18 @@ orphan => lonely
   tasks as the flow code text (one `note,state,count` row per note and
   task state, the states in the `未着手`/`完了`/`その他` order with
   the zero counts out, and the scan rides the first 60 notes;
-  `docs/diagrams.md`). The texts ride the module's own
-  `tasks_kanban_text` and `tasks_sankey_text` functions, so the
+  `docs/diagrams.md`). `--format gantt` and `--format timeline`
+  draw the due tasks (a `📅` or `due::` form naming a real
+  calendar day, the state in `[ ]`, `[/]` or `[x]`): one section
+  per note in the gantt (the tasks in the date order with the
+  one-day bars) and one period per date in the timeline (the
+  events carrying the state mark); the caps (100 tasks, 20
+  sections, 2000 days, 10 events of one date, 50 dates) keep
+  the drawn text inside the renderers' own subsets, the cut
+  naming itself through `truncated` and the standard error's
+  notice. The texts ride the module's own
+  `tasks_kanban_text`, `tasks_sankey_text`, `tasks_gantt_text`
+  and `tasks_timeline_text` functions, so the
   callers take the exact strings the standard output carries.
 - `sieve-notes export-html PATH NOTE --out DIR [--on-exists error|overwrite|alias]
   [--lang CODE] [--include-frontmatter] [--aliases] [--format text|json]` — one

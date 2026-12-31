@@ -1,4 +1,4 @@
-# Sieve Notes v0.47.0
+# Sieve Notes v0.48.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -472,6 +472,11 @@ mermaid の円グラフは chart 側の描き方に乗ります。閉じたガ�
 ノードの色と値の `<title>` を受けます）、`tasks --format sankey` は
 vault のタスクを同じ流れのコードの文字に並べ直します（ノートと状態ごとに
 `ノート,状態,件数` の 1 行、0 件の状態は出ません。流れはノートの囲みに
+乗って戻ります）。`tasks --format gantt` は vault の期限つきタスクを
+ガントのコードの文字として書き（ノートごとの節に、日付の順の 1 日分の
+バー。タスクの状態は `active` と `done` の語に乗ります）、`tasks
+--format timeline` は同じ期限つきタスクを年表のコードの文字として
+書きます（日付ごとの節に、状態の印を運ぶイベント。予定はノートの囲みに
 乗って戻ります）。
 閉じた XY グラフの記法は 1 つの軸の上に棒と折れ線の系列を描きます
 （`title` の行と `x-axis` のラベルの列と `y-axis` の名前と範囲は
@@ -877,7 +882,7 @@ orphan => lonely
 - `sieve-notes diagnose PATH [--checks markdown|attachments|duplicates]
   [--require-key NAME ...] [--strict] [--no-names] [--aliases]
   [--format text|json]` — vault の所見（7 つの基本の語に、`--checks markdown` で `heading_jump` と `fence_no_language`、`--require-key` で `missing_front_key`、`--checks attachments` で `unreferenced_attachment`、`--checks duplicates` で `duplicate_note_content` を足します。チェックの値はカンマで連ねられます）。
-- `sieve-notes tasks PATH [--due-month YYYY-MM] [--format text|json|kanban|sankey] [--lang ja|en]` — vault のタスク項目（既定は件数のみ。タスクの本文は出ません。`--due-month` は月の期限の件数を足します。期限はタスクの行の最初の `📅 YYYY-MM-DD` か `due:: YYYY-MM-DD` です）。`--format kanban` はタスクを板のコードの文字として書きます（列はタスクの記号に乗り、空の列は出ません。カードの `ticket` にノートのパスと行が乗り、板は先頭の 200 枚まで乗ります）。`--format sankey` はタスクを流れのコードの文字として書きます（ノートと状態ごとに `ノート,状態,件数` の 1 行。状態は `未着手`・`完了`・`その他` の順で、0 件の状態は出ません。走査は先頭の 60 ノートまで乗ります。`docs/diagrams.md`）。この 2 つの文字はモジュール自身の `tasks_kanban_text` と `tasks_sankey_text` の関数を通るので、呼び出す側は標準出力と同じ文字をそのまま受け取れます。
+- `sieve-notes tasks PATH [--due-month YYYY-MM] [--format text|json|kanban|sankey|gantt|timeline] [--lang ja|en]` — vault のタスク項目（既定は件数のみ。タスクの本文は出ません。`--due-month` は月の期限の件数を足します。期限はタスクの行の最初の `📅 YYYY-MM-DD` か `due:: YYYY-MM-DD` です）。`--format kanban` はタスクを板のコードの文字として書きます（列はタスクの記号に乗り、空の列は出ません。カードの `ticket` にノートのパスと行が乗り、板は先頭の 200 枚まで乗ります）。`--format sankey` はタスクを流れのコードの文字として書きます（ノートと状態ごとに `ノート,状態,件数` の 1 行。状態は `未着手`・`完了`・`その他` の順で、0 件の状態は出ません。走査は先頭の 60 ノートまで乗ります。`docs/diagrams.md`）。この 4 つの文字はモジュール自身の `tasks_kanban_text`・`tasks_sankey_text`・`tasks_gantt_text`・`tasks_timeline_text` の関数を通るので、呼び出す側は標準出力と同じ文字をそのまま受け取れます。`--format gantt` と `--format timeline` は期限つきのタスク（`📅` か `due::` の暦にある日付。状態は `[ ]`・`[/]`・`[x]`）を描き、上限（100 タスク・20 節・最初の日付から 2000 日・1 日 10 件・日付 50 個）を超えたぶんは出さず、そのことを `truncated` と標準エラーの通知で伝えます。
 - `sieve-notes export-html PATH NOTE --out DIR [--on-exists error|overwrite|alias]
   [--lang CODE] [--include-frontmatter] [--aliases] [--format text|json]` — ノート 1 つにつき自己完結した HTML ファイルを 1 つ書きます（スクリプトなし、外部参照なし、時刻なし。元の `.md` ファイルは変わりません）。
 - `sieve-notes export-site VAULT OUT_DIR [--root REL ...] [--hops N]

@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.47.0: the ` ```mermaid ` fence draws the
+"""Tests for Sieve Notes 0.48.0: the ` ```mermaid ` fence draws the
 sequence diagrams, the mind maps and the timelines as deterministic
 inline SVGs (the participant boxes and the lifelines, the indentation
 tree from the root on the left, one column per period), the equation
@@ -768,7 +768,7 @@ class T34_08_ExportsAndRegression(TempVaultTest):
         self.assertEqual(
             TIMELINE_ERROR_WORDS,
             ("missing_header", "bad_period", "bad_event", "bad_section",
-             "too_large"))
+             "too_large", "timeline_none"))
         self.assertEqual(
             TIMELINE_NOTICE_WORDS,
             ("unsupported_directive", "unsupported_style"))
@@ -1041,10 +1041,10 @@ class T34_11_Surface(unittest.TestCase):
         self.assertEqual(text, "self-check ok\n")
 
     def test_the_version_rides_the_new_release(self):
-        self.assertEqual(sieve_notes.__version__, "0.47.0")
+        self.assertEqual(sieve_notes.__version__, "0.48.0")
         code, text = run_cli(["--version"])
         self.assertEqual(code, 0)
-        self.assertIn("0.47.0", text)
+        self.assertIn("0.48.0", text)
 
 
 if __name__ == "__main__":

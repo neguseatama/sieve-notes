@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.47.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.48.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -218,7 +218,7 @@ from fractions import Fraction
 from math import ceil, cos, floor, isqrt, radians, sin
 from pathlib import Path
 
-__version__ = "0.47.0"
+__version__ = "0.48.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -3778,7 +3778,7 @@ def _self_check():
                     (GANTT_TAGS, 3),
                     (GANTT_UNSUPPORTED_TAGS, 2),
                     (GANTT_DIRECTIVE_HEADS, 9),
-                    (GANTT_ERROR_WORDS, 9),
+                    (GANTT_ERROR_WORDS, 10),
                     (GANTT_NOTICE_WORDS, 3),
                     (ER_DIRECTIONS, 5),
                     (ER_KEY_WORDS, 3),
@@ -4026,7 +4026,7 @@ def _self_check():
                     (SEQUENCE_NOTICE_WORDS, 5),
                     (MINDMAP_ERROR_WORDS, 5),
                     (MINDMAP_NOTICE_WORDS, 3),
-                    (TIMELINE_ERROR_WORDS, 5),
+                    (TIMELINE_ERROR_WORDS, 6),
                     (TIMELINE_NOTICE_WORDS, 2),
                     (MERMAID_DIAGRAM_TYPE_WORDS, 6),
                     (MATH_EQUATION_ENVS, 13),
@@ -9179,7 +9179,8 @@ GANTT_DIRECTIVE_HEADS = ("axisFormat", "tickInterval", "excludes",
                          "inclusiveEndDates", "topAxis")
 GANTT_ERROR_WORDS = ("missing_header", "unsupported_date_format",
                      "bad_task", "bad_date", "bad_duration", "unknown_id",
-                     "duplicate_id", "no_tasks", "too_large")
+                     "duplicate_id", "no_tasks", "too_large",
+                     "gantt_none")
 GANTT_NOTICE_WORDS = ("unsupported_directive", "unsupported_click",
                       "unsupported_tag")
 GANTT_LIMIT_TASKS = 100
@@ -10574,7 +10575,7 @@ def _mindmap_parse(text):
 
 
 TIMELINE_ERROR_WORDS = ("missing_header", "bad_period", "bad_event",
-                        "bad_section", "too_large")
+                        "bad_section", "too_large", "timeline_none")
 TIMELINE_NOTICE_WORDS = ("unsupported_directive", "unsupported_style")
 TIMELINE_LIMIT_PERIODS = 50
 TIMELINE_LIMIT_EVENTS = 10   # the events of one period
@@ -20146,7 +20147,8 @@ def _run_tasks_command(rest, fmt):
         cleaned.append(a)
         i += 1
     if due_missing or lang_missing or not cleaned or \
-            fmt not in ("text", "json", "kanban", "sankey") or \
+            fmt not in ("text", "json", "kanban", "sankey", "gantt",
+                        "timeline") or \
             lang not in MERMAID_LANGS:
         _write_out(_dump_json(_error_dict("tasks", "invalid_option")))
         return 2
@@ -20175,6 +20177,32 @@ def _run_tasks_command(rest, fmt):
             return out["exit_code"]
         if out["truncated"]:
             sys.stderr.write("sieve-notes: notice: sankey_truncated\n")
+        _write_out(out["text"].encode("utf-8"))
+        return 1 if out["truncated"] else 0
+    if fmt == "gantt":
+        # 0.48.0: the due tasks ride the gantt code text (one section
+        # per note, the tasks in the note's own line order); the text
+        # rides the tasks_gantt_text function
+        out = tasks_gantt_text(cleaned[0], lang=lang,
+                               include_hidden_dirs=include_hidden)
+        if out.get("error"):
+            _write_out(_dump_json(out))
+            return out["exit_code"]
+        if out["truncated"]:
+            sys.stderr.write("sieve-notes: notice: gantt_truncated\n")
+        _write_out(out["text"].encode("utf-8"))
+        return 1 if out["truncated"] else 0
+    if fmt == "timeline":
+        # 0.48.0: the due tasks ride the timeline code text (one period
+        # per date, the events in the note path and the line order);
+        # the text rides the tasks_timeline_text function
+        out = tasks_timeline_text(cleaned[0], lang=lang,
+                                  include_hidden_dirs=include_hidden)
+        if out.get("error"):
+            _write_out(_dump_json(out))
+            return out["exit_code"]
+        if out["truncated"]:
+            sys.stderr.write("sieve-notes: notice: timeline_truncated\n")
         _write_out(out["text"].encode("utf-8"))
         return 1 if out["truncated"] else 0
     data = tasks_vault(cleaned[0], include_hidden_dirs=include_hidden,
@@ -28432,6 +28460,298 @@ def tasks_sankey_text(path, *, lang="ja", include_hidden_dirs=False,
             "truncated": rows["truncated"]}
 
 
+# ------------------- 0.48.0: the schedule texts of the due tasks (the
+# gantt and the timeline, the public functions the callers ride)
+#
+# The due tasks of a vault ride the third shape beside the board and
+# the flow texts: the `tasks --format gantt` draws one section per note
+# (the notes ascending by path, the tasks in the note's own line order)
+# and `--format timeline` draws one period per date (the dates
+# ascending, inside a date the note path and the line).  The due rides
+# the same closed forms the `calendar --tasks` counts ride (`📅
+# YYYY-MM-DD` or `due:: YYYY-MM-DD`, a real calendar day); a task rides
+# the schedule when its state is `[ ]`, `[/]` or `[x]` — a `[-]` task,
+# a task with a completion `✅` only, and a task without a due stay
+# out.  The texts ride the gantt and the timeline renderers the notes
+# already draw with: the caps ride the renderers' own constants read at
+# run time, so the drawn text never refuses, and the cut names itself
+# through the `truncated` flag (the CLI's own notices ride beside it,
+# the same lane the board and the flow texts ride).
+
+_TASK_DONE_EMOJI_RE = re.compile(r"✅ ?([0-9]{4}-[0-9]{2}-[0-9]{2})")
+TASKS_SCHEDULE_TITLES = {"ja": "タスク", "en": "Tasks"}
+TASKS_SCHEDULE_LABEL_CHARS = 40
+TASKS_SCHEDULE_MARKS = {" ": "[ ]", "/": "[/]", "x": "[x]", "X": "[x]"}
+TASKS_SCHEDULE_STATES = {" ": None, "/": "active", "x": "done",
+                         "X": "done"}
+
+
+def _tasks_schedule_label(text):
+    """The task line's label, in the closed rule the two schedule
+    texts share.
+
+    The date forms (`📅 YYYY-MM-DD`, `✅ YYYY-MM-DD`, `due::
+    YYYY-MM-DD`) come off first, the colon and the semicolon ride as
+    spaces, the whitespace runs collapse to one space, and a label
+    past `TASKS_SCHEDULE_LABEL_CHARS` answers its first 40 characters
+    plus one ellipsis.  An empty label answers the dash (the gantt and
+    the timeline draw it as the task's name)."""
+    work = _TASK_DUE_EMOJI_RE.sub(" ", text)
+    work = _TASK_DONE_EMOJI_RE.sub(" ", work)
+    work = _TASK_DUE_FIELD_RE.sub(" ", work)
+    work = work.replace(":", " ").replace(";", " ")
+    work = " ".join(work.split())
+    if len(work) > TASKS_SCHEDULE_LABEL_CHARS:
+        work = work[:TASKS_SCHEDULE_LABEL_CHARS] + "…"
+    return work or "-"
+
+
+def _tasks_schedule_items(note):
+    """(line_no, marker char, label source) for each task item of one
+    note, in scan order (the same walk `_task_items_of` rides, with
+    the bracket's own character and the text after the marker kept:
+    the label source is the line's own words without the state)."""
+    if "lines" not in note:
+        return []
+    text = "\n".join(note["lines"])
+    dialect = note.get("dialect") or detect_dialect(text)
+    if dialect == "outline":
+        nodes, _ = _parse_outline(text)
+        node_view = [nd for nd, _parent in _flatten_outline(nodes)]
+    else:
+        nodes, _ = _parse_document(text)
+        node_view = nodes
+    out = []
+    for node in node_view:
+        if node["type"] != "list_item":
+            continue
+        m = _TASK_MARKER_RE.match(node.get("content") or "")
+        if m:
+            out.append((node["start"], m.group(1),
+                        (node.get("content") or "")[m.end():]))
+    return out
+
+
+def _tasks_schedule_scan(path, *, include_hidden_dirs=False,
+                         max_file_bytes=DEFAULT_MAX_FILE_BYTES,
+                         max_files=DEFAULT_MAX_FILES):
+    """The due tasks of a vault in the output order.
+
+    Returns the list of ``(rel, line_no, char, date_text, label)`` in
+    the path order and the line order (the order both shapes draw),
+    or an error dict.  A task rides when its state is `[ ]`, `[/]` or
+    `[x]` and its due form names a real calendar day; a `[-]` task, a
+    completion-`✅`-only task and a task without a due stay out.  The
+    vault is only read."""
+    root = Path(path)
+    if not root.exists():
+        return _error_dict("tasks", "input_not_found")
+    if not root.is_dir():
+        return _error_dict("tasks", "not_a_directory")
+    loaded = _load_vault(path, include_hidden_dirs=include_hidden_dirs,
+                         max_file_bytes=max_file_bytes,
+                         max_files=max_files)
+    notes = sorted(loaded["notes"], key=lambda n: n["rel"])
+    rows = []
+    for note in notes:
+        items = _tasks_schedule_items(note)
+        if not items:
+            continue
+        lines = note["lines"]
+        for line_no, char, source in items:
+            if char not in TASKS_SCHEDULE_MARKS:
+                continue  # the cancelled (and any other) state stays out
+            text = lines[line_no - 1] \
+                if 0 <= line_no - 1 < len(lines) else ""
+            due = _task_due_of(text)
+            if not isinstance(due, tuple):
+                continue  # no due form, or a date outside the calendar
+            rows.append((note["rel"], line_no, char,
+                         "%04d-%02d-%02d" % due,
+                         _tasks_schedule_label(source)))
+    return rows
+
+
+def tasks_gantt_rows(path, *, include_hidden_dirs=False,
+                     max_file_bytes=DEFAULT_MAX_FILE_BYTES,
+                     max_files=DEFAULT_MAX_FILES):
+    """The gantt rows of a vault's due tasks, in the output order.
+
+    Returns {"rows", "truncated"} or an error dict (`gantt_none` when
+    the vault carries no due task): one ``(rel, line_no, state, id,
+    date_text, label)`` row per drawn task, the notes ascending by
+    path, the tasks in the note's own line order, the ids `t1`, `t2`,
+    ... in the output order.  The caps ride the gantt renderer's own
+    constants (the tasks, the sections and the day span) — the rows
+    past them stay out and `truncated` names the cut.  The vault is
+    only read."""
+    rows = _tasks_schedule_scan(path,
+                                include_hidden_dirs=include_hidden_dirs,
+                                max_file_bytes=max_file_bytes,
+                                max_files=max_files)
+    if isinstance(rows, dict):
+        return rows
+    if not rows:
+        return _error_dict("tasks", "gantt_none")
+    truncated = False
+    # the tasks cap and the sections cap ride the walk (the tasks in
+    # the output order; a section opens when its first task lands)
+    kept = []
+    sections = []
+    for row in rows:
+        if len(kept) >= GANTT_LIMIT_TASKS:
+            truncated = True
+            break
+        if row[0] not in sections:
+            if len(sections) >= GANTT_LIMIT_SECTIONS:
+                truncated = True
+                break
+            sections.append(row[0])
+        kept.append(row)
+    # the day window: the earliest kept due opens it, the tasks past
+    # the renderer's own span stay out (the drawn text never refuses)
+    dates = sorted({row[3] for row in kept})
+    if dates:
+        first = datetime.date(int(dates[0][0:4]), int(dates[0][5:7]),
+                              int(dates[0][8:10]))
+        in_window = [row for row in kept
+                     if (datetime.date(int(row[3][0:4]),
+                                       int(row[3][5:7]),
+                                       int(row[3][8:10])) - first).days
+                     <= GANTT_LIMIT_DAYS]
+        if len(in_window) < len(kept):
+            truncated = True
+            kept = in_window
+    # inside a section the tasks ride the date order (the line breaks
+    # the tie) - the order the design values pin
+    kept = sorted(kept, key=lambda row: (row[3], row[0], row[1]))
+    out = []
+    for index, (rel, line_no, char, date_text, label) in \
+            enumerate(kept, 1):
+        out.append((rel, line_no, TASKS_SCHEDULE_STATES[char],
+                    "t%d" % index, date_text, label))
+    return {"rows": out, "truncated": truncated}
+
+
+def _tasks_gantt_text(rows, lang="ja"):
+    """The gantt code text of the due tasks (one section per note, the
+    tasks carrying the id, the date and the one-day length; the state
+    mark rides the task line's own word)."""
+    lines = ["gantt", "    title %s" % TASKS_SCHEDULE_TITLES[lang],
+             "    dateFormat YYYY-MM-DD"]
+    section = None
+    for rel, _line_no, state, task_id, date_text, label in rows:
+        if rel != section:
+            section = rel
+            lines.append("    section %s" % rel)
+        mark = ""
+        if state:
+            mark = "%s, " % state
+        lines.append("    %s :%s%s, %s, 1d" % (label, mark, task_id,
+                                               date_text))
+    return "\n".join(lines) + "\n"
+
+
+def tasks_gantt_text(path, *, lang="ja", include_hidden_dirs=False,
+                     max_file_bytes=DEFAULT_MAX_FILE_BYTES,
+                     max_files=DEFAULT_MAX_FILES):
+    """The gantt code text of a vault's due tasks.
+
+    Returns {"text", "truncated"} or an error dict (`gantt_none`
+    included): the `text` is the exact string the `tasks --format
+    gantt` standard output carries, and `truncated` reports the caps
+    of the walk.  `lang` is `ja` or `en` and picks the title word.
+    The vault is only read."""
+    if lang not in MERMAID_LANGS:
+        raise ValueError("unknown language")
+    rows = tasks_gantt_rows(path, include_hidden_dirs=include_hidden_dirs,
+                            max_file_bytes=max_file_bytes,
+                            max_files=max_files)
+    if rows.get("error"):
+        return rows
+    return {"text": _tasks_gantt_text(rows["rows"], lang),
+            "truncated": rows["truncated"]}
+
+
+def tasks_timeline_rows(path, *, include_hidden_dirs=False,
+                        max_file_bytes=DEFAULT_MAX_FILE_BYTES,
+                        max_files=DEFAULT_MAX_FILES):
+    """The timeline rows of a vault's due tasks, in the output order.
+
+    Returns {"rows", "truncated"} or an error dict (`timeline_none`
+    when the vault carries no due task): one ``(date_text, mark,
+    label)`` row per drawn task, the dates ascending, inside a date
+    the note path and the line.  The caps ride the timeline renderer's
+    own constants (the events of one period, the periods) — the rows
+    past them stay out and `truncated` names the cut.  The vault is
+    only read."""
+    rows = _tasks_schedule_scan(path,
+                                include_hidden_dirs=include_hidden_dirs,
+                                max_file_bytes=max_file_bytes,
+                                max_files=max_files)
+    if isinstance(rows, dict):
+        return rows
+    if not rows:
+        return _error_dict("tasks", "timeline_none")
+    truncated = False
+    ordered = sorted(rows, key=lambda row: (row[3], row[0], row[1]))
+    out = []
+    period = None
+    events = 0
+    periods = 0
+    for rel, _line_no, char, date_text, label in ordered:
+        if date_text != period:
+            if periods >= TIMELINE_LIMIT_PERIODS:
+                truncated = True
+                break
+            period = date_text
+            periods += 1
+            events = 0
+        if events >= TIMELINE_LIMIT_EVENTS:
+            truncated = True
+            continue
+        out.append((date_text, TASKS_SCHEDULE_MARKS[char], label))
+        events += 1
+    return {"rows": out, "truncated": truncated}
+
+
+def _tasks_timeline_text(rows, lang="ja"):
+    """The timeline code text of the due tasks (one period per date,
+    the events carrying the state mark and the label; the continuation
+    lines park the colon where the date line keeps it)."""
+    lines = ["timeline", "    title %s" % TASKS_SCHEDULE_TITLES[lang]]
+    period = None
+    for date_text, mark, label in rows:
+        if date_text != period:
+            period = date_text
+            lines.append("    %s : %s %s" % (date_text, mark, label))
+        else:
+            lines.append(" " * 15 + ": %s %s" % (mark, label))
+    return "\n".join(lines) + "\n"
+
+
+def tasks_timeline_text(path, *, lang="ja", include_hidden_dirs=False,
+                        max_file_bytes=DEFAULT_MAX_FILE_BYTES,
+                        max_files=DEFAULT_MAX_FILES):
+    """The timeline code text of a vault's due tasks.
+
+    Returns {"text", "truncated"} or an error dict (`timeline_none`
+    included): the `text` is the exact string the `tasks --format
+    timeline` standard output carries, and `truncated` reports the
+    caps of the walk.  `lang` is `ja` or `en` and picks the title
+    word.  The vault is only read."""
+    if lang not in MERMAID_LANGS:
+        raise ValueError("unknown language")
+    rows = tasks_timeline_rows(path,
+                               include_hidden_dirs=include_hidden_dirs,
+                               max_file_bytes=max_file_bytes,
+                               max_files=max_files)
+    if rows.get("error"):
+        return rows
+    return {"text": _tasks_timeline_text(rows["rows"], lang),
+            "truncated": rows["truncated"]}
+
+
 # ----------------------- 0.46.0: the XY charts (`xychart-beta`) as SVGs
 #
 # One more closed subset of the ` ```mermaid ` fence rides the same
@@ -32358,7 +32678,8 @@ def main(argv=None) -> int:
     if cmd not in ("graph", "plan", "apply", "undo", "props-apply",
                    "view-export", "calendar") and \
             fmt not in ("text", "json") and \
-            not (cmd == "tasks" and fmt in ("kanban", "sankey")):
+            not (cmd == "tasks" and fmt in ("kanban", "sankey", "gantt",
+                                            "timeline")):
         data = _error_dict(cmd, "invalid_option")
         _emit(data, "json", None)
         return 2
