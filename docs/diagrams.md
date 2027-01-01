@@ -1,6 +1,6 @@
 # Diagrams: the mermaid and chart fences as SVGs
 
-Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.49.0
+Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.50.0
 reads closed subsets of both and renders them as deterministic inline
 SVGs: the same input always produces the same bytes, the drawing colors
 ride the fixed eight-color cycle and `currentColor` (the stroke, the
@@ -1223,6 +1223,59 @@ radar-beta
   curve x["A"]{3, 4, 5}
   curve y["B"]{5, 3, 2}
   max 5
+```
+
+## The treemap diagrams
+
+A ` ```mermaid ` fence whose header line reads `treemap-beta` draws the
+nested rectangles of one breakdown: the `"name"` sections nest by the
+indent (three levels at most, the child area riding the section's head
+band), the `"name": value` leaves carry the values, and the rectangles
+split the area by the value share — the top level left to right, the
+children of a section up to down, the next level left to right again.
+The edges ride the cumulative ratio rounded once. The color of a node
+rides the top-level node's number through the fixed eight colors; the
+labels and the head names ride `currentColor` with the fixed width
+table, and every rectangle carries its `<title>` so the color never
+rides alone. A rectangle too small for its label draws without it (the
+`<title>` stays) with the notice.
+
+| Form | Carries |
+| --- | --- |
+| `treemap-beta` | the header (a tail after the word rides the notice) |
+| `title 文字` | the title of the `aria-label` (optional; the first one rides) |
+| `"名前"` | one section (the children nest under it, written by the indent) |
+| `"名前": 数` | one leaf with a positive number (integers and decimals ride) |
+| the other lines | the notice skips the line and the rest draws |
+
+| Limit | Value |
+| --- | --- |
+| Nesting | 3 levels (the leaf inside the section inside the section) |
+| Nodes | 100 in total |
+| One name | 40 characters |
+
+| Error word (no SVG) | When |
+| --- | --- |
+| `missing_node` | the code carries no node at all |
+| `bad_node` | a line no form reads, an indent no open level rides, a tab, a leaf carrying children, or a section without children |
+| `bad_value` | a leaf without a value, a value that is no positive number, a value written on a section form, or a leaf whose name already rode as a section |
+| `bad_depth` | the nesting past the three levels |
+| `too_large` | the 101st node or a name past 40 characters |
+
+| Notice word | When |
+| --- | --- |
+| `label_hidden` | a rectangle too small for its label (the first one names the line, the `<title>` stays) |
+| `unsupported_syntax` | the header tail, the duplicate `title`, and the lines that carry the mermaid words the subset does not know (the `classDef`, the `style`, the `click`, the `linkStyle` and the `:::`) |
+
+```mermaid
+treemap-beta
+  title 予算
+"開発"
+  "Web"
+    "画面": 6
+    "API": 4
+  "運用": 5
+"営業": 15
 ```
 
 ## The words the render reports

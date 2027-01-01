@@ -1,4 +1,4 @@
-# Sieve Notes v0.49.0
+# Sieve Notes v0.50.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -624,6 +624,8 @@ with `<figure class="diagram">` (a fence the subsets cannot draw keeps
 the plain code form), and `diagnose --checks mermaid` and
 `--checks chart` report the closed words of the lines they skip. The
 example figures of `docs/diagrams.md`:
+
+The `treemap-beta` fences draw the nested rectangles of one breakdown: the sections nest by the indent, the leaves carry a positive number, the rectangles split the area by the value share, and every rectangle carries its `<title>` so the color never rides alone.
 
 ```mermaid
 flowchart LR
