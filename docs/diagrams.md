@@ -1,6 +1,6 @@
 # Diagrams: the mermaid and chart fences as SVGs
 
-Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.50.0
+Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.51.0
 reads closed subsets of both and renders them as deterministic inline
 SVGs: the same input always produces the same bytes, the drawing colors
 ride the fixed eight-color cycle and `currentColor` (the stroke, the
@@ -1276,6 +1276,60 @@ treemap-beta
     "API": 4
   "運用": 5
 "営業": 15
+```
+
+## The ishikawa diagrams
+
+A ` ```mermaid ` fence whose header line reads `ishikawa-beta` (the
+`ishikawa` word rides the same subset) draws the cause-and-effect
+bones of one problem. The first non-blank line names the effect; the
+lines at the same indent carry the top-level categories and the
+deeper ones their causes (two levels of them), the nesting written by
+the indent. The categories ride the spine left to right, the even
+numbers above and the odd below (one column per pair), the bones at
+the column inset, the cause rows one indent step per level with the
+tick to each line, and the head box carries the effect at the spine's
+right end. The category boxes ride the fixed eight colors by their
+number; the spine, the bones, the ticks and the head ride
+`currentColor`.
+
+| Form | Carries |
+| --- | --- |
+| `ishikawa-beta` / `ishikawa` | the header |
+| 結果 | the first non-blank line (the effect the head box names) |
+| 大分類 | the lines at the effect's indent (1 to 8) |
+| 原因 | the indented lines under a category (two levels of them) |
+| `%% …` | the comment line (it skips) |
+
+| Limit | Value |
+| --- | --- |
+| Categories | 1 to 8 |
+| Node lines | 60 in total |
+| One name | 40 characters |
+| Cause levels | 2 (the cause and the sub-cause) |
+
+| Error word (no SVG) | When |
+| --- | --- |
+| `missing_event` | the code carries no effect line at all |
+| `missing_cause` | the code carries no category at all |
+| `bad_node` | a line no form reads, an indent shallower than the effect's or no open level rides, a tab, or a cause before the first category |
+| `bad_depth` | the fourth cause level |
+| `too_large` | the 9th category, the 61st node line or a name past 40 characters |
+
+| Notice word | When |
+| --- | --- |
+| — | the ishikawa draws no notices (`ISHIKAWA_NOTICE_WORDS` is empty) |
+
+```mermaid
+ishikawa-beta
+    遅い画面
+    通信
+        回線が細い
+        再送が多い
+    画面
+        画像が大きい
+            未圧縮
+    人
 ```
 
 ## The words the render reports

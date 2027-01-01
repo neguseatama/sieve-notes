@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.50.0 are limited to the
+The words that appear in the output of Sieve Notes 0.51.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -1338,6 +1338,28 @@ subset; see `docs/diagrams.md`.
   command answers the `blocks` and `rows` counts of a block diagram
   the way it answers the packet counts.
 
+## Ishikawa diagram words (0.51.0, closed sets)
+
+A ` ```mermaid ` fence whose header line reads `ishikawa-beta` (the
+`ishikawa` word rides the same subset) draws the cause-and-effect
+bones of one problem; see `docs/diagrams.md`.
+
+- The ishikawa error words (exactly five, `ISHIKAWA_ERROR_WORDS`, no
+  SVG, the exit code 2): `missing_event`, `missing_cause`, `bad_node`,
+  `bad_depth`, `too_large`.
+- The ishikawa notice words (exactly none, `ISHIKAWA_NOTICE_WORDS` is
+  the empty tuple): the ishikawa draws no notices.
+- The ishikawa limits: 8 categories at most, 60 node lines in total,
+  40 characters per name and 2 cause levels
+  (`ISHIKAWA_LIMIT_CATEGORIES`, `ISHIKAWA_LIMIT_NODES`,
+  `ISHIKAWA_LIMIT_NAME`, `ISHIKAWA_MAX_DEPTH`).
+- The fixed classes of the SVG: `ishikawa-spine`, `ishikawa-head`,
+  `ishikawa-category`, `ishikawa-bone`, `ishikawa-tick` and
+  `ishikawa-cause`; the SVG carries no marker or `id`, and the spine,
+  the bones, the ticks, the head and the cause names ride
+  `currentColor`.
+- The return value of `render_mermaid`: the ishikawa diagram carries
+  `categories` (the count of the drawn categories).
 
 ## Treemap diagram words (0.50.0, closed sets)
 

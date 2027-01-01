@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.50.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.51.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -218,7 +218,7 @@ from fractions import Fraction
 from math import ceil, cos, floor, isqrt, radians, sin
 from pathlib import Path
 
-__version__ = "0.50.0"
+__version__ = "0.51.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -5069,6 +5069,30 @@ def _self_check():
                 'aria-label="Treemap Budget"' not in \
                 render_mermaid(tm_code, lang="en")["svg"]:
             return 1, "treemap design shapes"
+        ik_code = ('ishikawa-beta\n'
+                   '    遅い画面\n'
+                   '    通信\n'
+                   '        回線が細い\n'
+                   '        再送が多い\n'
+                   '    画面\n'
+                   '        画像が大きい\n'
+                   '            未圧縮\n'
+                   '    人\n')
+        ik = render_mermaid(ik_code)
+        if ik["errors"] or ik["notices"] or ik["categories"] != 3:
+            return 1, "ishikawa design counts"
+        isvg = ik["svg"]
+        if isvg != render_mermaid(ik_code)["svg"] or \
+                "<script" in isvg or 'id="' in isvg:
+            return 1, "ishikawa deterministic"
+        if not isvg.startswith('<svg xmlns="http://www.w3.org/2000/svg" '
+                               'viewBox="0.0 0.0 302.0 208.0" '
+                               'width="302.0" height="208.0"') or \
+                'x="64.0" y="147.0"' not in isvg or \
+                'aria-label="特性要因図 遅い画面"' not in isvg or \
+                'aria-label="Ishikawa diagram 遅い画面"' not in \
+                render_mermaid(ik_code, lang="en")["svg"]:
+            return 1, "ishikawa design shapes"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -6938,6 +6962,7 @@ MERMAID_WORDS = {
     "aria-radar": {"ja": "レーダーチャート", "en": "Radar chart"},
     "radar-note": {"ja": "最小 %s / 最大 %s", "en": "min %s / max %s"},
     "aria-treemap": {"ja": "ツリーマップ", "en": "Treemap"},
+    "aria-ishikawa": {"ja": "特性要因図", "en": "Ishikawa diagram"},
     "note": {"ja": "%d 行は描いていません", "en": "%d line(s) are not drawn"},
 }
 MERMAID_LANGS = ("ja", "en")
@@ -7434,7 +7459,9 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     one grid) do, and since 0.49.0 the radar diagrams (`radar-beta`,
     the axes and the curves of one balance) do, and since 0.50.0 the
     treemap diagrams (`treemap-beta`, the nested rectangles of one
-    breakdown) do.
+    breakdown) do, and since 0.51.0 the ishikawa diagrams
+    (`ishikawa-beta`, the `ishikawa` word riding the same subset, the
+    cause bones of one problem) do.
 
     Returns {"svg", "notices", "errors", "nodes", "edges"} for the
     flowcharts and the state diagrams, {"svg", "notices", "errors",
@@ -7457,7 +7484,8 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     "notices", "errors", "fields", "rows"} for the packet diagrams and
     {"svg", "notices", "errors", "blocks", "rows"} for the block
     diagrams, {"svg", "notices", "errors", "sections", "leaves"} for
-    the treemap diagrams: the
+    the treemap diagrams and {"svg", "notices", "errors",
+    "categories"} for the ishikawa diagrams: the
     `svg` is None when an error word
     stopped the render, `notices` and `errors` carry the closed words
     with the 1-based line inside the code, and the counts ride the keys
@@ -7624,6 +7652,14 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
                                 if node["kind"] == "leaf")}
         if not st.errors:
             result["svg"] = _treemap_svg(st, lang)
+        return result
+    if word in ("ishikawa-beta", "ishikawa"):
+        st = _ishikawa_parse(text)
+        result = {"svg": None, "notices": st.notices,
+                  "errors": st.errors,
+                  "categories": len(st.categories)}
+        if not st.errors:
+            result["svg"] = _ishikawa_svg(st, lang)
         return result
     if word not in ("flowchart", "graph"):
         reason = ("unsupported_diagram_type"
@@ -13774,6 +13810,9 @@ def _run_diagram_command(rest, fmt):
             # leaf counts
             data["sections"] = result["sections"]
             data["leaves"] = result["leaves"]
+        elif "categories" in result:
+            # 0.51.0: the ishikawa diagram carries the category count
+            data["categories"] = result["categories"]
         elif "sections" in result:
             # 0.31.0: the gantt carries the section and the task counts
             data["sections"] = result["sections"]
@@ -13823,7 +13862,8 @@ def _run_diagram_command(rest, fmt):
                      or "fields" in result
                      or "axes" in result
                      or "blocks" in result
-                     or "leaves" in result) else 1
+                     or "leaves" in result
+                     or "categories" in result) else 1
     if result["notices"]:
         return 1
     return 0
@@ -30391,6 +30431,251 @@ def _treemap_svg(st, lang):
     aria = MERMAID_WORDS["aria-treemap"][lang]
     if st.title:
         aria = aria + " " + st.title
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(canvas_w), _m1(canvas_h), _m1(canvas_w), _m1(canvas_h),
+              _html_escape(aria, with_quote=True))]
+    out.extend(parts)
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+
+# ----------------------- 0.51.0: the ishikawa diagrams
+# (`ishikawa-beta`, the `ishikawa` word riding the same subset)
+#
+# The ishikawa charts (the cause-and-effect bones of one problem) ride
+# the same engine rules as the other subsets: the `ishikawa-beta`
+# header (the `ishikawa` word opens the same subset) opens the closed
+# forms (the effect line, the top-level categories and their causes
+# written by the indent, the `%%` comment lines) and the draw keeps
+# the fixed canvas, the `currentColor` for the spine and the bones,
+# the fixed eight colors for the categories, the closed words and the
+# one-decimal coordinates, and the SVG carries no script, no external
+# reference, no timestamp, no randomness and no `id`.
+
+ISHIKAWA_ERROR_WORDS = ("missing_event", "missing_cause", "bad_node",
+                        "bad_depth", "too_large")
+ISHIKAWA_NOTICE_WORDS = ()
+ISHIKAWA_LIMIT_CATEGORIES = 8   # the top-level categories at most
+ISHIKAWA_LIMIT_NODES = 60       # the node lines of one diagram
+ISHIKAWA_LIMIT_NAME = 40        # one name, in characters
+ISHIKAWA_MAX_DEPTH = 3          # the cause inside the cause inside
+                                # the category
+ISHIKAWA_MARGIN = 16.0          # the outer margin of the figure
+ISHIKAWA_BOX_H = 32.0           # the height of one category box
+ISHIKAWA_BOX_PAD = 24.0         # the box width over the text width
+ISHIKAWA_HEAD_PAD = 24.0        # the head width over the text width
+ISHIKAWA_HEAD_H = 40.0          # the height of the head box
+ISHIKAWA_LINE = 20.0            # the height of one cause line
+ISHIKAWA_BONE_X = 16.0          # the bone rides the column inset
+ISHIKAWA_CAUSE_STEP = 16.0      # the indent of one cause level
+ISHIKAWA_GAP_HEAD = 8.0         # the room under the head box
+ISHIKAWA_GAP_SPINE = 8.0        # the room at the spine
+_ISHIKAWA_HEADERS = ("ishikawa-beta", "ishikawa")
+
+
+class _IshikawaParse:
+    __slots__ = ("event", "event_line", "categories", "count",
+                 "notices", "errors", "header_line")
+
+    def __init__(self):
+        self.event = None       # the effect text, or None
+        self.event_line = 1
+        self.categories = []    # {"name", "line", "causes"} in order
+        self.count = 0          # the node lines so far
+        self.notices = []
+        self.errors = []        # the first fatal error only
+        self.header_line = 1
+
+    def error(self, word, line):
+        if not self.errors:
+            self.errors.append({"word": word, "line": line})
+
+
+def _ishikawa_parse(text):
+    """Parse one ishikawa diagram code text under the closed subset.
+
+    Returns the state: the effect, the top-level categories in the
+    written order (each carrying its causes as the `(name, line,
+    depth)` rows in the written order, the depth riding the category
+    at 1), and the first fatal error.  The first non-blank line names
+    the effect; the lines that ride the same indent carry the
+    categories, the deeper ones the causes, and a shallower indent
+    answers `bad_node` (the `%%` comment lines skip).  A tab answers
+    `bad_node`; a name past 40 characters, the 9th category or the
+    61st node line answers `too_large`; the fourth cause level answers
+    `bad_depth`; a code without the effect line answers
+    `missing_event` and one without the categories answers
+    `missing_cause`."""
+    st = _IshikawaParse()
+    event_indent = None
+    open_stack = []     # (indent, depth, category, causes)
+    started = False
+    for idx, raw in enumerate(_normalize_text(text).split("\n"), 1):
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        if "\t" in raw[:len(raw) - len(raw.lstrip())]:
+            st.error("bad_node", idx)
+            continue
+        if stripped.startswith("%%"):
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        if not started:
+            if stripped in _ISHIKAWA_HEADERS:
+                started = True
+                st.header_line = idx
+            continue
+        if st.event is None:
+            st.event = stripped
+            st.event_line = idx
+            event_indent = indent
+            st.count += 1
+            if len(stripped) > ISHIKAWA_LIMIT_NAME:
+                st.error("too_large", idx)
+            continue
+        if indent < event_indent:
+            st.error("bad_node", idx)
+            continue
+        if len(stripped) > ISHIKAWA_LIMIT_NAME:
+            st.error("too_large", idx)
+            continue
+        if indent == event_indent:
+            st.count += 1
+            if st.count > ISHIKAWA_LIMIT_NODES:
+                st.error("too_large", idx)
+                continue
+            st.categories.append({"name": stripped, "line": idx,
+                                  "causes": []})
+            open_stack = [(event_indent, 0)]
+            if len(st.categories) > ISHIKAWA_LIMIT_CATEGORIES:
+                st.error("too_large", idx)
+            continue
+        # a cause line: deeper than the category indent
+        if not st.categories:
+            st.error("bad_node", idx)
+            continue
+        if indent > open_stack[-1][0]:
+            depth = open_stack[-1][1] + 1
+            if depth > ISHIKAWA_MAX_DEPTH - 1:
+                st.error("bad_depth", idx)
+                continue
+            open_stack.append((indent, depth))
+        elif indent < open_stack[-1][0]:
+            while open_stack and open_stack[-1][0] > indent:
+                open_stack.pop()
+            if open_stack[-1][0] != indent:
+                st.error("bad_node", idx)
+                continue
+            depth = open_stack[-1][1]
+        else:
+            depth = open_stack[-1][1]
+        st.count += 1
+        if st.count > ISHIKAWA_LIMIT_NODES:
+            st.error("too_large", idx)
+            continue
+        st.categories[-1]["causes"].append((stripped, idx, depth))
+    if st.event is None:
+        st.error("missing_event", st.header_line)
+        return st
+    if not st.categories and not st.errors:
+        st.error("missing_cause", st.event_line)
+    return st
+
+
+def _ishikawa_svg(st, lang):
+    """The deterministic SVG of one parsed ishikawa diagram.
+
+    The categories ride the spine in the written order - the even
+    numbers above, the odd below, one column per pair - the bones ride
+    the column inset, the cause rows ride one indent step per level,
+    and the head box carries the effect at the spine's right end.  The
+    category boxes ride the fixed eight colors by their number; the
+    spine, the bones, the ticks and the head ride `currentColor`."""
+    margin = ISHIKAWA_MARGIN
+    rt = max((len(c["causes"]) for c in st.categories[0::2]), default=0)
+    rb_count = max((len(c["causes"]) for c in st.categories[1::2]),
+                   default=0)
+    has_bottom = any(i % 2 == 1 for i in range(len(st.categories)))
+    spine_y = margin + ISHIKAWA_BOX_H + ISHIKAWA_GAP_HEAD + \
+        ISHIKAWA_LINE * rt + ISHIKAWA_GAP_SPINE
+    bottom_h = (ISHIKAWA_GAP_SPINE + ISHIKAWA_LINE * rb_count
+                + ISHIKAWA_GAP_SPINE + ISHIKAWA_BOX_H) if has_bottom \
+        else 0.0
+    bottom_box_y = spine_y + ISHIKAWA_GAP_SPINE + ISHIKAWA_LINE * \
+        rb_count + ISHIKAWA_GAP_SPINE
+    columns = []
+    pairs = [st.categories[i:i + 2]
+             for i in range(0, len(st.categories), 2)]
+    for pair in pairs:
+        widths = [ISHIKAWA_BOX_PAD + _mermaid_text_width([c["name"]])
+                  for c in pair]
+        for c in pair:
+            for name, _line, depth in c["causes"]:
+                widths.append(ISHIKAWA_BONE_X
+                              + ISHIKAWA_CAUSE_STEP * depth
+                              + _mermaid_text_width([name]) + 12.0)
+        columns.append(max(widths) + 12.0)
+    hx = margin + sum(columns)
+    head_w = _mermaid_text_width([st.event]) + ISHIKAWA_HEAD_PAD
+    canvas_w = hx + head_w + margin
+    canvas_h = max(spine_y + bottom_h, spine_y + 20.0) + margin
+    parts = [
+        '<line class="ishikawa-spine" x1="%s" y1="%s" x2="%s" y2="%s" '
+        'stroke="currentColor" stroke-width="2"/>'
+        % (_m1(margin), _m1(spine_y), _m1(hx), _m1(spine_y)),
+        '<rect class="ishikawa-head" x="%s" y="%s" width="%s" '
+        'height="%s" fill="none" stroke="currentColor" '
+        'stroke-width="2"/>'
+        % (_m1(hx), _m1(spine_y - 20.0), _m1(head_w), _m1(40.0)),
+        _chart_text(st.event, hx + head_w / 2.0, spine_y + 5.0,
+                    "ishikawa-event"),
+    ]
+    x = margin
+    for index, (column_w, pair) in enumerate(zip(columns, pairs)):
+        color = CHART_COLORS[index % len(CHART_COLORS)]
+        for offset, category in enumerate(pair):
+            above_side = (index * 2 + offset) % 2 == 0
+            bone_x = x + ISHIKAWA_BONE_X
+            box_w = ISHIKAWA_BOX_PAD + _mermaid_text_width(
+                [category["name"]])
+            if above_side:
+                box_y = margin
+                parts.append(
+                    '<line class="ishikawa-bone" x1="%s" y1="%s" '
+                    'x2="%s" y2="%s" stroke="currentColor"/>'
+                    % (_m1(bone_x), _m1(box_y + ISHIKAWA_BOX_H),
+                       _m1(bone_x), _m1(spine_y)))
+                row = margin + ISHIKAWA_BOX_H + ISHIKAWA_GAP_HEAD
+            else:
+                box_y = bottom_box_y
+                parts.append(
+                    '<line class="ishikawa-bone" x1="%s" y1="%s" '
+                    'x2="%s" y2="%s" stroke="currentColor"/>'
+                    % (_m1(bone_x), _m1(spine_y), _m1(bone_x),
+                       _m1(box_y)))
+                row = spine_y + ISHIKAWA_GAP_SPINE
+            parts.append(
+                '<rect class="ishikawa-category" x="%s" y="%s" '
+                'width="%s" height="%s" fill="none" stroke="%s"/>'
+                % (_m1(x), _m1(box_y), _m1(box_w), _m1(ISHIKAWA_BOX_H),
+                   color))
+            parts.append(_chart_text(category["name"], x + box_w / 2.0,
+                                     box_y + 21.0, "ishikawa-category"))
+            for name, _line, depth in category["causes"]:
+                text_x = bone_x + ISHIKAWA_CAUSE_STEP * depth
+                parts.append(
+                    '<line class="ishikawa-tick" x1="%s" y1="%s" '
+                    'x2="%s" y2="%s" stroke="currentColor"/>'
+                    % (_m1(bone_x), _m1(row + 15.0 - 5.0),
+                       _m1(text_x - 4.0), _m1(row + 15.0 - 5.0)))
+                parts.append(_chart_text(name, text_x, row + 15.0,
+                                         "ishikawa-cause", "start"))
+                row += ISHIKAWA_LINE
+        x += column_w
+    aria = MERMAID_WORDS["aria-ishikawa"][lang] + " " + st.event
     out = ['<svg xmlns="http://www.w3.org/2000/svg" '
            'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
            'aria-label="%s">'

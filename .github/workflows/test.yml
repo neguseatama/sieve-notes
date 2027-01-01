@@ -246,6 +246,15 @@ jobs:
             "$RUNNER_TEMP/wheel-treemap/tests/fixtures/"
           cd "$RUNNER_TEMP/wheel-treemap"
           "$GITHUB_WORKSPACE/.fresh-venv/bin/python" -I -m unittest discover -s . -p "test_050.py" -v
+      - name: wheel feature check (the ishikawa diagrams run from the installed wheel)
+        run: |
+          mkdir -p "$RUNNER_TEMP/wheel-ishikawa/tests/fixtures"
+          cp tests/test_051.py "$RUNNER_TEMP/wheel-ishikawa/test_051.py"
+          cp tests/fixtures/mermaid_047.json \
+            tests/fixtures/tasks_048.json \
+            "$RUNNER_TEMP/wheel-ishikawa/tests/fixtures/"
+          cd "$RUNNER_TEMP/wheel-ishikawa"
+          "$GITHUB_WORKSPACE/.fresh-venv/bin/python" -I -m unittest discover -s . -p "test_051.py" -v
       - name: verify METADATA (no runtime deps)
         run: |
           VERSION=$(python -c 'import re; print(re.search(r"(?m)^version = \"([^\"]+)\"", open("pyproject.toml").read()).group(1))')

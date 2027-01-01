@@ -1,3 +1,12 @@
+## [0.51.0] - 2027-01-01
+
+### Added
+
+- The ` ```mermaid ` fences whose header line reads `ishikawa-beta` (the `ishikawa` word rides the same subset) draw the cause-and-effect bones of one problem: the first non-blank line names the effect, the lines at the same indent carry the top-level categories (1 to 8) and the deeper ones their causes (two levels of them), and the `%%` comment lines skip.
+- The drawing rides the spine left to right with the categories alternating above and below (one column per pair), the bones at the column inset, the cause rows one indent step per level with the tick to each line, and the head box carrying the effect at the spine's right end; the category boxes ride the fixed eight colors by their number and the spine, the bones, the ticks and the head ride `currentColor`.
+- Every fence the diagram touches rides the ishikawa: the `diagram` command (the category count in `--json`), the diagnose check, the exports and the site; a code without the effect or without the categories, a broken indent, a tab, the fourth cause level or the caps (60 node lines, 40 characters) answer the closed words of `ISHIKAWA_ERROR_WORDS` with the exit code 2.
+
+
 ## [0.50.0] - 2027-01-01
 
 ### Added
