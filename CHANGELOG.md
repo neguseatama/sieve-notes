@@ -1,3 +1,11 @@
+## [0.49.0] - 2027-01-01
+
+### Added
+
+- The ` ```mermaid ` fences whose header line reads `radar-beta` draw the axes and the curves of one balance as the polygons over the axes: 3 to 12 axes, 1 to 6 curves, the closed range riding `max` over `min` with the outside values clipping to the edge and the notice, the rings riding `ticks` steps of the radius as the polygons or the plain circles, and the fixed eight colors and the six point shapes counting through the curves.
+- The drawing answers the one-decimal coordinates, the `currentColor` strokes and the `レーダーチャート` / `Radar chart` `aria-label` with the title, and every fence the diagram touches rides it: the `diagram` command (the axis and the curve counts in `--json`), the diagnose check, the exports and the site.
+
+
 ## [0.48.0] - 2026-12-31
 
 ### Added

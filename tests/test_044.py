@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.48.0: the ` ```mermaid ` fence draws the
+"""Tests for Sieve Notes 0.49.0: the ` ```mermaid ` fence draws the
 kanban boards (`kanban`). The two-level indentation carries the board:
 the shallow lines are the columns, the deeper lines are the cards of
 the newest column, and a card may carry the `@{ ... }` meta tail (the

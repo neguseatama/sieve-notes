@@ -1,4 +1,4 @@
-# Sieve Notes v0.48.0
+# Sieve Notes v0.49.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -610,7 +610,12 @@ closed block diagram subset places the blocks of one grid (the blocks
 run left to right over the `columns` count, a block that does not fit
 the remaining columns moves to the head of the next row, the
 `space` word reserves the room of its span without drawing, and the
-`<br/>` of a label wraps the text). The chart fence draws the bar, the line and the pie charts
+`<br/>` of a label wraps the text). The closed radar diagram subset
+draws the axes and the curves of one balance as the polygons over the
+axes (3 to 12 axes, 1 to 6 curves, the values riding the closed range
+or clipping to its edge with the notice, the fixed eight colors and
+the six point shapes counting through the curves, and the polygon or
+the circle rings riding `ticks` steps of the radius). The chart fence draws the bar, the line and the pie charts
 in its own notation (the 1-2-5 ticks, the fixed eight colors, the
 legend); the same input always renders to the same bytes, and the
 fence itself never changes. `diagram note.md` shows one block on the

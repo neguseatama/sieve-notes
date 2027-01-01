@@ -1,6 +1,6 @@
 # Diagrams: the mermaid and chart fences as SVGs
 
-Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.48.0
+Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.49.0
 reads closed subsets of both and renders them as deterministic inline
 SVGs: the same input always produces the same bytes, the drawing colors
 ride the fixed eight-color cycle and `currentColor` (the stroke, the
@@ -1164,6 +1164,67 @@ block-beta
   d["保存"]:3
 ```
 
+## The radar diagrams
+
+A ` ```mermaid ` fence whose header line reads `radar-beta` draws the
+axes and the curves of one balance as the polygons over the axes. The
+first axis rides straight up and the others follow clockwise; the
+`axis` lines (one or more, they add up) carry the axis ids with their
+optional labels (3 to 12 in total, the label rides when the id alone
+is too bare), and the `curve` lines carry the id, the optional label
+and one value per axis (1 to 6 curves). The values ride the closed
+range `max` over `min` (the defaults: the largest value over 0); a
+value outside the range clips to its edge with the notice. The rings
+ride `ticks` steps of the radius (the `graticule` word picks the
+polygon rings or the plain circles), the fixed eight colors and the
+six point shapes count through the curves (one shape per curve, so
+the colors never ride alone), and the legend rides under the chart
+unless `showLegend false` keeps it out. The note line under the chart
+names the range the values ride.
+
+| Form | Carries |
+| --- | --- |
+| `radar-beta` | the header (a tail after the word rides the notice) |
+| `title 文字` | the title of the `aria-label` (optional; the first one rides) |
+| `axis id, id["ラベル"], …` | the axes (3 to 12 in total, the lines add up) |
+| `curve id["ラベル"]{値, …}` | one curve with one value per axis (1 to 6) |
+| `max 数` / `min 数` | the closed range (the defaults: the largest value over 0) |
+| `ticks 数` | the ring count (1 to 10, 5 by default) |
+| `graticule polygon\|circle` | the ring form (polygon by default) |
+| `showLegend true\|false` | the legend (drawn by default) |
+| the other lines | the notice skips the line and the rest draws |
+
+| Limit | Value |
+| --- | --- |
+| Axes | 3 to 12 |
+| Curves | 1 to 6 |
+| Rings | 1 to 10 |
+| One label or the title | 40 characters |
+
+| Error word (no SVG) | When |
+| --- | --- |
+| `missing_axis` | the code carries no axis line at all |
+| `bad_axis` | an axis line no item form reads, an id that repeats, or 3 axes or fewer / 13 or more in total |
+| `missing_curve` | the code carries no curve at all |
+| `bad_curve` | a value list that no number reads, a value count that misses the axes, a duplicate curve id, or 7 curves or more |
+| `bad_range` | `max` at or below `min` |
+| `bad_option` | a `ticks`, `graticule` or `showLegend` value outside its closed set |
+| `too_large` | a label or the title past 40 characters |
+
+| Notice word | When |
+| --- | --- |
+| `value_clipped` | a curve carries a value outside the range (the point clips to the edge, the curve draws) |
+| `unsupported_syntax` | the header tail, a line outside the closed forms (the `curve x{a: 1}` form included), the duplicate `title` and setting lines (the first one rides) and the `%%{ directive` lines |
+
+```mermaid
+radar-beta
+  title 能力
+  axis a["速さ"], b["力"], c["技"]
+  curve x["A"]{3, 4, 5}
+  curve y["B"]{5, 3, 2}
+  max 5
+```
+
 ## The words the render reports
 
 A form outside the subset carries a closed word with the 1-based line
@@ -1173,9 +1234,8 @@ render continues. The error word table of the flowchart section above
 carries two more words for the mermaid pie (`bad_slice`, `bad_value`);
 the state diagram, the pie, the gantt, the ER, the sequence, the mind
 map, the timeline, the class diagram, the user journey, the quadrant
-chart, the git history, the kanban, the sankey and the XY chart
-sections name their
-own.
+chart, the git history, the kanban, the sankey, the XY chart and the
+radar sections name their own.
 
 The line numbers stay inside the code; `find_mermaid_blocks` and
 `find_chart_blocks` carry the note line of every fence (`start`), so

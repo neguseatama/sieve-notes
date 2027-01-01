@@ -1,4 +1,4 @@
-"""Tests for Sieve Notes 0.48.0: the due tasks of a vault draw as the
+"""Tests for Sieve Notes 0.49.0: the due tasks of a vault draw as the
 gantt and the timeline code texts. `tasks --format gantt` carries one
 section per note (the notes ascending by path, the tasks in the date
 order with the line breaking the tie), the states riding the `active`
@@ -476,7 +476,7 @@ class ScheduleWheelTest(TempVaultTest):
                 env=env)
             if proc.returncode != 0:
                 self.skipTest("wheel build unavailable")
-            wheels = sorted(work.glob("sieve_notes-0.48.0-*.whl"))
+            wheels = sorted(work.glob("sieve_notes-0.49.0-*.whl"))
             if not wheels:
                 self.skipTest("wheel not produced")
             wheel = wheels[-1]
@@ -524,7 +524,7 @@ class ScheduleWheelTest(TempVaultTest):
                     + "[] 3 0.0 0.0 284.0 216.0\n")
         finally:
             if work.exists():
-                for f in work.glob("sieve_notes-0.48.0-*.whl"):
+                for f in work.glob("sieve_notes-0.49.0-*.whl"):
                     f.unlink()
 
 
