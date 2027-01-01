@@ -1,4 +1,4 @@
-# Sieve Notes v0.51.0
+# Sieve Notes v0.52.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -628,6 +628,8 @@ example figures of `docs/diagrams.md`:
 The `treemap-beta` fences draw the nested rectangles of one breakdown: the sections nest by the indent, the leaves carry a positive number, the rectangles split the area by the value share, and every rectangle carries its `<title>` so the color never rides alone.
 
 The `ishikawa-beta` fences (the `ishikawa` word rides the same subset) draw the cause-and-effect bones of one problem: the first line names the effect, the lines at its indent carry the categories, and the indented lines carry their causes over the spine and the bones, with the head box naming the effect.
+
+The `treeView-beta` fences (the `treeView` word rides the same subset) draw the indent tree of one folder layout: one row per node with its mark beside the name (a rectangle for a folder, a circle for a file) and the lines running from each parent to its children.
 
 ```mermaid
 flowchart LR

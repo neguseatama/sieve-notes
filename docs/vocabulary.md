@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.51.0 are limited to the
+The words that appear in the output of Sieve Notes 0.52.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -1337,6 +1337,27 @@ subset; see `docs/diagrams.md`.
   longer names it `unsupported_diagram_type`), and the `diagram`
   command answers the `blocks` and `rows` counts of a block diagram
   the way it answers the packet counts.
+
+## Tree view diagram words (0.52.0, closed sets)
+
+A ` ```mermaid ` fence whose header line reads `treeView-beta` (the
+`treeView` word rides the same subset) draws the indent tree of one
+folder layout; see `docs/diagrams.md`.
+
+- The tree view error words (exactly four, `TREEVIEW_ERROR_WORDS`, no
+  SVG, the exit code 2): `missing_node`, `bad_node`, `bad_depth`,
+  `too_large`.
+- The tree view notice words (exactly one, `TREEVIEW_NOTICE_WORDS`,
+  the SVG draws): `unsupported_syntax`.
+- The tree view limits: 200 nodes in total, 40 characters per name
+  and 8 nesting levels (`TREEVIEW_LIMIT_NODES`, `TREEVIEW_LIMIT_NAME`,
+  `TREEVIEW_MAX_DEPTH`).
+- The fixed classes of the SVG: `treeview-folder`, `treeview-file`,
+  `treeview-name`, `treeview-line` and `chart-title` (the title); the
+  SVG carries no marker or `id`, and the marks, the lines and the
+  names ride `currentColor`.
+- The return value of `render_mermaid`: the tree view diagram carries
+  `nodes` (the count of the drawn rows).
 
 ## Ishikawa diagram words (0.51.0, closed sets)
 

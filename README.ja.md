@@ -1,4 +1,4 @@
-# Sieve Notes v0.51.0
+# Sieve Notes v0.52.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -506,6 +506,8 @@ chart の囲みは
 `treemap-beta` の囲みは、全体に占める割合を入れ子の長方形の面積で見せます。節は字下げで入れ子になり、葉が正の数を持ち、長方形は値の比で領域を分けます。どの長方形にも `<title>` が付き、色だけに頼りません。
 
 `ishikawa-beta` の囲み（`ishikawa` の語も同じ記法）は、問題の原因を骨の形に整理します。最初の行が結果を名乗り、同じ字下げの行が大分類を、字下げの深い行がその原因を運び、背骨と骨の上に並びます。頭の箱が結果を名乗ります。
+
+`treeView-beta` の囲み（`treeView` の語も同じ記法）は、フォルダとファイルの構成を字下げの木で見せます。1 行に 1 ノード、名前の隣に印（フォルダは長方形・ファイルは丸）、親から子へ線が結ばれます。
 
 ```mermaid
 flowchart LR
