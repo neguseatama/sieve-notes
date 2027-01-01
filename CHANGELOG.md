@@ -1,3 +1,12 @@
+## [0.50.0] - 2027-01-01
+
+### Added
+
+- The ` ```mermaid ` fences whose header line reads `treemap-beta` draw the nested rectangles of one breakdown: the `"name"` sections nest by the indent (three levels at most), the `"name": value` leaves carry a positive number, and the rectangles split the area by the value share with the direction alternating by the level, the edges riding the cumulative ratio rounded once.
+- The color of a node rides the top-level node's number through the fixed eight colors, the labels and the head names ride `currentColor` with the fixed width table, and every rectangle carries its `<title>` so the color never rides alone; a rectangle too small for its label draws without it and answers the `label_hidden` notice, and the closed words ride `TREEMAP_ERROR_WORDS` (`missing_node`, `bad_node`, `bad_value`, `bad_depth`, `too_large`) and `TREEMAP_NOTICE_WORDS` (`label_hidden`, `unsupported_syntax`).
+- Every fence the diagram touches rides the treemap: the `diagram` command (the section and the leaf counts in `--json`), the diagnose check, the exports and the site.
+
+
 ## [0.49.0] - 2027-01-01
 
 ### Added

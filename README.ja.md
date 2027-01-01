@@ -1,4 +1,4 @@
-# Sieve Notes v0.49.0
+# Sieve Notes v0.50.0
 
 [English](https://github.com/neguseatama/sieve-notes/blob/main/README.md) | 日本語
 
@@ -502,6 +502,8 @@ chart の囲みは
 囲みは従来どおりのコードのまま）、`diagnose --checks mermaid` と
 `--checks chart` が飛ばした行の閉じた語を報告します。
 `docs/diagrams.md` の例の図:
+
+`treemap-beta` の囲みは、全体に占める割合を入れ子の長方形の面積で見せます。節は字下げで入れ子になり、葉が正の数を持ち、長方形は値の比で領域を分けます。どの長方形にも `<title>` が付き、色だけに頼りません。
 
 ```mermaid
 flowchart LR

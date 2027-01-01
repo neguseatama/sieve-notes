@@ -1,6 +1,6 @@
 # Closed vocabulary and output contract
 
-The words that appear in the output of Sieve Notes 0.49.0 are limited to the
+The words that appear in the output of Sieve Notes 0.50.0 are limited to the
 closed lists below. No other word is emitted.
 
 ## Link kinds
@@ -1337,3 +1337,26 @@ subset; see `docs/diagrams.md`.
   longer names it `unsupported_diagram_type`), and the `diagram`
   command answers the `blocks` and `rows` counts of a block diagram
   the way it answers the packet counts.
+
+
+## Treemap diagram words (0.50.0, closed sets)
+
+A ` ```mermaid ` fence whose header line reads `treemap-beta` draws the
+nested rectangles of one breakdown (the sections nesting by the indent,
+the leaves carrying a positive number, the split riding the value share
+with the direction alternating by the level).
+
+- The treemap error words (exactly five, `TREEMAP_ERROR_WORDS`, no SVG,
+  the exit code 2): `missing_node`, `bad_node`, `bad_value`, `bad_depth`,
+  `too_large`.
+- The treemap notice words (exactly two, `TREEMAP_NOTICE_WORDS`, the
+  SVG draws): `label_hidden`, `unsupported_syntax`.
+- The treemap limits: 100 nodes in total, 40 characters per name and 3
+  nesting levels (`TREEMAP_LIMIT_NODES`, `TREEMAP_LIMIT_NAME`,
+  `TREEMAP_MAX_DEPTH`).
+- The fixed classes of the SVG: `treemap-section`, `treemap-leaf`,
+  `treemap-label` and `treemap-name`; the SVG carries no marker or `id`,
+  every rectangle carries its `<title>`, and the labels ride
+  `currentColor`.
+- The return value of `render_mermaid`: the treemap diagram carries
+  `sections` and `leaves` (the node counts of the drawn tree).

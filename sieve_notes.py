@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.49.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.50.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -218,7 +218,7 @@ from fractions import Fraction
 from math import ceil, cos, floor, isqrt, radians, sin
 from pathlib import Path
 
-__version__ = "0.49.0"
+__version__ = "0.50.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -5044,6 +5044,31 @@ def _self_check():
                 rsvg2.count('class="chart-grid"') != 10 or \
                 'aria-label="Radar chart"' not in rsvg2:
             return 1, "radar circle shapes"
+        tm_code = ('treemap-beta\n'
+                   '  title Budget\n'
+                   '"Dev"\n'
+                   '  "Web"\n'
+                   '    "UI": 6\n'
+                   '    "API": 4\n'
+                   '  "Ops": 5\n'
+                   '"Sales": 15\n')
+        tm = render_mermaid(tm_code)
+        if tm["errors"] or tm["notices"] or tm["sections"] != 2 or \
+                tm["leaves"] != 4:
+            return 1, "treemap design counts"
+        tsvg = tm["svg"]
+        if tsvg != render_mermaid(tm_code)["svg"] or \
+                "<script" in tsvg or 'id="' in tsvg:
+            return 1, "treemap deterministic"
+        if not tsvg.startswith('<svg xmlns="http://www.w3.org/2000/svg" '
+                               'viewBox="0.0 0.0 512.0 380.0" '
+                               'width="512.0" height="380.0"') or \
+                'x="158.4" y="92.0" width="89.6" height="166.7"' \
+                not in tsvg or \
+                'aria-label="ツリーマップ Budget"' not in tsvg or \
+                'aria-label="Treemap Budget"' not in \
+                render_mermaid(tm_code, lang="en")["svg"]:
+            return 1, "treemap design shapes"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -6912,6 +6937,7 @@ MERMAID_WORDS = {
     # carries one; the note line names the range the values ride)
     "aria-radar": {"ja": "レーダーチャート", "en": "Radar chart"},
     "radar-note": {"ja": "最小 %s / 最大 %s", "en": "min %s / max %s"},
+    "aria-treemap": {"ja": "ツリーマップ", "en": "Treemap"},
     "note": {"ja": "%d 行は描いていません", "en": "%d line(s) are not drawn"},
 }
 MERMAID_LANGS = ("ja", "en")
@@ -7406,7 +7432,9 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     0.47.0 the packet diagrams (`packet-beta`, the bit fields of one
     packet layout) and the block diagrams (`block-beta`, the blocks of
     one grid) do, and since 0.49.0 the radar diagrams (`radar-beta`,
-    the axes and the curves of one balance) do.
+    the axes and the curves of one balance) do, and since 0.50.0 the
+    treemap diagrams (`treemap-beta`, the nested rectangles of one
+    breakdown) do.
 
     Returns {"svg", "notices", "errors", "nodes", "edges"} for the
     flowcharts and the state diagrams, {"svg", "notices", "errors",
@@ -7428,7 +7456,8 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     "errors", "labels", "series"} for the XY charts, {"svg",
     "notices", "errors", "fields", "rows"} for the packet diagrams and
     {"svg", "notices", "errors", "blocks", "rows"} for the block
-    diagrams: the
+    diagrams, {"svg", "notices", "errors", "sections", "leaves"} for
+    the treemap diagrams: the
     `svg` is None when an error word
     stopped the render, `notices` and `errors` carry the closed words
     with the 1-based line inside the code, and the counts ride the keys
@@ -7584,6 +7613,17 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
                   "curves": len(st.curves)}
         if not st.errors:
             result["svg"] = _radar_svg(st, lang)
+        return result
+    if word == "treemap-beta":
+        st = _treemap_parse(text)
+        result = {"svg": None, "notices": st.notices,
+                  "errors": st.errors,
+                  "sections": sum(1 for node in _treemap_walk(st.tops)
+                                  if node["kind"] == "section"),
+                  "leaves": sum(1 for node in _treemap_walk(st.tops)
+                                if node["kind"] == "leaf")}
+        if not st.errors:
+            result["svg"] = _treemap_svg(st, lang)
         return result
     if word not in ("flowchart", "graph"):
         reason = ("unsupported_diagram_type"
@@ -13729,6 +13769,11 @@ def _run_diagram_command(rest, fmt):
             # (the root rides as the depth 1)
             data["nodes"] = result["nodes"]
             data["depth"] = result["depth"]
+        elif "leaves" in result:
+            # 0.50.0: the treemap diagram carries the section and the
+            # leaf counts
+            data["sections"] = result["sections"]
+            data["leaves"] = result["leaves"]
         elif "sections" in result:
             # 0.31.0: the gantt carries the section and the task counts
             data["sections"] = result["sections"]
@@ -13777,7 +13822,8 @@ def _run_diagram_command(rest, fmt):
                      or "labels" in result
                      or "fields" in result
                      or "axes" in result
-                     or "blocks" in result) else 1
+                     or "blocks" in result
+                     or "leaves" in result) else 1
     if result["notices"]:
         return 1
     return 0
@@ -29974,6 +30020,375 @@ def _radar_svg(st, lang):
         parts.append(_chart_text(st.title, canvas_w / 2.0, 23.0,
                                  "chart-title"))
     aria = MERMAID_WORDS["aria-radar"][lang]
+    if st.title:
+        aria = aria + " " + st.title
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(canvas_w), _m1(canvas_h), _m1(canvas_w), _m1(canvas_h),
+              _html_escape(aria, with_quote=True))]
+    out.extend(parts)
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+# ----------------------- 0.50.0: the treemap diagrams
+# (`treemap-beta`)
+#
+# The treemap charts (`treemap-beta`, the nested rectangles of one
+# breakdown) ride the same engine rules as the other subsets: the
+# `treemap-beta` header opens the closed forms (the optional title,
+# the `"name"` sections and the `"name": value` leaves, the nesting
+# written by the indent) and the draw keeps the fixed canvas, the
+# `currentColor` for the names, the fixed eight colors for the
+# top-level nodes, the closed words and the one-decimal coordinates,
+# and the SVG carries no script, no external reference, no timestamp,
+# no randomness and no `id`.
+
+TREEMAP_ERROR_WORDS = ("missing_node", "bad_node", "bad_value",
+                       "bad_depth", "too_large")
+TREEMAP_NOTICE_WORDS = ("label_hidden", "unsupported_syntax")
+TREEMAP_LIMIT_NODES = 100     # the nodes of one diagram
+TREEMAP_LIMIT_NAME = 40       # one node name, in characters
+TREEMAP_MAX_DEPTH = 3         # the leaf inside the section inside
+                              # the section
+TREEMAP_MARGIN = 16.0         # the outer margin of the figure
+TREEMAP_W = 480.0             # the width of the drawn area
+TREEMAP_H = 320.0             # the height of the drawn area
+TREEMAP_TITLE_BAND = 28.0     # the extra room the title takes
+TREEMAP_SECTION_HEAD = 24.0   # the head band of one section
+TREEMAP_SECTION_PAD_X = 4.0   # one side of the child area inset
+TREEMAP_SECTION_PAD_Y = 28.0  # one side of the child area inset
+TREEMAP_LABEL_PAD_X = 6.0     # the label rides the rectangle inset
+TREEMAP_LABEL_PAD_Y = 20.0    # the label baseline inside a leaf
+TREEMAP_HEAD_BASELINE = 17.0  # the head baseline inside a section
+TREEMAP_LABEL_ROOM = 12.0     # the room the label needs beside the
+                              # text
+TREEMAP_LEAF_MIN_H = 28.0     # the shortest leaf that carries a
+                              # label
+_TREEMAP_SECTION_RE = re.compile(r'"([^"]*)"$')
+_TREEMAP_LEAF_RE = re.compile(r'"([^"]*)"\s*:\s*(.*)$')
+_TREEMAP_VALUE_RE = re.compile(r"[0-9]+(?:\.[0-9]+)?\Z")
+_TREEMAP_TITLE_RE = re.compile(r"title\s+(.+)$")
+# the mermaid words the treemap skips instead of refusing (the closed
+# outside-the-subset forms)
+_TREEMAP_SKIP_RE = re.compile(r"(classDef|style|click|linkStyle|:::)")
+
+
+class _TreemapParse:
+    __slots__ = ("title", "tops", "count", "seen_sections", "notices",
+                 "errors", "header_line")
+
+    def __init__(self):
+        self.title = None       # the title text, or None
+        self.tops = []          # the top-level nodes in written order
+        self.count = 0          # the nodes so far (the cap check)
+        self.seen_sections = set()  # the names that ride as sections
+        self.notices = []       # {"kind", "line"}
+        self.errors = []        # the first fatal error only
+        self.header_line = 1
+
+    def notice(self, kind, line):
+        if kind == "label_hidden":
+            if not any(row["kind"] == "label_hidden"
+                       for row in self.notices):
+                self.notices.append({"kind": kind, "line": line})
+        else:
+            self.notices.append({"kind": kind, "line": line})
+
+    def error(self, word, line):
+        if not self.errors:
+            self.errors.append({"word": word, "line": line})
+
+
+def _treemap_walk(nodes):
+    """Every node of the tree in the written order (the counts the
+    render reply carries)."""
+    out = []
+    stack = list(nodes)
+    while stack:
+        node = stack.pop()
+        out.append(node)
+        if node["kind"] == "section":
+            stack.extend(reversed(node["children"]))
+    return out
+
+
+def _treemap_value(node):
+    """The value of one node: the leaf rides its own, the section the
+    sum of its children (the exact fractions; the draw rounds once)."""
+    if node["kind"] == "leaf":
+        return node["value"]
+    return sum(_treemap_value(child) for child in node["children"])
+
+
+def _treemap_parse(text):
+    """Parse one treemap diagram code text under the closed subset.
+
+    Returns the state: the optional title, the top-level nodes in the
+    written order (the `"name"` sections and the `"name": value`
+    leaves, the nesting written by the indent), the notices and the
+    first fatal error.  The indent rides the blank run of the line (a
+    tab answers `bad_node`); a deeper indent nests one step under the
+    previous node (a leaf cannot carry children - `bad_node`), the
+    same indent rides the same level, and a shallower indent walks
+    back to the open level of the same width (no open level of that
+    width answers `bad_node`).  The nesting rides three levels at
+    most (`bad_depth` past that).  A name past 40 characters or the
+    101st node answers `too_large`; a leaf whose name already rode as
+    a section answers `bad_value` (the section carries its children),
+    so does a leaf without a value, a value that is no positive
+    number, and a value written on a section form.  A section without
+    children answers `bad_node` when the code ends.  The lines that
+    carry the mermaid words the subset does not know (the `classDef`,
+    the `style`, the `click`, the `linkStyle` and the `:::`) ride the
+    `unsupported_syntax` notice and the line skips; so does a second
+    `title`."""
+    st = _TreemapParse()
+    open_stack = [(0, 0, st.tops)]  # (indent, depth, children)
+    last_node = None
+    last_depth = 0
+    for idx, raw in enumerate(_normalize_text(text).split("\n"), 1):
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        if "\t" in raw[:len(raw) - len(raw.lstrip())]:
+            st.error("bad_node", idx)
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        if stripped.startswith("title") and _TREEMAP_TITLE_RE.match(
+                stripped):
+            if st.title is not None:
+                st.notice("unsupported_syntax", idx)
+                continue
+            st.title = _TREEMAP_TITLE_RE.match(stripped).group(1).strip()
+            continue
+        body = stripped
+        if indent == 0 and (body.startswith("treemap-beta")
+                            or body == "treemap-beta"):
+            # the header line rides again in the body: skip it
+            if idx == 1 or (st.count == 0 and not st.tops
+                            and body == "treemap-beta"):
+                continue
+        if _TREEMAP_SKIP_RE.search(body):
+            st.notice("unsupported_syntax", idx)
+            continue
+        leaf_match = _TREEMAP_LEAF_RE.match(body)
+        section_match = _TREEMAP_SECTION_RE.match(body)
+        if leaf_match is not None and _TREEMAP_SECTION_RE.match(
+                body) is None:
+            name, value_text = leaf_match.group(1), leaf_match.group(2)
+            if name in st.seen_sections:
+                st.error("bad_value", idx)
+                continue
+            if len(name) > TREEMAP_LIMIT_NAME:
+                st.error("too_large", idx)
+                continue
+            if not _TREEMAP_VALUE_RE.fullmatch(value_text.strip()):
+                st.error("bad_value", idx)
+                continue
+            value = Fraction(value_text.strip())
+            if value <= 0:
+                st.error("bad_value", idx)
+                continue
+            st.count += 1
+            if st.count > TREEMAP_LIMIT_NODES:
+                st.error("too_large", idx)
+                continue
+            node = {"kind": "leaf", "name": name, "value": value,
+                    "line": idx}
+        elif section_match is not None:
+            name = section_match.group(1)
+            if len(name) > TREEMAP_LIMIT_NAME:
+                st.error("too_large", idx)
+                continue
+            st.count += 1
+            if st.count > TREEMAP_LIMIT_NODES:
+                st.error("too_large", idx)
+                continue
+            st.seen_sections.add(name)
+            node = {"kind": "section", "name": name, "line": idx,
+                    "children": []}
+        else:
+            st.error("bad_node", idx)
+            continue
+        # the nesting: the deeper indent nests under the previous
+        # node, the same indent rides the same level, and the
+        # shallower one walks back to the open level of its width
+        if indent > open_stack[-1][0]:
+            if last_node is None or last_node["kind"] != "section":
+                st.error("bad_node", idx)
+                continue
+            depth = last_depth + 1
+            if depth > TREEMAP_MAX_DEPTH - 1:
+                st.error("bad_depth", idx)
+                continue
+            open_stack.append((indent, depth, last_node["children"]))
+        elif indent < open_stack[-1][0]:
+            while open_stack and open_stack[-1][0] > indent:
+                open_stack.pop()
+            if open_stack[-1][0] != indent:
+                st.error("bad_node", idx)
+                continue
+        depth = open_stack[-1][1]
+        open_stack[-1][2].append(node)
+        last_node = node
+        last_depth = depth
+    if st.count == 0:
+        st.error("missing_node", st.header_line)
+        return st
+    if not st.errors:
+        stack = list(st.tops)
+        while stack:
+            node = stack.pop()
+            if node["kind"] == "section":
+                if not node["children"]:
+                    st.error("bad_node", node["line"])
+                    break
+                stack.extend(node["children"])
+    return st
+
+
+def _treemap_edge(value):
+    """One split boundary as the fixed one-decimal number (the same
+    rounding the coordinates ride)."""
+    return float("%.1f" % float(value))
+
+
+def _treemap_split(children, x, y, w, h, horizontal):
+    """The rectangle of each child over the area: the edges ride the
+    cumulative ratio rounded once, so the child sums never pile the
+    error up. The direction picks the axis."""
+    total = sum(_treemap_value(child) for child in children)
+    rects = []
+    run = Fraction(0)
+    for i, child in enumerate(children):
+        start = _treemap_edge((x if horizontal else y)
+                              + (w if horizontal else h) * run / total)
+        run += _treemap_value(child)
+        if i + 1 < len(children):
+            end = _treemap_edge((x if horizontal else y)
+                                + (w if horizontal else h) * run / total)
+        else:
+            end = _treemap_edge((x if horizontal else y)
+                                + (w if horizontal else h))
+        if horizontal:
+            rects.append((start, y, end - start, h))
+        else:
+            rects.append((x, start, w, end - start))
+    return rects
+
+
+def _treemap_draw(children, x, y, w, h, depth, color, parts, st):
+    """Draw one row of nodes over the area: the direction alternates
+    with the depth, the sections carry their head name and their own
+    child area, the leaves carry their label beside the shared
+    `<title>`."""
+    horizontal = depth % 2 == 0
+    for child, (cx, cy, cw, ch) in zip(
+            children, _treemap_split(children, x, y, w, h, horizontal)):
+        if child["kind"] == "section":
+            parts.append(
+                '<rect class="treemap-section" x="%s" y="%s" width="%s" '
+                'height="%s" fill="none" stroke="%s" stroke-width="1.5">'
+                "<title>%s</title></rect>"
+                % (_m1(cx), _m1(cy), _m1(cw), _m1(ch), color,
+                   _html_escape(child["name"])))
+            if _mermaid_text_width([child["name"]]) + TREEMAP_LABEL_ROOM \
+                    > cw:
+                st.notice("label_hidden", child["line"])
+            else:
+                parts.append(_chart_text(child["name"],
+                                         cx + TREEMAP_LABEL_PAD_X,
+                                         cy + TREEMAP_HEAD_BASELINE,
+                                         "treemap-name", "start"))
+            _treemap_draw(child["children"],
+                          cx + TREEMAP_SECTION_PAD_X,
+                          cy + TREEMAP_SECTION_HEAD,
+                          cw - 2.0 * TREEMAP_SECTION_PAD_X,
+                          ch - TREEMAP_SECTION_PAD_Y,
+                          depth + 1, color, parts, st)
+        else:
+            label = "%s %s" % (child["name"],
+                               _radar_number(child["value"]))
+            parts.append(
+                '<rect class="treemap-leaf" x="%s" y="%s" width="%s" '
+                'height="%s" fill="%s" fill-opacity="0.35" stroke="%s">'
+                "<title>%s</title></rect>"
+                % (_m1(cx), _m1(cy), _m1(cw), _m1(ch), color, color,
+                   _html_escape(label)))
+            if _mermaid_text_width([label]) + TREEMAP_LABEL_ROOM > cw \
+                    or ch < TREEMAP_LEAF_MIN_H:
+                st.notice("label_hidden", child["line"])
+            else:
+                parts.append(_chart_text(label,
+                                         cx + TREEMAP_LABEL_PAD_X,
+                                         cy + TREEMAP_LABEL_PAD_Y,
+                                         "treemap-label", "start"))
+
+
+def _treemap_svg(st, lang):
+    """The deterministic SVG of one parsed treemap diagram.
+
+    The drawn area rides (16, top) with the width 480 and the height
+    320 (the title adds its band to the top); the top-level nodes
+    split the width by their value, the children of a section split
+    its child area the other way, and the direction alternates with
+    the depth.  The edges ride the cumulative ratio rounded once.
+    The color of a node rides the top-level node's number through the
+    fixed eight; the labels, the head names and the title ride
+    `currentColor` with the fixed width table, and every rectangle
+    carries its `<title>` so the color never rides alone."""
+    top = TREEMAP_MARGIN + (TREEMAP_TITLE_BAND if st.title else 0.0)
+    canvas_w = TREEMAP_MARGIN + TREEMAP_W + TREEMAP_MARGIN
+    canvas_h = top + TREEMAP_H + TREEMAP_MARGIN
+    parts = []
+    rects = _treemap_split(st.tops, TREEMAP_MARGIN, top, TREEMAP_W,
+                           TREEMAP_H, True)
+    for index, (node, (nx, ny, nw, nh)) in enumerate(
+            zip(st.tops, rects)):
+        color = CHART_COLORS[index % len(CHART_COLORS)]
+        if node["kind"] == "section":
+            parts.append(
+                '<rect class="treemap-section" x="%s" y="%s" width="%s" '
+                'height="%s" fill="none" stroke="%s" stroke-width="1.5">'
+                "<title>%s</title></rect>"
+                % (_m1(nx), _m1(ny), _m1(nw), _m1(nh), color,
+                   _html_escape(node["name"])))
+            if _mermaid_text_width([node["name"]]) + TREEMAP_LABEL_ROOM \
+                    > nw:
+                st.notice("label_hidden", node["line"])
+            else:
+                parts.append(_chart_text(node["name"],
+                                         nx + TREEMAP_LABEL_PAD_X,
+                                         ny + TREEMAP_HEAD_BASELINE,
+                                         "treemap-name", "start"))
+            _treemap_draw(node["children"],
+                          nx + TREEMAP_SECTION_PAD_X,
+                          ny + TREEMAP_SECTION_HEAD,
+                          nw - 2.0 * TREEMAP_SECTION_PAD_X,
+                          nh - TREEMAP_SECTION_PAD_Y,
+                          1, color, parts, st)
+        else:
+            label = "%s %s" % (node["name"],
+                               _radar_number(node["value"]))
+            parts.append(
+                '<rect class="treemap-leaf" x="%s" y="%s" width="%s" '
+                'height="%s" fill="%s" fill-opacity="0.35" stroke="%s">'
+                "<title>%s</title></rect>"
+                % (_m1(nx), _m1(ny), _m1(nw), _m1(nh), color, color,
+                   _html_escape(label)))
+            if _mermaid_text_width([label]) + TREEMAP_LABEL_ROOM \
+                    > nw or nh < TREEMAP_LEAF_MIN_H:
+                st.notice("label_hidden", node["line"])
+            else:
+                parts.append(_chart_text(label, nx + TREEMAP_LABEL_PAD_X,
+                                         ny + TREEMAP_LABEL_PAD_Y,
+                                         "treemap-label", "start"))
+    if st.title:
+        parts.append(_chart_text(st.title, canvas_w / 2.0, 23.0,
+                                 "chart-title"))
+    aria = MERMAID_WORDS["aria-treemap"][lang]
     if st.title:
         aria = aria + " " + st.title
     out = ['<svg xmlns="http://www.w3.org/2000/svg" '
