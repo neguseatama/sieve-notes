@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.48.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.49.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -218,7 +218,7 @@ from fractions import Fraction
 from math import ceil, cos, floor, isqrt, radians, sin
 from pathlib import Path
 
-__version__ = "0.48.0"
+__version__ = "0.49.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -5002,6 +5002,48 @@ def _self_check():
                 'aria-label="Block diagram"' not in \
                 render_mermaid(bl_code, lang="en")["svg"]:
             return 1, "block design shapes"
+        rd_code = ('radar-beta\n'
+                   '  title 能力\n'
+                   '  axis a["速さ"], b["力"], c["技"]\n'
+                   '  curve x["A"]{3, 4, 5}\n'
+                   '  curve y["B"]{5, 3, 2}\n'
+                   '  max 5\n')
+        rd = render_mermaid(rd_code)
+        if rd["errors"] or rd["notices"] or rd["axes"] != 3 or \
+                rd["curves"] != 2:
+            return 1, "radar design counts"
+        rsvg = rd["svg"]
+        if rsvg != render_mermaid(rd_code)["svg"] or \
+                "<script" in rsvg or 'id="' in rsvg:
+            return 1, "radar deterministic"
+        if not rsvg.startswith('<svg xmlns="http://www.w3.org/2000/svg" '
+                               'viewBox="0.0 0.0 272.0 331.0" '
+                               'width="272.0" height="331.0"') or \
+                'points="136.0,102.0 191.4,182.0 66.7,190.0"' not in rsvg or \
+                'points="136.0,70.0 177.6,174.0 108.3,166.0"' not in rsvg or \
+                'aria-label="レーダーチャート 能力"' not in rsvg or \
+                'aria-label="Radar chart 能力"' not in \
+                render_mermaid(rd_code, lang="en")["svg"]:
+            return 1, "radar design shapes"
+        rd2 = render_mermaid('radar-beta\n'
+                             '  axis a, b, c, d, e\n'
+                             '  curve x{1, 2, 3, 4, 5}\n'
+                             '  max 5\n'
+                             '  graticule circle\n'
+                             '  showLegend false\n', lang="en")
+        if rd2["errors"] or rd2["notices"] or rd2["axes"] != 5 or \
+                rd2["curves"] != 1:
+            return 1, "radar circle counts"
+        rsvg2 = rd2["svg"]
+        circle_points = ('points="116.0,106.0 146.4,112.1 144.2,160.8 '
+                         '78.4,173.8 39.9,97.3"')
+        if not rsvg2.startswith('<svg xmlns="http://www.w3.org/2000/svg" '
+                                'viewBox="0.0 0.0 232.0 263.0" '
+                                'width="232.0" height="263.0"') or \
+                circle_points not in rsvg2 or \
+                rsvg2.count('class="chart-grid"') != 10 or \
+                'aria-label="Radar chart"' not in rsvg2:
+            return 1, "radar circle shapes"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -6866,6 +6908,10 @@ MERMAID_WORDS = {
     # follows when the code carries one)
     "aria-packet": {"ja": "パケット図", "en": "Packet diagram"},
     "aria-block": {"ja": "ブロック図", "en": "Block diagram"},
+    # 0.49.0: the radar subset (the title follows when the code
+    # carries one; the note line names the range the values ride)
+    "aria-radar": {"ja": "レーダーチャート", "en": "Radar chart"},
+    "radar-note": {"ja": "最小 %s / 最大 %s", "en": "min %s / max %s"},
     "note": {"ja": "%d 行は描いていません", "en": "%d line(s) are not drawn"},
 }
 MERMAID_LANGS = ("ja", "en")
@@ -7359,7 +7405,8 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     (`xychart-beta`, the bar and the line over one axis) do, and since
     0.47.0 the packet diagrams (`packet-beta`, the bit fields of one
     packet layout) and the block diagrams (`block-beta`, the blocks of
-    one grid) do.
+    one grid) do, and since 0.49.0 the radar diagrams (`radar-beta`,
+    the axes and the curves of one balance) do.
 
     Returns {"svg", "notices", "errors", "nodes", "edges"} for the
     flowcharts and the state diagrams, {"svg", "notices", "errors",
@@ -7529,6 +7576,14 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
                   "rows": st.rows}
         if not st.errors:
             result["svg"] = _block_svg(st, lang)
+        return result
+    if word == "radar-beta":
+        st = _radar_parse(text)
+        result = {"svg": None, "notices": st.notices,
+                  "errors": st.errors, "axes": len(st.axes),
+                  "curves": len(st.curves)}
+        if not st.errors:
+            result["svg"] = _radar_svg(st, lang)
         return result
     if word not in ("flowchart", "graph"):
         reason = ("unsupported_diagram_type"
@@ -13488,8 +13543,9 @@ def _run_diagram_command(rest, fmt):
     0.39.0 the user journeys and the quadrant charts do too, since
     0.42.0 the git history diagrams do too, since 0.44.0 the kanban
     boards do too, since 0.45.0 the sankey diagrams do too,
-    since 0.46.0 the XY charts do too, and since 0.47.0 the packet
-    and the block diagrams do too."""
+    since 0.46.0 the XY charts do too, since 0.47.0 the packet
+    and the block diagrams do too, and since 0.49.0 the radar
+    diagrams do too."""
     source = None
     block = 1
     out_path = None
@@ -13647,6 +13703,11 @@ def _run_diagram_command(rest, fmt):
             # counts
             data["fields"] = result["fields"]
             data["rows"] = result["rows"]
+        elif "axes" in result:
+            # 0.49.0: the radar diagram carries the axis and the curve
+            # counts
+            data["axes"] = result["axes"]
+            data["curves"] = result["curves"]
         elif "blocks" in result:
             # 0.47.0: the block diagram carries the block and the row
             # counts
@@ -13706,7 +13767,8 @@ def _run_diagram_command(rest, fmt):
         # 0.42.0: the git history diagrams do too; 0.44.0: the kanban
         # boards do too; 0.45.0: the sankey diagrams do too; 0.46.0:
         # the XY charts do too; 0.47.0: the packet and the block
-        # diagrams do too; the other diagrams keep the 1
+        # diagrams do too; 0.49.0: the radar diagrams do too; the
+        # other diagrams keep the 1
         return 2 if ("classes" in result or "actors" in result
                      or "quadrants" in result
                      or "commits" in result
@@ -13714,6 +13776,7 @@ def _run_diagram_command(rest, fmt):
                      or "links" in result
                      or "labels" in result
                      or "fields" in result
+                     or "axes" in result
                      or "blocks" in result) else 1
     if result["notices"]:
         return 1
@@ -29537,6 +29600,388 @@ def _block_svg(st, lang):
                 _block_label_lines(entry["label"]), x + width / 2.0,
                 y + height / 2.0, "block-text"))
     out.extend(texts)
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+# ----------------------- 0.49.0: the radar diagrams (`radar-beta`)
+# and their SVGs
+#
+# the radar charts (`radar-beta`, the axes and the curves of one
+# balance) draw through the same engine rules as the other diagrams:
+# the `radar-beta` header opens the closed forms (the title, the axis
+# lines, the curve lines and the four settings), the axes ride 3 to 12
+# and the curves 1 to 6, the values ride the closed range or clip to
+# its edge with the notice, and the labels ride the fixed width table.
+# The drawing keeps `currentColor`, the fixed eight colors, the point
+# shapes of the line charts (one shape per curve, so the colors never
+# ride alone), the one-decimal coordinates and the SVG carries no
+# script, no external reference, no timestamp, no randomness and no
+# `id`.  See docs/diagrams.md.
+
+RADAR_ERROR_WORDS = ("missing_axis", "bad_axis", "missing_curve",
+                     "bad_curve", "bad_range", "bad_option", "too_large")
+RADAR_NOTICE_WORDS = ("value_clipped", "unsupported_syntax")
+RADAR_LIMIT_AXES_MIN = 3    # the axes of one diagram at least
+RADAR_LIMIT_AXES_MAX = 12   # the axes of one diagram at most
+RADAR_LIMIT_CURVES = 6      # the curves of one diagram at most
+RADAR_LIMIT_TEXT = 40       # one label or the title, in characters
+RADAR_TICKS_MAX = 10        # the rings of one diagram at most
+RADAR_TICKS_DEFAULT = 5
+RADAR_RADIUS = 80.0         # the radius of the outer ring
+RADAR_TOP = 16.0            # the top margin of the figure
+RADAR_TITLE_BAND = 28.0     # the extra room the title takes
+RADAR_CENTER_PAD = 26.0     # the room between the top band and the center
+RADAR_BOTTOM_PAD = 30.0     # the room between the chart and its tail
+RADAR_LABEL_GAP = 12.0      # the label radius rides R + this
+_RADAR_ID_RE = re.compile(r"[A-Za-z0-9_]+")
+_RADAR_AXIS_ITEM_RE = re.compile(r'([A-Za-z0-9_]+)(?:\["([^"]*)"\])?')
+_RADAR_CURVE_RE = re.compile(
+    r'curve\s+([A-Za-z0-9_]+)(?:\["([^"]*)"\])?\{([^}]*)\}')
+_RADAR_VALUE_BODY_RE = re.compile(r"[-0-9.,\s]*\Z")
+_RADAR_VALUE_RE = re.compile(r"-?[0-9]+(?:\.[0-9]+)?")
+_RADAR_OPTION_RE = re.compile(r"(-?[0-9]+(?:\.[0-9]+)?)\Z")
+
+
+class _RadarParse:
+    __slots__ = ("title", "axes", "curves", "opts", "notices", "errors",
+                 "header_line", "axis_line", "range_line", "vmin", "vmax",
+                 "ticks", "graticule", "show_legend")
+
+    def __init__(self):
+        self.title = None       # the title text, or None
+        self.axes = []          # {"id", "label", "line"} in order
+        self.curves = []        # {"id", "label", "values", "line"} in order
+        self.opts = {"max": None, "min": None, "ticks": None,
+                     "graticule": None, "showLegend": None}
+        self.notices = []       # {"kind", "line"}
+        self.errors = []        # the first fatal error only
+        self.header_line = 1
+        self.axis_line = 1      # the last axis line (the count error)
+        self.range_line = 1     # the line of the explicit max or min
+        self.vmin = None        # the resolved range, set when it parses
+        self.vmax = None
+        self.ticks = RADAR_TICKS_DEFAULT
+        self.graticule = "polygon"
+        self.show_legend = True
+
+    def notice(self, kind, line):
+        self.notices.append({"kind": kind, "line": line})
+
+    def error(self, word, line):
+        self.errors.append({"word": word, "line": line})
+
+
+def _radar_number(value):
+    """The fixed text of one range bound: the integers as they are,
+    the decimals as their own repr."""
+    if value.denominator == 1:
+        return str(value.numerator)
+    return repr(float(value))
+
+
+def _radar_parse(text):
+    """Parse one radar diagram code text under the closed subset.
+
+    Returns the state: the title, the axes and the curves in the
+    written order, the resolved range, the notices and the first fatal
+    error.  The `axis` lines carry the ids with their optional labels
+    and add up (3 to 12 in total, an id that rides twice answers
+    `bad_axis`); the `curve` lines carry the id, the optional label and
+    one value per axis (1 to 6 curves, a duplicate id, a value list
+    that no number reads or a count that misses the axes answer
+    `bad_curve`).  The braces of one curve carry the value characters
+    only - digits, minus, dot, comma and blank; anything else in the
+    braces (the `curve x{a: 1}` form included) rides the
+    `unsupported_syntax` notice and the line skips.  A line outside the
+    closed forms rides the same notice.  The settings ride `max`,
+    `min`, `ticks`, `graticule` and `showLegend`; a value outside its
+    closed set answers `bad_option`, a second setting of one key rides
+    the notice and the first value stays.  A label or the title past
+    40 characters answers `too_large`.  The range rides `max` over
+    `min` (the defaults: the largest value over 0); a range that does
+    not grow answers `bad_range`, and a value outside the range clips
+    to its edge with the `value_clipped` notice."""
+    st = _RadarParse()
+    started = False
+    for idx, raw in enumerate(_normalize_text(text).split("\n"), 1):
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("%%"):
+            if stripped.startswith("%%{"):
+                st.notice("unsupported_syntax", idx)
+            continue
+        if not started:
+            head = stripped.split(None, 1)[0]
+            if head != "radar-beta":
+                st.error("missing_header", idx)
+                return st
+            started = True
+            st.header_line = idx
+            if stripped != "radar-beta":
+                st.notice("unsupported_syntax", idx)
+            continue
+        head = stripped.split(None, 1)[0]
+        if head == "title":
+            rest = stripped.split(None, 1)
+            rest = rest[1].strip() if len(rest) > 1 else ""
+            if not rest:
+                st.notice("unsupported_syntax", idx)
+                continue
+            if len(rest) > RADAR_LIMIT_TEXT:
+                st.error("too_large", idx)
+                return st
+            if st.title is not None:
+                st.notice("unsupported_syntax", idx)
+                continue
+            st.title = rest
+            continue
+        if head == "axis":
+            rest = stripped.split(None, 1)
+            rest = rest[1].strip() if len(rest) > 1 else ""
+            if not rest:
+                st.error("bad_axis", idx)
+                return st
+            for item in rest.split(","):
+                m = _RADAR_AXIS_ITEM_RE.fullmatch(item.strip())
+                if m is None:
+                    st.error("bad_axis", idx)
+                    return st
+                label = m.group(2)
+                if label is not None and len(label) > RADAR_LIMIT_TEXT:
+                    st.error("too_large", idx)
+                    return st
+                if any(axis["id"] == m.group(1) for axis in st.axes):
+                    st.error("bad_axis", idx)
+                    return st
+                st.axes.append({"id": m.group(1), "label": label,
+                                "line": idx})
+            st.axis_line = idx
+            continue
+        if head == "curve":
+            m = _RADAR_CURVE_RE.fullmatch(stripped)
+            if m is None:
+                st.notice("unsupported_syntax", idx)
+                continue
+            label = m.group(2)
+            if label is not None and len(label) > RADAR_LIMIT_TEXT:
+                st.error("too_large", idx)
+                return st
+            if any(curve["id"] == m.group(1) for curve in st.curves):
+                st.error("bad_curve", idx)
+                return st
+            if len(st.curves) >= RADAR_LIMIT_CURVES:
+                st.error("bad_curve", idx)
+                return st
+            body = m.group(3)
+            if _RADAR_VALUE_BODY_RE.fullmatch(body) is None:
+                st.notice("unsupported_syntax", idx)
+                continue
+            values = []
+            for item in body.split(","):
+                item = item.strip()
+                if _RADAR_VALUE_RE.fullmatch(item) is None:
+                    st.error("bad_curve", idx)
+                    return st
+                values.append(Fraction(item))
+            st.curves.append({"id": m.group(1), "label": label,
+                              "values": values, "line": idx})
+            continue
+        if head in ("max", "min"):
+            rest = stripped.split(None, 1)
+            rest = rest[1].strip() if len(rest) > 1 else ""
+            if _RADAR_OPTION_RE.fullmatch(rest) is None:
+                st.error("bad_option", idx)
+                return st
+            if st.opts[head] is not None:
+                st.notice("unsupported_syntax", idx)
+                continue
+            st.opts[head] = Fraction(rest)
+            st.range_line = idx
+            continue
+        if head == "ticks":
+            rest = stripped.split(None, 1)
+            rest = rest[1].strip() if len(rest) > 1 else ""
+            if not rest.isdigit() or not (1 <= int(rest)
+                                          <= RADAR_TICKS_MAX):
+                st.error("bad_option", idx)
+                return st
+            if st.opts["ticks"] is not None:
+                st.notice("unsupported_syntax", idx)
+                continue
+            st.opts["ticks"] = int(rest)
+            continue
+        if head == "graticule":
+            rest = stripped.split(None, 1)
+            rest = rest[1].strip() if len(rest) > 1 else ""
+            if rest not in ("polygon", "circle"):
+                st.error("bad_option", idx)
+                return st
+            if st.opts["graticule"] is not None:
+                st.notice("unsupported_syntax", idx)
+                continue
+            st.opts["graticule"] = rest
+            continue
+        if head == "showLegend":
+            rest = stripped.split(None, 1)
+            rest = rest[1].strip() if len(rest) > 1 else ""
+            if rest not in ("true", "false"):
+                st.error("bad_option", idx)
+                return st
+            if st.opts["showLegend"] is not None:
+                st.notice("unsupported_syntax", idx)
+                continue
+            st.opts["showLegend"] = (rest == "true")
+            continue
+        st.notice("unsupported_syntax", idx)
+    if not started:
+        st.error("missing_header", 1)
+        return st
+    if not st.axes:
+        st.error("missing_axis", st.header_line)
+        return st
+    if len(st.axes) < RADAR_LIMIT_AXES_MIN \
+            or len(st.axes) > RADAR_LIMIT_AXES_MAX:
+        st.error("bad_axis", st.axis_line)
+        return st
+    if not st.curves:
+        st.error("missing_curve", st.header_line)
+        return st
+    for curve in st.curves:
+        if len(curve["values"]) != len(st.axes):
+            st.error("bad_curve", curve["line"])
+            return st
+    st.vmax = st.opts["max"] if st.opts["max"] is not None \
+        else max(value for curve in st.curves for value in curve["values"])
+    st.vmin = st.opts["min"] if st.opts["min"] is not None else Fraction(0)
+    if st.vmax <= st.vmin:
+        st.error("bad_range", st.range_line)
+        return st
+    st.ticks = st.opts["ticks"] if st.opts["ticks"] is not None \
+        else RADAR_TICKS_DEFAULT
+    st.graticule = st.opts["graticule"] if st.opts["graticule"] is not None \
+        else "polygon"
+    st.show_legend = st.opts["showLegend"] if st.opts["showLegend"] \
+        is not None else True
+    for curve in st.curves:
+        if any(value < st.vmin or value > st.vmax
+               for value in curve["values"]):
+            st.notice("value_clipped", curve["line"])
+    return st
+
+
+def _radar_svg(st, lang):
+    """The deterministic SVG of one parsed radar diagram.
+
+    The first axis rides straight up and the others follow clockwise;
+    the rings ride `ticks` steps of the radius (the polygon rings
+    carry one point per axis, the circle rings a plain circle), the
+    curves ride one closed polygon over the axis points with the fixed
+    eight colors and one point mark per vertex (the shape varies with
+    the curve, so the colors never ride alone), a value outside the
+    range clips to its edge.  The labels, the legend, the range note
+    and the title ride `currentColor` with the fixed width table."""
+    n = len(st.axes)
+    dirs = []
+    for i in range(n):
+        angle = radians(-90.0 + i * 360.0 / n)
+        dirs.append((cos(angle), sin(angle)))
+    names = [axis["label"] if axis["label"] else axis["id"]
+             for axis in st.axes]
+    lmax = max(_mermaid_text_width([name]) for name in names)
+    top = RADAR_TOP + (RADAR_TITLE_BAND if st.title else 0.0)
+    cy = top + RADAR_RADIUS + RADAR_CENTER_PAD
+    chart_bottom = cy + RADAR_RADIUS + RADAR_BOTTOM_PAD
+    legend_rows = len(st.curves) if st.show_legend else 0
+    note = MERMAID_WORDS["radar-note"][lang] % (
+        _radar_number(st.vmin), _radar_number(st.vmax))
+    legend_w = 0.0
+    if st.show_legend:
+        for curve in st.curves:
+            legend_w = max(legend_w, 34.0 + _mermaid_text_width(
+                [curve["label"] if curve["label"] else curve["id"]]) + 16.0)
+    canvas_w = max(2.0 * (RADAR_TOP + lmax + RADAR_LABEL_GAP
+                          + RADAR_RADIUS),
+                   legend_w, RADAR_TOP + _mermaid_text_width([note])
+                   + RADAR_TOP)
+    note_baseline = chart_bottom + 15.0 + 20.0 * legend_rows
+    canvas_h = note_baseline + RADAR_TOP
+    cx = canvas_w / 2.0
+    parts = []
+    for k in range(1, st.ticks + 1):
+        r = RADAR_RADIUS * k / st.ticks
+        if st.graticule == "circle":
+            parts.append('<circle class="chart-grid" cx="%s" cy="%s" '
+                         'r="%s" fill="none" stroke="currentColor"/>'
+                         % (_m1(cx), _m1(cy), _m1(r)))
+        else:
+            points = " ".join(
+                "%s,%s" % (_m1(cx + r * dx), _m1(cy + r * dy))
+                for dx, dy in dirs)
+            parts.append('<polygon class="chart-grid" points="%s" '
+                         'fill="none" stroke="currentColor"/>' % points)
+    for dx, dy in dirs:
+        parts.append('<line class="chart-grid" x1="%s" y1="%s" x2="%s" '
+                     'y2="%s" stroke="currentColor"/>'
+                     % (_m1(cx), _m1(cy), _m1(cx + RADAR_RADIUS * dx),
+                        _m1(cy + RADAR_RADIUS * dy)))
+    for j, curve in enumerate(st.curves):
+        radius = []
+        for value in curve["values"]:
+            rv = min(max(value, st.vmin), st.vmax)
+            radius.append(float((rv - st.vmin) / (st.vmax - st.vmin))
+                          * RADAR_RADIUS)
+        points = " ".join(
+            "%s,%s" % (_m1(cx + r * dx), _m1(cy + r * dy))
+            for (dx, dy), r in zip(dirs, radius))
+        parts.append('<polygon class="chart-line" points="%s" '
+                     'fill="none" stroke="%s"/>'
+                     % (points, _chart_color(j)))
+        for (dx, dy), r in zip(dirs, radius):
+            parts.append(_chart_point_marker(
+                CHART_POINT_SHAPES[j % len(CHART_POINT_SHAPES)],
+                cx + r * dx, cy + r * dy, _chart_color(j)))
+    for (dx, dy), name in zip(dirs, names):
+        lx = cx + (RADAR_RADIUS + RADAR_LABEL_GAP) * dx
+        ly = cy + (RADAR_RADIUS + RADAR_LABEL_GAP) * dy
+        if dx > 0.3:
+            anchor = "start"
+        elif dx < -0.3:
+            anchor = "end"
+        else:
+            anchor = "middle"
+        if dy > 0.3:
+            baseline = ly + 14.0
+        elif dy < -0.3:
+            baseline = ly
+        else:
+            baseline = ly + 5.0
+        parts.append(_chart_text(name, lx, baseline, "chart-label",
+                                 anchor))
+    if st.show_legend:
+        for j, curve in enumerate(st.curves):
+            baseline = chart_bottom + 15.0 + 20.0 * j
+            parts.append(_chart_point_marker(
+                CHART_POINT_SHAPES[j % len(CHART_POINT_SHAPES)], 22.0,
+                baseline - 5.0, _chart_color(j)))
+            parts.append(_chart_text(
+                curve["label"] if curve["label"] else curve["id"], 34.0,
+                baseline, "chart-legend", "start"))
+    parts.append(_chart_text(note, RADAR_TOP, note_baseline, "chart-note",
+                             "start"))
+    if st.title:
+        parts.append(_chart_text(st.title, canvas_w / 2.0, 23.0,
+                                 "chart-title"))
+    aria = MERMAID_WORDS["aria-radar"][lang]
+    if st.title:
+        aria = aria + " " + st.title
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(canvas_w), _m1(canvas_h), _m1(canvas_w), _m1(canvas_h),
+              _html_escape(aria, with_quote=True))]
+    out.extend(parts)
     out.append("</svg>")
     return "\n".join(out) + "\n"
 
