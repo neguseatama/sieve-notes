@@ -1,6 +1,6 @@
 # Diagrams: the mermaid and chart fences as SVGs
 
-Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.51.0
+Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.52.0
 reads closed subsets of both and renders them as deterministic inline
 SVGs: the same input always produces the same bytes, the drawing colors
 ride the fixed eight-color cycle and `currentColor` (the stroke, the
@@ -1330,6 +1330,54 @@ ishikawa-beta
         画像が大きい
             未圧縮
     人
+```
+
+## The tree view diagrams
+
+A ` ```mermaid ` fence whose header line reads `treeView-beta` (the
+`treeView` word rides the same subset) draws the indent tree of one
+folder layout. One row per node: the name written bare (no blanks) or
+quoted (`"…"` / `'…'`, the blanks riding inside), the trailing `/`
+naming a folder, and the `%%` comment lines skipping. The nesting
+rides the indent; the marks run beside the names (a rectangle for a
+folder, a circle for a file, so the shape never rides the color
+alone), the lines run from each parent to its children (the vertical
+line to the last child, the horizontal one to the child's mark), the
+folder names ride bold, and the title rides the canvas centre.
+
+| Form | Carries |
+| --- | --- |
+| `treeView-beta` / `treeView` | the header |
+| `title 文字` | the title of the `aria-label` (optional; the first one rides) |
+| 名前 | one node (bare, no blanks; the trailing `/` names a folder) |
+| `"名前"` / `'名前'` | one node carrying blanks (the quotes do not draw) |
+| `名前:::クラス` / `icon(名前)` | the notice: the bare name draws |
+| `%% …` | the comment line (it skips) |
+
+| Limit | Value |
+| --- | --- |
+| Nesting | 8 levels |
+| Nodes | 200 in total |
+| One name | 40 characters |
+
+| Error word (no SVG) | When |
+| --- | --- |
+| `missing_node` | the code carries no node at all |
+| `bad_node` | a line no form reads, an indent no open level rides, one shallower than the top, a tab, or an unterminated quote |
+| `bad_depth` | the ninth nesting level |
+| `too_large` | the 201st node or a name past 40 characters |
+
+| Notice word | When |
+| --- | --- |
+| `unsupported_syntax` | the decorated lines (the `:::class` suffix and the `icon(…)` wrap; the bare name draws) |
+
+```mermaid
+treeView-beta
+    title 構成
+    my-project/
+        src/
+            index.js
+        "read me.md"
 ```
 
 ## The words the render reports

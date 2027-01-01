@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.51.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.52.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -218,7 +218,7 @@ from fractions import Fraction
 from math import ceil, cos, floor, isqrt, radians, sin
 from pathlib import Path
 
-__version__ = "0.51.0"
+__version__ = "0.52.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -5093,6 +5093,27 @@ def _self_check():
                 'aria-label="Ishikawa diagram 遅い画面"' not in \
                 render_mermaid(ik_code, lang="en")["svg"]:
             return 1, "ishikawa design shapes"
+        tv_code = ('treeView-beta\n'
+                   '    my-project/\n'
+                   '        src/\n'
+                   '            index.js\n'
+                   '        "read me.md"\n')
+        tv = render_mermaid(tv_code)
+        if tv["errors"] or tv["notices"] or tv["nodes"] != 4:
+            return 1, "treeview design counts"
+        tsvg = tv["svg"]
+        if tsvg != render_mermaid(tv_code)["svg"] or \
+                "<script" in tsvg or 'id="' in tsvg:
+            return 1, "treeview deterministic"
+        if not tsvg.startswith('<svg xmlns="http://www.w3.org/2000/svg" '
+                               'viewBox="0.0 0.0 164.0 112.0" '
+                               'width="164.0" height="112.0"') or \
+                '<circle class="treeview-file" cx="70.0" cy="66.0"' \
+                not in tsvg or \
+                'aria-label="ツリー表示"' not in tsvg or \
+                'aria-label="Tree view"' not in \
+                render_mermaid(tv_code, lang="en")["svg"]:
+            return 1, "treeview design shapes"
     except Exception as exc:  # noqa: BLE001 — the self-check also reports unexpected defects
         return 1, f"unexpected: {exc.__class__.__name__}"
     return 0, "self-check ok"
@@ -6963,6 +6984,7 @@ MERMAID_WORDS = {
     "radar-note": {"ja": "最小 %s / 最大 %s", "en": "min %s / max %s"},
     "aria-treemap": {"ja": "ツリーマップ", "en": "Treemap"},
     "aria-ishikawa": {"ja": "特性要因図", "en": "Ishikawa diagram"},
+    "aria-treeview": {"ja": "ツリー表示", "en": "Tree view"},
     "note": {"ja": "%d 行は描いていません", "en": "%d line(s) are not drawn"},
 }
 MERMAID_LANGS = ("ja", "en")
@@ -7461,7 +7483,9 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     treemap diagrams (`treemap-beta`, the nested rectangles of one
     breakdown) do, and since 0.51.0 the ishikawa diagrams
     (`ishikawa-beta`, the `ishikawa` word riding the same subset, the
-    cause bones of one problem) do.
+    cause bones of one problem) do, and since 0.52.0 the tree view
+    diagrams (`treeView-beta`, the `treeView` word riding the same
+    subset, the indent tree of one folder layout) do.
 
     Returns {"svg", "notices", "errors", "nodes", "edges"} for the
     flowcharts and the state diagrams, {"svg", "notices", "errors",
@@ -7485,7 +7509,9 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
     {"svg", "notices", "errors", "blocks", "rows"} for the block
     diagrams, {"svg", "notices", "errors", "sections", "leaves"} for
     the treemap diagrams and {"svg", "notices", "errors",
-    "categories"} for the ishikawa diagrams: the
+    "categories"} for the ishikawa diagrams and
+    {"svg", "notices", "errors", "nodes"} for the tree view diagrams:
+    the
     `svg` is None when an error word
     stopped the render, `notices` and `errors` carry the closed words
     with the 1-based line inside the code, and the counts ride the keys
@@ -7660,6 +7686,13 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
                   "categories": len(st.categories)}
         if not st.errors:
             result["svg"] = _ishikawa_svg(st, lang)
+        return result
+    if word in ("treeView-beta", "treeView"):
+        st = _treeview_parse(text)
+        result = {"svg": None, "notices": st.notices,
+                  "errors": st.errors, "nodes": len(st.rows)}
+        if not st.errors:
+            result["svg"] = _treeview_svg(st, lang)
         return result
     if word not in ("flowchart", "graph"):
         reason = ("unsupported_diagram_type"
@@ -13813,6 +13846,12 @@ def _run_diagram_command(rest, fmt):
         elif "categories" in result:
             # 0.51.0: the ishikawa diagram carries the category count
             data["categories"] = result["categories"]
+        elif "nodes" in result and "depth" not in result \
+                and "edges" not in result:
+            # 0.52.0: the tree view carries the node count alone (the
+            # flowcharts ride the node and the edge counts into the
+            # else, the mind map carries the depth beside the nodes)
+            data["nodes"] = result["nodes"]
         elif "sections" in result:
             # 0.31.0: the gantt carries the section and the task counts
             data["sections"] = result["sections"]
@@ -13863,7 +13902,9 @@ def _run_diagram_command(rest, fmt):
                      or "axes" in result
                      or "blocks" in result
                      or "leaves" in result
-                     or "categories" in result) else 1
+                     or "categories" in result
+                     or ("nodes" in result and "depth" not in result
+                         and "edges" not in result)) else 1
     if result["notices"]:
         return 1
     return 0
@@ -30676,6 +30717,270 @@ def _ishikawa_svg(st, lang):
                 row += ISHIKAWA_LINE
         x += column_w
     aria = MERMAID_WORDS["aria-ishikawa"][lang] + " " + st.event
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(canvas_w), _m1(canvas_h), _m1(canvas_w), _m1(canvas_h),
+              _html_escape(aria, with_quote=True))]
+    out.extend(parts)
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+# ----------------------- 0.52.0: the tree view diagrams
+# (`treeView-beta`, the `treeView` word riding the same subset)
+#
+# The tree view charts (the indent tree of one folder layout) ride the
+# same engine rules as the other subsets: the `treeView-beta` header
+# (the `treeView` word opens the same subset) opens the closed forms
+# (the optional title, the node lines written by the indent, the `%%`
+# comment lines) and the draw keeps the fixed canvas, the
+# `currentColor` for the marks, the lines and the names, the closed
+# words and the one-decimal coordinates, and the SVG carries no
+# script, no external reference, no timestamp, no randomness and no
+# `id`.
+
+TREEVIEW_ERROR_WORDS = ("missing_node", "bad_node", "bad_depth",
+                        "too_large")
+TREEVIEW_NOTICE_WORDS = ("unsupported_syntax",)
+TREEVIEW_LIMIT_NODES = 200      # the node lines of one diagram
+TREEVIEW_LIMIT_NAME = 40        # one name, in characters
+TREEVIEW_MAX_DEPTH = 8          # the nesting levels of one tree
+TREEVIEW_MARGIN = 16.0          # the outer margin of the figure
+TREEVIEW_TITLE_BAND = 28.0      # the extra room the title takes
+TREEVIEW_LINE = 20.0            # the height of one node row
+TREEVIEW_LEVEL_STEP = 24.0      # the indent of one nesting level
+TREEVIEW_NAME_X = 20.0          # the name rides the mark inset
+TREEVIEW_MARK_W = 12.0          # the width of one folder mark
+TREEVIEW_FILE_CX = 6.0          # the file mark rides the mark inset
+TREEVIEW_FILE_R = 3.0           # the radius of one file mark
+TREEVIEW_LINE_X = 6.0           # the lines ride the mark inset
+TREEVIEW_LABEL_ROOM = 16.0      # the room a row needs beside the text
+TREEVIEW_TITLE_ROOM = 32.0      # the room the title needs beside its
+                                # text
+_TREEVIEW_HEADERS = ("treeView-beta", "treeView")
+_TREEVIEW_SECTION_RE = re.compile(r'"([^"]*)"\s*$')
+_TREEVIEW_SECTION2_RE = re.compile(r"'([^'])'\s*$")
+_TREEVIEW_CLASS_RE = re.compile(r":::")
+
+
+def _treeview_name(body):
+    """The name of one node line: the quoted forms carry the blanks,
+    the plain form carries no blanks, the `:::class` and the
+    `icon(…)` decorations ride the `unsupported_syntax` notice with
+    the bare name drawing. Returns (name, notice) — the notice rides
+    True when a decoration was stripped."""
+    if body.startswith("icon(") and body.endswith(")"):
+        return body[5:-1], True
+    if _TREEVIEW_CLASS_RE.search(body) and not body.startswith('"') \
+            and not body.startswith("'"):
+        return _TREEVIEW_CLASS_RE.split(body)[0].rstrip(), True
+    if body.startswith('"') or body.startswith("'"):
+        quote = body[0]
+        if len(body) < 2 or not body.endswith(quote):
+            return None, False
+        return body[1:-1], False
+    if " " in body:
+        return None, False
+    return body, False
+
+
+class _TreeViewParse:
+    __slots__ = ("title", "rows", "count", "notices", "errors",
+                 "header_line")
+
+    def __init__(self):
+        self.title = None       # the title text, or None
+        self.rows = []          # {"name", "depth", "folder", "line",
+                                #  "notice"} in written order
+        self.count = 0
+        self.notices = []
+        self.errors = []        # the first fatal error only
+        self.header_line = 1
+
+    def notice(self, kind, line):
+        self.notices.append({"kind": kind, "line": line})
+
+    def error(self, word, line):
+        if not self.errors:
+            self.errors.append({"word": word, "line": line})
+
+
+def _treeview_parse(text):
+    """Parse one tree view diagram code text under the closed subset.
+
+    Returns the state: the optional title, the node rows in the
+    written order (the name, the depth, the folder word, the line and
+    the notice flag), and the first fatal error.  The first node's
+    indent names the top level; a deeper indent nests one step under
+    the previous node, the same indent rides the same level, and a
+    shallower indent walks back to the open level of the same width
+    (no open level of that width, one shallower than the top, or a
+    tab answers `bad_node`).  A name past 40 characters, the 201st
+    node or the ninth nesting level answers `too_large`; a code
+    without nodes answers `missing_node`; an unterminated quote
+    answers `bad_node`.  The `%%` comment lines skip; the decorated
+    lines ride the `unsupported_syntax` notice with the bare name
+    drawing."""
+    st = _TreeViewParse()
+    open_stack = []
+    started = False
+    for idx, raw in enumerate(_normalize_text(text).split("\n"), 1):
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        if "\t" in raw[:len(raw) - len(raw.lstrip())]:
+            st.error("bad_node", idx)
+            continue
+        if stripped.startswith("%%"):
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        if not started:
+            if stripped in _TREEVIEW_HEADERS:
+                started = True
+                st.header_line = idx
+                continue
+        if stripped.startswith("title"):
+            if st.title is not None:
+                st.notice("unsupported_syntax", idx)
+                continue
+            body = stripped[5:].strip()
+            if not body:
+                st.error("bad_node", idx)
+                continue
+            st.title = body
+            continue
+        name, notice = _treeview_name(stripped)
+        if name is None:
+            st.error("bad_node", idx)
+            continue
+        if len(name) > TREEVIEW_LIMIT_NAME:
+            st.error("too_large", idx)
+            continue
+        if notice:
+            st.notice("unsupported_syntax", idx)
+        st.count += 1
+        if st.count > TREEVIEW_LIMIT_NODES:
+            st.error("too_large", idx)
+            continue
+        if not st.rows:
+            depth = 0
+            top_indent = indent
+            open_stack = [(indent, 0)]
+        else:
+            if indent > open_stack[-1][0]:
+                depth = open_stack[-1][1] + 1
+                if depth > TREEVIEW_MAX_DEPTH - 1:
+                    st.error("bad_depth", idx)
+                    continue
+                open_stack.append((indent, depth))
+            elif indent < open_stack[-1][0]:
+                while open_stack and open_stack[-1][0] > indent:
+                    open_stack.pop()
+                if not open_stack or open_stack[-1][0] != indent:
+                    # shallower than the top: the error rides, and the
+                    # walk restarts from the top level
+                    st.error("bad_node", idx)
+                    open_stack = [(top_indent, 0)]
+                    continue
+                depth = open_stack[-1][1]
+            else:
+                depth = open_stack[-1][1]
+        st.rows.append({"name": name,
+                        "depth": depth,
+                        "folder": name.endswith("/"),
+                        "line": idx,
+                        "notice": notice})
+    if st.count == 0:
+        st.error("missing_node", st.header_line)
+        return st
+    if st.rows and st.rows[0]["depth"] != 0:
+        st.error("bad_node", st.rows[0]["line"])
+    return st
+
+
+def _treeview_svg(st, lang):
+    """The deterministic SVG of one parsed tree view diagram.
+
+    One row per node: the folder mark rides a 12-by-10 rectangle, the
+    file mark a 3-radius circle; the lines ride the mark inset (the
+    vertical line of a node with children runs to its last child, the
+    horizontal line of each child runs to its mark), the folder names
+    ride bold and carry their trailing `/`, and the title rides the
+    canvas centre.  The marks, the lines and the names ride
+    `currentColor` with the fixed width table."""
+    top = TREEVIEW_MARGIN + (TREEVIEW_TITLE_BAND if st.title else 0.0)
+    rows = st.rows
+    count = len(rows)
+    cys = [top + TREEVIEW_LINE * j + 10.0 for j in range(count)]
+    mxs = [TREEVIEW_MARGIN + TREEVIEW_LEVEL_STEP * row["depth"]
+           for row in rows]
+    # the parent of each row: the nearest earlier row one level up
+    parents = {}
+    stack = []
+    for i, row in enumerate(rows):
+        while stack and stack[-1][0] >= row["depth"]:
+            stack.pop()
+        if stack:
+            parents[i] = stack[-1][1]
+        stack.append((row["depth"], i))
+    children = {}
+    for i, parent in parents.items():
+        children.setdefault(parent, []).append(i)
+    canvas_w = max(
+        [mxs[i] + TREEVIEW_NAME_X
+         + _mermaid_text_width([row["name"]]) + TREEVIEW_LABEL_ROOM
+         for i, row in enumerate(rows)]
+        + [(_mermaid_text_width([st.title]) + TREEVIEW_TITLE_ROOM)
+           if st.title else 0.0])
+    canvas_h = top + TREEVIEW_LINE * count + TREEVIEW_MARGIN
+    parts = []
+    for i in sorted(children):
+        row = rows[i]
+        mx = mxs[i]
+        last = children[i][-1]
+        parts.append(
+            '<line class="treeview-line" x1="%s" y1="%s" x2="%s" '
+            'y2="%s" stroke="currentColor"/>'
+            % (_m1(mx + TREEVIEW_LINE_X), _m1(cys[i] + 5.0),
+               _m1(mx + TREEVIEW_LINE_X), _m1(cys[last])))
+        for child in children[i]:
+            mark = (mxs[child] if rows[child]["folder"]
+                    else mxs[child] + TREEVIEW_FILE_CX
+                    - TREEVIEW_FILE_R)
+            parts.append(
+                '<line class="treeview-line" x1="%s" y1="%s" x2="%s" '
+                'y2="%s" stroke="currentColor"/>'
+                % (_m1(mx + TREEVIEW_LINE_X), _m1(cys[child]),
+                   _m1(mark), _m1(cys[child])))
+    for i, row in enumerate(rows):
+        mx = mxs[i]
+        cy = cys[i]
+        if row["folder"]:
+            parts.append(
+                '<rect class="treeview-folder" x="%s" y="%s" width="%s" '
+                'height="%s" fill="none" stroke="currentColor"/>'
+                % (_m1(mx), _m1(cy - 5.0), _m1(TREEVIEW_MARK_W),
+                   _m1(10.0)))
+        else:
+            parts.append(
+                '<circle class="treeview-file" cx="%s" cy="%s" r="%s" '
+                'fill="currentColor"/>'
+                % (_m1(mx + TREEVIEW_FILE_CX), _m1(cy),
+                   _m1(TREEVIEW_FILE_R)))
+        weight = (' font-weight="bold"' if row["folder"] else '')
+        parts.append(
+            '<text class="treeview-name" x="%s" y="%s" '
+            'text-anchor="start" fill="currentColor" font-size="14"%s>'
+            '%s</text>'
+            % (_m1(mx + TREEVIEW_NAME_X), _m1(cy + 5.0), weight,
+               _html_escape(row["name"])))
+    if st.title:
+        parts.append(_chart_text(st.title, canvas_w / 2.0, 23.0,
+                                 "chart-title"))
+    aria = MERMAID_WORDS["aria-treeview"][lang]
+    if st.title:
+        aria = aria + " " + st.title
     out = ['<svg xmlns="http://www.w3.org/2000/svg" '
            'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
            'aria-label="%s">'

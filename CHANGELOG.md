@@ -1,3 +1,12 @@
+## [0.52.0] - 2027-01-02
+
+### Added
+
+- The ` ```mermaid ` fences whose header line reads `treeView-beta` (the `treeView` word rides the same subset) draw the indent tree of one folder layout: one row per node, the names written bare or quoted, the trailing `/` naming a folder and drawing bold, and the `%%` comment lines skipping.
+- The drawing rides the marks beside the names (a rectangle for a folder, a circle for a file), the lines running from each parent to its children (the vertical line running to the last child, the horizontal one to the child's mark), and the title riding the canvas centre; the marks, the lines and the names ride `currentColor`, and the decorated lines (`:::class`, `icon(…)`) answer the `unsupported_syntax` notice with the bare name drawing.
+- Every fence the diagram touches rides the tree view: the `diagram` command (the node count in `--json`), the diagnose check, the exports and the site; the caps (200 nodes, 40 characters, 8 nesting levels) and the broken forms answer the closed words of `TREEVIEW_ERROR_WORDS` with the exit code 2.
+
+
 ## [0.51.0] - 2027-01-01
 
 ### Added
