@@ -1,4 +1,4 @@
-# Sieve Notes v0.53.0
+# Sieve Notes v0.54.0
 
 English | [日本語](https://github.com/neguseatama/sieve-notes/blob/main/README.ja.md)
 
@@ -619,7 +619,11 @@ the circle rings riding `ticks` steps of the radius). The closed
 venn diagram subset draws the overlap of two or three sets as the
 circles (the sets with their optional display names, the union
 regions with the optional labels, the fixed eight colors at the
-quarter opacity). The chart fence draws the bar, the line and the pie charts
+quarter opacity). The closed architecture diagram subset draws the
+composition of one system as the service boxes over the fixed grid
+(the `group` frames wrapping their members, the connections joining
+the four edges of the boxes, and the five fixed icon words drawing
+the small glyph of every box). The chart fence draws the bar, the line and the pie charts
 in its own notation (the 1-2-5 ticks, the fixed eight colors, the
 legend); the same input always renders to the same bytes, and the
 fence itself never changes. `diagram note.md` shows one block on the

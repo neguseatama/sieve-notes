@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.53.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.54.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -218,7 +218,7 @@ from fractions import Fraction
 from math import ceil, cos, floor, isqrt, radians, sin
 from pathlib import Path
 
-__version__ = "0.53.0"
+__version__ = "0.54.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -6988,6 +6988,8 @@ MERMAID_WORDS = {
     # 0.53.0: the venn subset (the title follows when the code
     # carries one)
     "aria-venn": {"ja": "ベン図", "en": "Venn diagram"},
+    # 0.54.0: the architecture subset
+    "aria-architecture": {"ja": "構成図", "en": "Architecture diagram"},
     "note": {"ja": "%d 行は描いていません", "en": "%d line(s) are not drawn"},
 }
 MERMAID_LANGS = ("ja", "en")
@@ -7704,6 +7706,15 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
                   "unions": len(st.unions)}
         if not st.errors:
             result["svg"] = _venn_svg(st, lang)
+        return result
+    if word == "architecture-beta":
+        st = _architecture_parse(text)
+        result = {"svg": None, "notices": st.notices,
+                  "errors": st.errors, "services": len(st.services),
+                  "groups": len(st.groups),
+                  "connections": len(st.connections)}
+        if not st.errors:
+            result["svg"] = _architecture_svg(st, lang)
         return result
     if word not in ("flowchart", "graph"):
         reason = ("unsupported_diagram_type"
@@ -13665,7 +13676,8 @@ def _run_diagram_command(rest, fmt):
     boards do too, since 0.45.0 the sankey diagrams do too,
     since 0.46.0 the XY charts do too, since 0.47.0 the packet
     and the block diagrams do too, since 0.49.0 the radar
-    diagrams do too, and since 0.53.0 the venn diagrams do too."""
+    diagrams do too, and since 0.53.0 the venn diagrams do too, since
+    0.54.0 the architecture diagrams do too."""
     source = None
     block = 1
     out_path = None
@@ -13833,6 +13845,12 @@ def _run_diagram_command(rest, fmt):
             # counts
             data["sets"] = result["sets"]
             data["unions"] = result["unions"]
+        elif "services" in result:
+            # 0.54.0: the architecture diagram carries the service, the
+            # group and the connection counts
+            data["services"] = result["services"]
+            data["groups"] = result["groups"]
+            data["connections"] = result["connections"]
         elif "blocks" in result:
             # 0.47.0: the block diagram carries the block and the row
             # counts
@@ -13907,7 +13925,8 @@ def _run_diagram_command(rest, fmt):
         # boards do too; 0.45.0: the sankey diagrams do too; 0.46.0:
         # the XY charts do too; 0.47.0: the packet and the block
         # diagrams do too; 0.49.0: the radar diagrams do too; 0.53.0:
-        # the venn diagrams do too; the other diagrams keep the 1
+        # the venn diagrams do too; 0.54.0: the architecture
+        # diagrams do too; the other diagrams keep the 1
         return 2 if ("classes" in result or "actors" in result
                      or "quadrants" in result
                      or "commits" in result
@@ -13917,6 +13936,7 @@ def _run_diagram_command(rest, fmt):
                      or "fields" in result
                      or "axes" in result
                      or "sets" in result
+                     or "services" in result
                      or "blocks" in result
                      or "leaves" in result
                      or "categories" in result
@@ -31286,6 +31306,451 @@ def _venn_svg(st, lang):
            'aria-label="%s">'
            % (_m1(VENN_CANVAS_W), _m1(canvas_h), _m1(VENN_CANVAS_W),
               _m1(canvas_h), _html_escape(aria, with_quote=True))]
+    out.extend(parts)
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+# ----------------------- 0.54.0: the architecture diagrams
+# (`architecture-beta`) and their SVGs
+#
+# The architecture diagrams (the services, the groups and the
+# connections of one composition) ride the same engine rules as the
+# other subsets: the `architecture-beta` header opens the closed forms
+# (the `group` and the `service` lines with the optional display names
+# and the optional `in` targets, the connection lines between the box
+# edges, the `%%` comment lines) and the draw keeps the fixed grid,
+# the five icons, the `currentColor` for the strokes, the texts and
+# the arrowheads, the closed words and the one-decimal coordinates,
+# and the SVG carries no script, no external reference, no timestamp,
+# no randomness and no `id`.  See docs/diagrams.md.
+
+ARCHITECTURE_ERROR_WORDS = ("missing_service", "bad_service",
+                            "bad_group", "bad_edge", "too_large")
+ARCHITECTURE_NOTICE_WORDS = ("unknown_icon", "unsupported_syntax",
+                             "layout_conflict", "label_wide")
+ARCHITECTURE_ICONS = ("cloud", "database", "disk", "internet", "server")
+ARCHITECTURE_EDGE_DIRS = {"T": (0.0, -1.0), "B": (0.0, 1.0),
+                          "L": (-1.0, 0.0), "R": (1.0, 0.0)}
+ARCHITECTURE_LIMIT_NAME = 40         # one name, in characters
+ARCHITECTURE_LIMIT_TEXT = 40         # one display name, in characters
+ARCHITECTURE_LIMIT_SERVICES = 40     # the services of one diagram
+ARCHITECTURE_LIMIT_GROUPS = 10       # the groups of one diagram
+ARCHITECTURE_LIMIT_CONNECTIONS = 80  # the connections of one diagram
+ARCHITECTURE_LIMIT_DEPTH = 2         # the nesting levels of the groups
+ARCHITECTURE_LABEL_WIDE = 80.0   # the display-name width the notice rides at
+ARCHITECTURE_CELL_W = 144.0      # the width of one grid cell
+ARCHITECTURE_CELL_H = 112.0      # the height of one grid cell
+ARCHITECTURE_BOX_W = 96.0        # the width of one service box
+ARCHITECTURE_BOX_H = 64.0        # the height of one service box
+ARCHITECTURE_GROUP_MARGIN = 16.0  # one side of a group frame
+ARCHITECTURE_GROUP_BAND = 40.0    # the room the group title takes
+
+_ARCH_ELEMENT_RE = re.compile(
+    r'(?:group|service)\s+([A-Za-z0-9_]+)\(([A-Za-z0-9_]+)\)'
+    r'(?:\[([^\]]*)\])?(?:\s+in\s+([A-Za-z0-9_]+))?\Z')
+_ARCH_CONNECTION_RE = re.compile(
+    r'([A-Za-z0-9_]+):([TBRL])\s+(<-->|-->|<--|--)\s+([TBRL])'
+    r':([A-Za-z0-9_]+)\Z')
+_ARCH_ARROW_FORMS = {"--": "none", "-->": "rhs", "<--": "lhs",
+                     "<-->": "both"}
+
+
+class _ArchitectureParse:
+    __slots__ = ("groups", "services", "connections", "notices",
+                 "errors", "header_line")
+
+    def __init__(self):
+        self.groups = []       # {"name", "icon", "label", "parent",
+                               #  "line"} in order
+        self.services = []     # {"name", "icon", "label", "group",
+                               #  "line"} in order
+        self.connections = []  # {"lhs", "lhs_edge", "arrow", "rhs",
+                               #  "rhs_edge", "line"} in order
+        self.notices = []
+        self.errors = []
+        self.header_line = 1
+
+    def notice(self, kind, line):
+        self.notices.append({"kind": kind, "line": line})
+
+    def error(self, word, line):
+        self.errors.append({"word": word, "line": line})
+
+
+def _architecture_parse(text):
+    """Parse one architecture diagram code text under the closed
+    subset.
+
+    Returns the state: the groups in the written order, the services
+    in the written order, the connections in the written order, the
+    notices and the first fatal error.  A `group` or a `service` line
+    carries the name, the icon word, the optional display name and the
+    optional `in` target (a form no read answers `bad_group` or
+    `bad_service`, a repeated name answers the same word at the repeat,
+    a display name past 40 characters answers `too_large`, and an icon
+    outside the five answers the `unknown_icon` notice while the box
+    still draws as the server shape).  A connection line carries the
+    service name and the edge letter on the left, the arrow form and
+    the edge letter and the service name on the right (a line no form
+    reads, an unknown service name, or the same service on both sides
+    answers `bad_edge`).  A line outside the closed forms rides the
+    `unsupported_syntax` notice and the line skips; a display name
+    wider than 80 pixels rides the `label_wide` notice while the text
+    still draws.  The caps (40 services, 10 groups, 80 connections, 2
+    nesting levels) answer `too_large`, a group whose members never
+    ride answers `bad_group`, and a code with no service at all
+    answers `missing_service`."""
+    st = _ArchitectureParse()
+    started = False
+    for idx, raw in enumerate(_normalize_text(text).split("\n"), 1):
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("%%"):
+            continue
+        if not started:
+            head = stripped.split(None, 1)[0]
+            if head != "architecture-beta":
+                st.error("missing_header", idx)
+                return st
+            started = True
+            st.header_line = idx
+            if stripped != "architecture-beta":
+                st.notice("unsupported_syntax", idx)
+            continue
+        head = stripped.split(None, 1)[0]
+        if head in ("group", "service"):
+            m = _ARCH_ELEMENT_RE.fullmatch(stripped)
+            if m is None:
+                st.error("bad_group" if head == "group" else "bad_service",
+                         idx)
+                return st
+            name, icon, label, target = m.groups()
+            if len(name) > ARCHITECTURE_LIMIT_NAME:
+                st.error("too_large", idx)
+                return st
+            if len(label or "") > ARCHITECTURE_LIMIT_TEXT:
+                st.error("too_large", idx)
+                return st
+            rows = st.groups if head == "group" else st.services
+            if any(row["name"] == name for row in rows):
+                st.error("bad_group" if head == "group" else "bad_service",
+                         idx)
+                return st
+            if icon not in ARCHITECTURE_ICONS:
+                st.notice("unknown_icon", idx)
+            row = {"name": name, "icon": icon, "label": label,
+                   "line": idx}
+            if head == "group":
+                row["parent"] = target
+                st.groups.append(row)
+            else:
+                row["group"] = target
+                st.services.append(row)
+            continue
+        if "--" in stripped:
+            m = _ARCH_CONNECTION_RE.fullmatch(stripped)
+            if m is None:
+                st.error("bad_edge", idx)
+                return st
+            lhs, lhs_edge, arrow, rhs_edge, rhs = m.groups()
+            if lhs == rhs:
+                st.error("bad_edge", idx)
+                return st
+            st.connections.append({"lhs": lhs, "lhs_edge": lhs_edge,
+                                   "arrow": _ARCH_ARROW_FORMS[arrow],
+                                   "rhs": rhs, "rhs_edge": rhs_edge,
+                                   "line": idx})
+            continue
+        st.notice("unsupported_syntax", idx)
+    if not started:
+        st.error("missing_header", 1)
+        return st
+    if not st.services:
+        st.error("missing_service", st.header_line)
+        return st
+    if len(st.services) > ARCHITECTURE_LIMIT_SERVICES:
+        st.error("too_large",
+                 st.services[ARCHITECTURE_LIMIT_SERVICES]["line"])
+        return st
+    if len(st.groups) > ARCHITECTURE_LIMIT_GROUPS:
+        st.error("too_large", st.groups[ARCHITECTURE_LIMIT_GROUPS]["line"])
+        return st
+    if len(st.connections) > ARCHITECTURE_LIMIT_CONNECTIONS:
+        st.error("too_large",
+                 st.connections[ARCHITECTURE_LIMIT_CONNECTIONS]["line"])
+        return st
+    defined = {row["name"] for row in st.services}
+    for row in st.connections:
+        if row["lhs"] not in defined or row["rhs"] not in defined:
+            st.error("bad_edge", row["line"])
+            return st
+    group_names = {row["name"] for row in st.groups}
+    for row in st.groups:
+        if row["parent"] is not None and row["parent"] not in group_names:
+            st.error("bad_group", row["line"])
+            return st
+    ridden = {row["group"] for row in st.services if row["group"]}
+    ridden |= {row["parent"] for row in st.groups if row["parent"]}
+    for row in st.groups:
+        if row["name"] not in ridden:
+            st.error("bad_group", row["line"])
+            return st
+    by_name = {row["name"]: row for row in st.groups}
+    for row in st.groups:
+        depth = 1
+        walk = row
+        while walk["parent"] is not None:
+            depth += 1
+            if depth > ARCHITECTURE_LIMIT_DEPTH:
+                st.error("too_large", row["line"])
+                return st
+            walk = by_name[walk["parent"]]
+    for row in st.services:
+        if row["group"] is not None and row["group"] not in group_names:
+            st.error("bad_service", row["line"])
+            return st
+    for row in st.groups:
+        label = row["label"] if row["label"] is not None else row["name"]
+        if _mermaid_text_width([label]) > ARCHITECTURE_LABEL_WIDE:
+            st.notice("label_wide", row["line"])
+    for row in st.services:
+        label = row["label"] if row["label"] is not None else row["name"]
+        if _mermaid_text_width([label]) > ARCHITECTURE_LABEL_WIDE:
+            st.notice("label_wide", row["line"])
+    return st
+
+
+def _architecture_layout(st):
+    """The grid cell of every service (the deterministic placement).
+
+    The first service of a connection with nothing placed rides the
+    start cell (the column 0, one row under the deepest placed row),
+    and the partner rides the neighbor cell of the placed side in the
+    direction of the placed side's edge; a taken cell moves the
+    partner along the same direction to the first free cell, and the
+    move answers the `layout_conflict` notice.  The services no
+    connection touches ride the start cell in the written order.  The
+    walk shifts the cells so the smallest column and row sit at 0."""
+    cells = {}
+
+    def start_cell():
+        row = max((row for _col, row in cells.values()), default=-1) + 1
+        return (0, row)
+
+    def place(name, cell, edge, line):
+        dx, dy = ARCHITECTURE_EDGE_DIRS[edge]
+        taken = set(cells.values())
+        moved = False
+        while cell in taken:
+            cell = (cell[0] + dx, cell[1] + dy)
+            moved = True
+        cells[name] = cell
+        if moved:
+            st.notice("layout_conflict", line)
+
+    for row in st.connections:
+        lhs, rhs = row["lhs"], row["rhs"]
+        ldx, ldy = ARCHITECTURE_EDGE_DIRS[row["lhs_edge"]]
+        rdx, rdy = ARCHITECTURE_EDGE_DIRS[row["rhs_edge"]]
+        if lhs in cells:
+            place(rhs, (cells[lhs][0] + ldx, cells[lhs][1] + ldy),
+                  row["lhs_edge"], row["line"])
+        elif rhs in cells:
+            place(lhs, (cells[rhs][0] + rdx, cells[rhs][1] + rdy),
+                  row["rhs_edge"], row["line"])
+        else:
+            cells[lhs] = start_cell()
+            place(rhs, (cells[lhs][0] + ldx, cells[lhs][1] + ldy),
+                  row["lhs_edge"], row["line"])
+    for row in st.services:
+        if row["name"] not in cells:
+            cells[row["name"]] = start_cell()
+    low_col = min(col for col, _row in cells.values())
+    low_row = min(row for _col, row in cells.values())
+    return {name: (col - low_col, row - low_row)
+            for name, (col, row) in cells.items()}
+
+
+def _arch_icon(kind, x, y):
+    """The icon glyph of one service box (the icon rides the centre
+    48 over and 20 under the box top, and an icon outside the five
+    draws as the server shape)."""
+    cx = x + 48.0
+    cy = y + 20.0
+    if kind == "database":
+        return ('<ellipse class="arch-icon" cx="%s" cy="%s" rx="10.0" '
+                'ry="6.0" fill="none" stroke="currentColor"/>'
+                % (_m1(cx), _m1(cy)))
+    if kind == "cloud":
+        return ('<rect class="arch-icon" x="%s" y="%s" width="24.0" '
+                'height="12.0" rx="6.0" fill="none" '
+                'stroke="currentColor"/>' % (_m1(cx - 12.0), _m1(cy - 6.0)))
+    if kind == "disk":
+        return ('<circle class="arch-icon" cx="%s" cy="%s" r="8.0" '
+                'fill="none" stroke="currentColor"/>'
+                % (_m1(cx), _m1(cy)))
+    if kind == "internet":
+        return ('<polygon class="arch-icon" points="%s,%s %s,%s %s,%s '
+                '%s,%s" fill="none" stroke="currentColor"/>'
+                % (_m1(cx), _m1(cy - 10.0), _m1(cx + 10.0), _m1(cy),
+                   _m1(cx), _m1(cy + 10.0), _m1(cx - 10.0), _m1(cy)))
+    return ('<rect class="arch-icon" x="%s" y="%s" width="20.0" '
+            'height="12.0" fill="none" stroke="currentColor"/>'
+            % (_m1(cx - 10.0), _m1(cy - 6.0)))
+
+
+def _arch_arrow(apex, prev):
+    """The arrowhead triangle of one line end (the apex rides the box
+    edge, the base rides 8 back along the line and 4 to the sides, and
+    the two base corners ride the ascending coordinate order)."""
+    ux = apex[0] - prev[0]
+    uy = apex[1] - prev[1]
+    length = (ux * ux + uy * uy) ** 0.5 or 1.0
+    ux /= length
+    uy /= length
+    bx = apex[0] - ux * 8.0
+    by = apex[1] - uy * 8.0
+    corners = sorted(((bx - uy * 4.0, by + ux * 4.0),
+                      (bx + uy * 4.0, by - ux * 4.0)))
+    return ('<polygon class="arch-arrow" points="%s,%s %s,%s %s,%s" '
+            'fill="currentColor"/>'
+            % (_m1(apex[0]), _m1(apex[1]), _m1(corners[0][0]),
+               _m1(corners[0][1]), _m1(corners[1][0]), _m1(corners[1][1])))
+
+
+def _architecture_svg(st, lang):
+    """The deterministic SVG of one parsed architecture diagram.
+
+    The service boxes ride the grid (the cells 144 apart across and
+    112 down, the box 96 over 64), the group frames wrap their
+    members with the room of the title band over and the 16 margin at
+    the sides and under, and the whole draw shifts so the top left
+    rides (16, 16) with 16 free beyond the right and the bottom.  The
+    draw order rides the group frames (the outer frame first, the
+    nested frames follow), the connections in the written order (the
+    straight edges as the two-point lines, an edge that turns once as
+    the three-point line, the arrowheads after the line they ride)
+    and the services in the written order (the box, the icon and the
+    name)."""
+    cells = _architecture_layout(st)
+    boxes = {name: (col * ARCHITECTURE_CELL_W, row * ARCHITECTURE_CELL_H)
+             for name, (col, row) in cells.items()}
+    frames = {}
+
+    def frame_of(name):
+        if name in frames:
+            return frames[name]
+        xs0, ys0, xs1, ys1 = [], [], [], []
+        for row in st.services:
+            if row["group"] == name:
+                x, y = boxes[row["name"]]
+                xs0.append(x)
+                ys0.append(y)
+                xs1.append(x + ARCHITECTURE_BOX_W)
+                ys1.append(y + ARCHITECTURE_BOX_H)
+        for other in st.groups:
+            if other["parent"] == name:
+                fx0, fy0, fx1, fy1 = frame_of(other["name"])
+                xs0.append(fx0)
+                ys0.append(fy0)
+                xs1.append(fx1)
+                ys1.append(fy1)
+        frames[name] = (min(xs0) - ARCHITECTURE_GROUP_MARGIN,
+                        min(ys0) - ARCHITECTURE_GROUP_BAND,
+                        max(xs1) + ARCHITECTURE_GROUP_MARGIN,
+                        max(ys1) + ARCHITECTURE_GROUP_MARGIN)
+        return frames[name]
+
+    for row in st.groups:
+        frame_of(row["name"])
+    kids = {}
+    for row in st.groups:
+        kids.setdefault(row["parent"], []).append(row["name"])
+
+    def walk_frames(parent):
+        for name in kids.get(parent, []):
+            yield name
+            yield from walk_frames(name)
+
+    low_x = min([x for x, _y in boxes.values()]
+                + [f[0] for f in frames.values()])
+    low_y = min([y for _x, y in boxes.values()]
+                + [f[1] for f in frames.values()])
+    high_x = max([x + ARCHITECTURE_BOX_W for x, _y in boxes.values()]
+                 + [f[2] for f in frames.values()])
+    high_y = max([y + ARCHITECTURE_BOX_H for _x, y in boxes.values()]
+                 + [f[3] for f in frames.values()])
+    dx = ARCHITECTURE_GROUP_MARGIN - low_x
+    dy = ARCHITECTURE_GROUP_MARGIN - low_y
+    width = high_x + dx + ARCHITECTURE_GROUP_MARGIN
+    height = high_y + dy + ARCHITECTURE_GROUP_MARGIN
+    parts = []
+    for name in walk_frames(None):
+        row = st.groups[[g["name"] for g in st.groups].index(name)]
+        fx0, fy0, fx1, fy1 = frames[name]
+        gx, gy = fx0 + dx, fy0 + dy
+        parts.append('<rect class="arch-group" x="%s" y="%s" width="%s" '
+                     'height="%s" rx="8.0" fill="none" '
+                     'stroke="currentColor" stroke-dasharray="4 4"/>'
+                     % (_m1(gx), _m1(gy), _m1(fx1 - fx0), _m1(fy1 - fy0)))
+        label = row["label"] if row["label"] is not None else row["name"]
+        parts.append(_chart_text(label, gx + 8.0, gy + 17.0, "arch-name",
+                                 "start"))
+
+    def edge_point(name, edge):
+        x, y = boxes[name]
+        if edge == "L":
+            return (x + dx, y + dy + ARCHITECTURE_BOX_H / 2.0)
+        if edge == "R":
+            return (x + dx + ARCHITECTURE_BOX_W,
+                    y + dy + ARCHITECTURE_BOX_H / 2.0)
+        if edge == "T":
+            return (x + dx + ARCHITECTURE_BOX_W / 2.0, y + dy)
+        return (x + dx + ARCHITECTURE_BOX_W / 2.0,
+                y + dy + ARCHITECTURE_BOX_H)
+
+    for row in st.connections:
+        p1 = edge_point(row["lhs"], row["lhs_edge"])
+        p2 = edge_point(row["rhs"], row["rhs_edge"])
+        straight = (row["lhs_edge"] in ("L", "R")) == \
+            (row["rhs_edge"] in ("L", "R"))
+        if straight:
+            parts.append('<line class="arch-edge" x1="%s" y1="%s" '
+                         'x2="%s" y2="%s" stroke="currentColor"/>'
+                         % (_m1(p1[0]), _m1(p1[1]), _m1(p2[0]),
+                            _m1(p2[1])))
+            points = [p1, p2]
+        else:
+            via = ((p2[0], p1[1]) if row["lhs_edge"] in ("L", "R")
+                   else (p1[0], p2[1]))
+            parts.append('<polyline class="arch-edge" points="%s,%s '
+                         '%s,%s %s,%s" fill="none" '
+                         'stroke="currentColor"/>'
+                         % (_m1(p1[0]), _m1(p1[1]), _m1(via[0]),
+                            _m1(via[1]), _m1(p2[0]), _m1(p2[1])))
+            points = [p1, via, p2]
+        if row["arrow"] in ("rhs", "both"):
+            parts.append(_arch_arrow(points[-1], points[-2]))
+        if row["arrow"] in ("lhs", "both"):
+            parts.append(_arch_arrow(points[0], points[1]))
+    for row in st.services:
+        x, y = boxes[row["name"]]
+        bx, by = x + dx, y + dy
+        parts.append('<rect class="arch-service" x="%s" y="%s" '
+                     'width="96.0" height="64.0" fill="none" '
+                     'stroke="currentColor"/>' % (_m1(bx), _m1(by)))
+        parts.append(_arch_icon(row["icon"], bx, by))
+        label = row["label"] if row["label"] is not None else row["name"]
+        parts.append(_chart_text(label, bx + 48.0, by + 52.0, "arch-label",
+                                 "middle"))
+    aria = MERMAID_WORDS["aria-architecture"][lang]
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0 0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(width), _m1(height), _m1(width), _m1(height),
+              _html_escape(aria, with_quote=True))]
     out.extend(parts)
     out.append("</svg>")
     return "\n".join(out) + "\n"
