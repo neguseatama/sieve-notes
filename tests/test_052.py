@@ -521,7 +521,7 @@ class WheelTest(unittest.TestCase):
                     [str(py), "-I", "-c", probe],
                     capture_output=True, encoding="utf-8")
                 lines = run.stdout.strip().split("\n")
-                self.assertEqual(lines[0], "0.53.0")
+                self.assertEqual(lines[0], "0.54.0")
                 self.assertEqual(lines[1], "4 [] []")
                 self.assertEqual(lines[2], "True True")
                 self.assertEqual(lines[3], "missing_node")

@@ -1,6 +1,6 @@
 # Diagrams: the mermaid and chart fences as SVGs
 
-Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.53.0
+Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.54.0
 reads closed subsets of both and renders them as deterministic inline
 SVGs: the same input always produces the same bytes, the drawing colors
 ride the fixed eight-color cycle and `currentColor` (the stroke, the
@@ -1428,6 +1428,63 @@ venn-beta
   union A,B["作れる"]
 ```
 
+## The architecture diagrams
+
+A ` ```mermaid ` fence whose header line reads `architecture-beta`
+draws the composition of one system: the `service` lines carry the
+boxes of the fixed grid, the `group` lines carry the frames that wrap
+their members (one frame inside another), and the connection lines
+join the edges of the boxes. A service or a group line carries the
+name, the icon word (one of `cloud`, `database`, `disk`, `internet`,
+`server`; another word answers the notice and the box draws as the
+server shape) and the optional display name, and the `in` target puts
+the box in a frame or the frame in another frame. A connection line
+carries the name and the edge of one side, the arrow form and the
+edge and the name of the other side; the two edges of one direction
+draw the straight line, a horizontal edge against a vertical edge
+draws the line that turns once, and the arrowheads ride the ends the
+arrow form names. The placement walks the connections in the written
+order (the first service rides the cell under the placed rows, the
+partner rides the neighbor cell of the placed side in the direction
+of its edge, and a taken cell moves the partner along the same
+direction with the notice), the frames draw as the dashed rounded
+rectangles with the display name at the top left corner, and the
+icons ride the fixed glyphs (the ellipse, the rounded rectangle, the
+circle, the rectangle and the diamond).
+
+| Form | Carries |
+| --- | --- |
+| `architecture-beta` | the header |
+| `group 名前(アイコン)[表示名] [in 親]` | one frame |
+| `service 名前(アイコン)[表示名] [in グループ]` | one box |
+| `名前:辺 矢印 辺:名前` | one connection (the edges `T`/`B`/`L`/`R`, the arrows `--`/`-->`/`<--`/`<-->`) |
+| the other lines | the notice skips the line and the rest draws |
+
+| Error word (no SVG) | When |
+| --- | --- |
+| `missing_service` | the code carries no service at all |
+| `bad_service` | a `service` line no form reads, a name that repeats, or an `in` target the groups never define |
+| `bad_group` | a `group` line no form reads, a name that repeats, an `in` target the groups never define, or a frame no member rides in |
+| `bad_edge` | a connection line no form reads, an edge past the four letters, the same service on both sides, or a name the services never define |
+| `too_large` | a name or a display name past 40 characters, past 40 services, past 10 groups, past 80 connections, or a frame past the second nesting level |
+
+| Notice word | When |
+| --- | --- |
+| `unknown_icon` | an icon outside the five words (the box draws as the server shape) |
+| `layout_conflict` | a placement that moves the partner past a taken cell |
+| `label_wide` | a display name wider than 80 pixels (the text still draws) |
+| `unsupported_syntax` | the header tail, a line outside the closed forms and the `%%` comment lines |
+
+```mermaid
+architecture-beta
+  group api(server)[API]
+  service db(database)[Database] in api
+  service disk1(disk)[Storage 1] in api
+  service server(server)[Server]
+  db:L -- R:server
+  disk1:T -- B:server
+```
+
 ## The words the render reports
 
 A form outside the subset carries a closed word with the 1-based line
@@ -1438,7 +1495,7 @@ carries two more words for the mermaid pie (`bad_slice`, `bad_value`);
 the state diagram, the pie, the gantt, the ER, the sequence, the mind
 map, the timeline, the class diagram, the user journey, the quadrant
 chart, the git history, the kanban, the sankey, the XY chart, the
-radar and the venn sections name their own.
+radar, the venn and the architecture sections name their own.
 
 The line numbers stay inside the code; `find_mermaid_blocks` and
 `find_chart_blocks` carry the note line of every fence (`start`), so

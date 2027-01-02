@@ -1,3 +1,10 @@
+## [0.54.0] - 2027-01-02
+
+### Added
+
+- The ` ```mermaid ` fences whose header line reads `architecture-beta` draw the composition of one system as the service boxes over the fixed grid: the `group` lines carry the frames that wrap their members, the `service` lines carry the boxes with one of the five icons (a word outside the five draws as the server shape), and the connection lines join the four edges of the boxes with the straight lines, the one-turn lines and the arrowheads the arrow forms name.
+- The placement walks the connections in the written order (a taken cell moves the partner along the same direction and answers the `layout_conflict` notice), and every fence the diagram touches rides the architecture: the `diagram` command (the service, the group and the connection counts in `--json`), the diagnose check, the exports and the site; the caps and the broken forms answer the closed words of `ARCHITECTURE_ERROR_WORDS` with the exit code 2.
+
 ## [0.53.0] - 2027-01-02
 
 ### Added
