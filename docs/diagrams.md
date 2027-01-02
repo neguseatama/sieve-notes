@@ -1,6 +1,6 @@
 # Diagrams: the mermaid and chart fences as SVGs
 
-Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.52.0
+Notes carry ` ```mermaid ` and ` ```chart ` fences. Sieve Notes 0.53.0
 reads closed subsets of both and renders them as deterministic inline
 SVGs: the same input always produces the same bytes, the drawing colors
 ride the fixed eight-color cycle and `currentColor` (the stroke, the
@@ -1380,6 +1380,54 @@ treeView-beta
         "read me.md"
 ```
 
+## The venn diagrams
+
+A ` ```mermaid ` fence whose header line reads `venn-beta` draws the
+overlap of two or three sets as the circles. The `set` lines carry
+the name with the optional display name (2 to 3 sets in total), and
+the `union` lines carry one or more defined names with the optional
+region label (a pair of two sets, the three pairs of three, or all
+three; the same pair never rides twice). The names ride bare (no
+blanks) or quoted (`"…"`, the blanks riding inside). The circles
+ride the fixed eight colors at the quarter opacity, the set labels
+ride the outer side of every circle, the union labels ride the pair
+midpoints (or the shared centre of all three), and the title rides
+the canvas centre.
+
+| Form | Carries |
+| --- | --- |
+| `venn-beta` | the header |
+| `title 文字` | the title of the `aria-label` (optional; the first one rides; `"…"` carries the blanks) |
+| `set 名前` / `set 名前["表示名"]` | one set (2 to 3 in total) |
+| `union 名前,名前[,名前]["表示名"]` | one region over the defined names |
+| `text`・`style`・`:大きさ`・字下げした行、the other lines | the notice skips the line and the rest draws |
+
+| Limit | Value |
+| --- | --- |
+| Sets | 2 to 3 |
+| One name | 40 characters |
+| One display name or the title | 40 characters |
+
+| Error word (no SVG) | When |
+| --- | --- |
+| `missing_set` | the code carries no set at all |
+| `bad_set` | a `set` line no form reads, a name that repeats, or 1 set / 4 or more sets |
+| `bad_union` | a `union` line no form reads, a name the sets never defined, a single name, or the same pair twice |
+| `too_large` | a display name or the title past 40 characters |
+
+| Notice word | When |
+| --- | --- |
+| `label_wide` | a display name wider than 80 pixels (the text still draws) |
+| `unsupported_syntax` | the header tail, a line outside the closed forms and the `%%` comment lines |
+
+```mermaid
+venn-beta
+  title 良い機能
+  set A["望ましい"]
+  set B["実現できる"]
+  union A,B["作れる"]
+```
+
 ## The words the render reports
 
 A form outside the subset carries a closed word with the 1-based line
@@ -1389,8 +1437,8 @@ render continues. The error word table of the flowchart section above
 carries two more words for the mermaid pie (`bad_slice`, `bad_value`);
 the state diagram, the pie, the gantt, the ER, the sequence, the mind
 map, the timeline, the class diagram, the user journey, the quadrant
-chart, the git history, the kanban, the sankey, the XY chart and the
-radar sections name their own.
+chart, the git history, the kanban, the sankey, the XY chart, the
+radar and the venn sections name their own.
 
 The line numbers stay inside the code; `find_mermaid_blocks` and
 `find_chart_blocks` carry the note line of every fence (`start`), so

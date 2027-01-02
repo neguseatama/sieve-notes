@@ -1,3 +1,10 @@
+## [0.53.0] - 2027-01-02
+
+### Added
+
+- The ` ```mermaid ` fences whose header line reads `venn-beta` draw the overlap of two or three sets as the circles: the `set` lines carry the names with the optional display names, the `union` lines carry the regions over the defined names with the optional labels, the circles ride the fixed eight colors at the quarter opacity, and the labels ride the outer side of every circle (the region labels the pair midpoints or the shared centre).
+
+
 ## [0.52.0] - 2027-01-02
 
 ### Added
