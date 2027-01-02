@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sieve_notes.py — Sieve Notes 0.52.0 (stage 1: observation, conversion,
+"""sieve_notes.py — Sieve Notes 0.53.0 (stage 1: observation, conversion,
 the safe execution of plans, the editor engine, and packing materials).
 
 Command-line tool and library for Markdown note vaults.
@@ -218,7 +218,7 @@ from fractions import Fraction
 from math import ceil, cos, floor, isqrt, radians, sin
 from pathlib import Path
 
-__version__ = "0.52.0"
+__version__ = "0.53.0"
 NOTES_VERSION = 1
 
 # ---------------------------------------------------------------- vocabulary
@@ -6985,6 +6985,9 @@ MERMAID_WORDS = {
     "aria-treemap": {"ja": "ツリーマップ", "en": "Treemap"},
     "aria-ishikawa": {"ja": "特性要因図", "en": "Ishikawa diagram"},
     "aria-treeview": {"ja": "ツリー表示", "en": "Tree view"},
+    # 0.53.0: the venn subset (the title follows when the code
+    # carries one)
+    "aria-venn": {"ja": "ベン図", "en": "Venn diagram"},
     "note": {"ja": "%d 行は描いていません", "en": "%d line(s) are not drawn"},
 }
 MERMAID_LANGS = ("ja", "en")
@@ -7693,6 +7696,14 @@ def render_mermaid(text, lang="ja", marker_id="arrow"):
                   "errors": st.errors, "nodes": len(st.rows)}
         if not st.errors:
             result["svg"] = _treeview_svg(st, lang)
+        return result
+    if word == "venn-beta":
+        st = _venn_parse(text)
+        result = {"svg": None, "notices": st.notices,
+                  "errors": st.errors, "sets": len(st.sets),
+                  "unions": len(st.unions)}
+        if not st.errors:
+            result["svg"] = _venn_svg(st, lang)
         return result
     if word not in ("flowchart", "graph"):
         reason = ("unsupported_diagram_type"
@@ -13653,8 +13664,8 @@ def _run_diagram_command(rest, fmt):
     0.42.0 the git history diagrams do too, since 0.44.0 the kanban
     boards do too, since 0.45.0 the sankey diagrams do too,
     since 0.46.0 the XY charts do too, since 0.47.0 the packet
-    and the block diagrams do too, and since 0.49.0 the radar
-    diagrams do too."""
+    and the block diagrams do too, since 0.49.0 the radar
+    diagrams do too, and since 0.53.0 the venn diagrams do too."""
     source = None
     block = 1
     out_path = None
@@ -13817,6 +13828,11 @@ def _run_diagram_command(rest, fmt):
             # counts
             data["axes"] = result["axes"]
             data["curves"] = result["curves"]
+        elif "sets" in result:
+            # 0.53.0: the venn diagram carries the set and the union
+            # counts
+            data["sets"] = result["sets"]
+            data["unions"] = result["unions"]
         elif "blocks" in result:
             # 0.47.0: the block diagram carries the block and the row
             # counts
@@ -13890,8 +13906,8 @@ def _run_diagram_command(rest, fmt):
         # 0.42.0: the git history diagrams do too; 0.44.0: the kanban
         # boards do too; 0.45.0: the sankey diagrams do too; 0.46.0:
         # the XY charts do too; 0.47.0: the packet and the block
-        # diagrams do too; 0.49.0: the radar diagrams do too; the
-        # other diagrams keep the 1
+        # diagrams do too; 0.49.0: the radar diagrams do too; 0.53.0:
+        # the venn diagrams do too; the other diagrams keep the 1
         return 2 if ("classes" in result or "actors" in result
                      or "quadrants" in result
                      or "commits" in result
@@ -13900,6 +13916,7 @@ def _run_diagram_command(rest, fmt):
                      or "labels" in result
                      or "fields" in result
                      or "axes" in result
+                     or "sets" in result
                      or "blocks" in result
                      or "leaves" in result
                      or "categories" in result
@@ -30986,6 +31003,289 @@ def _treeview_svg(st, lang):
            'aria-label="%s">'
            % (_m1(canvas_w), _m1(canvas_h), _m1(canvas_w), _m1(canvas_h),
               _html_escape(aria, with_quote=True))]
+    out.extend(parts)
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+# ----------------------- 0.53.0: the venn diagrams (`venn-beta`)
+# and their SVGs
+#
+# The venn charts (the overlap of two or three sets) ride the same
+# engine rules as the other subsets: the `venn-beta` header opens the
+# closed forms (the optional title, the `set` lines with the optional
+# display names, the `union` lines over the defined names with the
+# optional region labels, the `%%` comment lines) and the draw keeps
+# the fixed canvas, the fixed eight colors at the quarter opacity,
+# the `currentColor` for the region labels, the closed words and the
+# one-decimal coordinates, and the SVG carries no script, no external
+# reference, no timestamp, no randomness and no `id`.  See
+# docs/diagrams.md.
+
+VENN_ERROR_WORDS = ("missing_set", "bad_set", "bad_union", "too_large")
+VENN_NOTICE_WORDS = ("label_wide", "unsupported_syntax")
+VENN_LIMIT_NAME = 40        # one name, in characters
+VENN_LIMIT_TEXT = 40        # one display name or the title, in characters
+VENN_LABEL_WIDE = 80.0      # the display-name width the notice rides at
+VENN_RADIUS = 90.0          # the radius of one set circle
+VENN_TOP = 16.0             # the top margin of the figure
+VENN_TITLE_BAND = 28.0      # the extra room the title takes
+VENN_CANVAS_W = 302.0       # the fixed width of the figure
+VENN_SET_GAP = 45.0         # the horizontal offset of the two-circle pair
+VENN_TRIO_DROP = 45.0 * 3.0 ** 0.5  # the vertical drop of the lower pair
+VENN_LABEL_OUT = 45.0       # the label distance from its circle centre
+VENN_UNION_OUT = 15.0       # the pair-label distance from the midpoint
+
+_VENN_NAME_RE = re.compile(r"[A-Za-z0-9_]+\Z")
+_VENN_SET_RE = re.compile(r'set\s+("([^"]*)"|[^\s"[]+)(?:\["([^"]*)"\])?\Z')
+_VENN_UNION_RE = re.compile(
+    r'union\s+(\S[^[]*?)\s*(?:\["([^"]*)"\])?\Z')
+
+
+class _VennParse:
+    __slots__ = ("title", "sets", "unions", "notices", "errors",
+                 "header_line")
+
+    def __init__(self):
+        self.title = None      # the title text, or None
+        self.sets = []         # {"name", "label", "line"} in order
+        self.unions = []       # {"names", "label", "line"} in order
+        self.notices = []
+        self.errors = []
+        self.header_line = 1
+
+    def notice(self, kind, line):
+        self.notices.append({"kind": kind, "line": line})
+
+    def error(self, word, line):
+        self.errors.append({"word": word, "line": line})
+
+
+def _venn_name(token):
+    """The name of one token: the quoted form carries the blanks, the
+    plain form rides the identifier characters only.  ``None`` when
+    the token reads as neither, or the name rides past the cap."""
+    if token.startswith('"'):
+        if not token.endswith('"') or len(token) < 2:
+            return None
+        name = token[1:-1]
+    else:
+        name = token
+        if _VENN_NAME_RE.fullmatch(name) is None:
+            return None
+    if len(name) > VENN_LIMIT_NAME:
+        return None
+    return name
+
+
+def _venn_parse(text):
+    """Parse one venn diagram code text under the closed subset.
+
+    Returns the state: the title, the sets in the written order, the
+    union regions in the written order, the notices and the first
+    fatal error.  The `set` lines carry the name (2 to 3 sets in
+    total; a repeated name or a form no token reads answers
+    `bad_set`), and the `union` lines carry one or more defined names
+    with the optional region label (an undefined name, a single name,
+    or a pair the code already answered answers `bad_union`).  A
+    display name or the title past 40 characters answers `too_large`.
+    A line outside the closed forms (the `text`, `style` and size
+    forms included) rides the `unsupported_syntax` notice and the
+    line skips; a display name wider than 80 pixels rides the
+    `label_wide` notice while the text still draws."""
+    st = _VennParse()
+    started = False
+    for idx, raw in enumerate(_normalize_text(text).split("\n"), 1):
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("%%"):
+            continue
+        if not started:
+            head = stripped.split(None, 1)[0]
+            if head != "venn-beta":
+                st.error("missing_header", idx)
+                return st
+            started = True
+            st.header_line = idx
+            if stripped != "venn-beta":
+                st.notice("unsupported_syntax", idx)
+            continue
+        head = stripped.split(None, 1)[0]
+        if head == "title":
+            rest = stripped.split(None, 1)
+            rest = rest[1].strip() if len(rest) > 1 else ""
+            if len(rest) >= 2 and rest.startswith('"') \
+                    and rest.endswith('"'):
+                rest = rest[1:-1]
+            if not rest:
+                st.notice("unsupported_syntax", idx)
+                continue
+            if len(rest) > VENN_LIMIT_TEXT:
+                st.error("too_large", idx)
+                return st
+            if st.title is not None:
+                st.notice("unsupported_syntax", idx)
+                continue
+            st.title = rest
+            continue
+        if head == "set":
+            m = _VENN_SET_RE.fullmatch(stripped)
+            if m is None:
+                st.error("bad_set", idx)
+                return st
+            name = m.group(1) if m.group(2) is None else m.group(2)
+            if _venn_name(
+                    name if m.group(2) is None else '"' + name + '"'
+            ) is None:
+                st.error("bad_set", idx)
+                return st
+            label = m.group(3)
+            if label is not None and len(label) > VENN_LIMIT_TEXT:
+                st.error("too_large", idx)
+                return st
+            if any(row["name"] == name for row in st.sets):
+                st.error("bad_set", idx)
+                return st
+            st.sets.append({"name": name, "label": label, "line": idx})
+            continue
+        if head == "union":
+            m = _VENN_UNION_RE.fullmatch(stripped)
+            if m is None:
+                st.error("bad_union", idx)
+                return st
+            names = [_venn_name(token.strip())
+                     for token in m.group(1).split(",")]
+            if None in names or len(names) < 2:
+                st.error("bad_union", idx)
+                return st
+            label = m.group(2)
+            if label is not None and len(label) > VENN_LIMIT_TEXT:
+                st.error("too_large", idx)
+                return st
+            defined = {row["name"] for row in st.sets}
+            if any(name not in defined for name in names):
+                st.error("bad_union", idx)
+                return st
+            key = tuple(sorted(names))
+            if any(tuple(sorted(row["names"])) == key
+                   for row in st.unions):
+                st.error("bad_union", idx)
+                return st
+            st.unions.append({"names": names, "label": label,
+                              "line": idx})
+            continue
+        st.notice("unsupported_syntax", idx)
+    if not started:
+        st.error("missing_header", 1)
+        return st
+    if not st.sets:
+        st.error("missing_set", st.header_line)
+        return st
+    if len(st.sets) < 2:
+        st.error("bad_set", st.header_line)
+        return st
+    if len(st.sets) > 3:
+        st.error("bad_set", st.sets[3]["line"])
+        return st
+    for row in st.sets:
+        label = row["label"] if row["label"] is not None else row["name"]
+        if _mermaid_text_width([label]) > VENN_LABEL_WIDE:
+            st.notice("label_wide", row["line"])
+    for row in st.unions:
+        if row["label"] is not None \
+                and _mermaid_text_width([row["label"]]) > VENN_LABEL_WIDE:
+            st.notice("label_wide", row["line"])
+    return st
+
+
+def _venn_svg(st, lang):
+    """The deterministic SVG of one parsed venn diagram.
+
+    Two circles ride one row (the centres 90 apart); three ride the
+    triangle (one circle up, two below).  The set labels ride the
+    outer side of every circle (45 from its centre, on the line from
+    the trio centroid through the centre), the union labels ride the
+    pair midpoints (pushed 15 away from the centroid) or the centroid
+    itself, the circles ride the fixed eight colors at the quarter
+    opacity, and the title rides the canvas centre.  The labels and
+    the title ride `currentColor` with the fixed width table."""
+    count = len(st.sets)
+    top = VENN_TOP + (VENN_TITLE_BAND if st.title else 0.0)
+    cx = VENN_CANVAS_W / 2.0
+    if count == 2:
+        centres = [(cx - VENN_SET_GAP, top + VENN_RADIUS),
+                   (cx + VENN_SET_GAP, top + VENN_RADIUS)]
+    else:
+        centroid_y = top + VENN_RADIUS + VENN_TRIO_DROP / 3.0
+        centres = [
+            (cx, top + VENN_RADIUS),
+            (cx - VENN_SET_GAP,
+             top + VENN_RADIUS + VENN_TRIO_DROP - centroid_y
+             + top + VENN_RADIUS),
+            (cx + VENN_SET_GAP,
+             top + VENN_RADIUS + VENN_TRIO_DROP - centroid_y
+             + top + VENN_RADIUS),
+        ]
+        centres = [(x, top + VENN_RADIUS) if i == 0 else (x, y)
+                   for i, (x, y) in enumerate(centres)]
+        drop = VENN_TRIO_DROP
+        centres = [(cx, top + VENN_RADIUS),
+                   (cx - VENN_SET_GAP, top + VENN_RADIUS + drop),
+                   (cx + VENN_SET_GAP, top + VENN_RADIUS + drop)]
+    parts = []
+    for i, (sx, sy) in enumerate(centres):
+        parts.append('<circle class="venn-set" cx="%s" cy="%s" r="%s" '
+                     'fill="%s" fill-opacity="0.25" stroke="%s" '
+                     'stroke-width="1.5"/>'
+                     % (_m1(sx), _m1(sy), _m1(VENN_RADIUS),
+                        _chart_color(i), _chart_color(i)))
+    gx = sum(sx for sx, _sy in centres) / count
+    gy = sum(sy for _sx, sy in centres) / count
+
+    def _outward(sx, sy, distance):
+        dx, dy = sx - gx, sy - gy
+        length = (dx * dx + dy * dy) ** 0.5 or 1.0
+        return (sx + dx / length * distance,
+                sy + dy / length * distance)
+
+    for i, (row, (sx, sy)) in enumerate(zip(st.sets, centres)):
+        label = row["label"] if row["label"] is not None else row["name"]
+        lx, ly = _outward(sx, sy, VENN_LABEL_OUT)
+        parts.append(_chart_text(label, lx, ly + 5.0, "venn-label",
+                                 "middle"))
+    for row in st.unions:
+        members = [(sx, sy) for name, (sx, sy) in
+                   ((r2["name"], centre)
+                    for r2, centre in zip(st.sets, centres))
+                   if name in row["names"]]
+        if len(members) == count:
+            ux, uy = gx, gy
+        else:
+            mx = sum(sx for sx, _sy in members) / len(members)
+            my = sum(sy for _sx, sy in members) / len(members)
+            if count == 2:
+                ux, uy = mx, my
+            else:
+                ux, uy = _outward(mx, my, VENN_UNION_OUT)
+        if row["label"]:
+            parts.append(_chart_text(row["label"], ux, uy + 5.0,
+                                     "venn-label", "middle"))
+    if st.title:
+        parts.append(_chart_text(st.title, VENN_CANVAS_W / 2.0, 23.0,
+                                 "chart-title"))
+    aria = MERMAID_WORDS["aria-venn"][lang]
+    if st.title:
+        aria = aria + " " + st.title
+    canvas_h = top + VENN_RADIUS * 2 + VENN_TOP
+    if count == 3:
+        canvas_h = top + VENN_RADIUS + VENN_TRIO_DROP + VENN_RADIUS \
+            + VENN_TOP
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" '
+           'viewBox="0.0 0.0 %s %s" width="%s" height="%s" role="img" '
+           'aria-label="%s">'
+           % (_m1(VENN_CANVAS_W), _m1(canvas_h), _m1(VENN_CANVAS_W),
+              _m1(canvas_h), _html_escape(aria, with_quote=True))]
     out.extend(parts)
     out.append("</svg>")
     return "\n".join(out) + "\n"

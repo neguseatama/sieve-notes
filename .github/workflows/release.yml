@@ -99,6 +99,12 @@ jobs:
             "$RUNNER_TEMP/wheel-treeview/tests/fixtures/"
           cd "$RUNNER_TEMP/wheel-treeview"
           "$GITHUB_WORKSPACE/.fresh-venv/bin/python" -I -m unittest discover -s . -p "test_052.py" -v
+      - name: wheel feature check (the venn diagrams run from the installed wheel)
+        run: |
+          mkdir "$RUNNER_TEMP/wheel-venn"
+          cp tests/test_053.py "$RUNNER_TEMP/wheel-venn/test_053.py"
+          cd "$RUNNER_TEMP/wheel-venn"
+          "$GITHUB_WORKSPACE/.fresh-venv/bin/python" -I -m unittest discover -s . -p "test_053.py" -v
       - name: verify version matches artifact filenames (also on rehearsal)
         run: |
           python tools/check_release_version.py \
